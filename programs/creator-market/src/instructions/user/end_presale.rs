@@ -58,12 +58,22 @@ pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
     );
 
     if total_raised > 0 {
-        let creator_share = total_raised
+        let rent = Rent::get()?;
+        let pool_data_len = ctx.accounts.pool_state.to_account_info().data_len();
+        let rent_exempt_min = rent.minimum_balance(pool_data_len);
+        let pool_lamports = ctx.accounts.pool_state.to_account_info().lamports();
+
+        let distributable = pool_lamports
+            .checked_sub(rent_exempt_min)
+            .ok_or(MarketError::MathOverflow)?
+            .min(total_raised);
+
+        let creator_share = distributable
             .checked_mul(PRESALE_CREATOR_SHARE_BPS)
             .ok_or(MarketError::MathOverflow)?
             .checked_div(10_000)
             .ok_or(MarketError::DivisionByZero)?;
-        let platform_share = total_raised
+        let platform_share = distributable
             .checked_sub(creator_share)
             .ok_or(MarketError::MathOverflow)?;
 
@@ -88,13 +98,12 @@ pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
 
     let unsold = presale_total.checked_sub(presale_sold).ok_or(MarketError::MathOverflow)?;
 
-    // Mutate state after all CPIs
     let pool = &mut ctx.accounts.pool_state;
     pool.presale_complete = true;
 
     if unsold > 0 {
         pool.real_token_reserves = unsold;
-        pool.curve_active = true;
+        // curve_active stays false — migrate_to_raydium will handle post-IPO trading
     }
 
     emit!(PresaleEndedEvent {

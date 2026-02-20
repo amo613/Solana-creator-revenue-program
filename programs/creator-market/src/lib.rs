@@ -17,6 +17,7 @@ pub use instructions::user::end_presale::*;
 pub use instructions::user::buy::*;
 pub use instructions::user::sell::*;
 pub use instructions::user::get_spot_price::*;
+pub use instructions::user::migrate::*;
 
 #[program]
 pub mod creator_market {
@@ -76,5 +77,13 @@ pub mod creator_market {
 
     pub fn get_spot_price(ctx: Context<GetSpotPrice>) -> Result<u64> {
         instructions::user::get_spot_price::handler(ctx)
+    }
+
+    pub fn migrate_to_raydium(
+        ctx: Context<MigrateToRaydium>,
+        sol_for_liquidity: u64,
+        open_time: u64,
+    ) -> Result<()> {
+        instructions::user::migrate::handler(ctx, sol_for_liquidity, open_time)
     }
 }

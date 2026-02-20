@@ -12,3 +12,4 @@ pub use end_presale::EndPresale;
 pub use buy::Buy;
 pub use sell::Sell;
 pub use get_spot_price::GetSpotPrice;
+pub use migrate::MigrateToRaydium;

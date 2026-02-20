@@ -55,4 +55,16 @@ pub enum MarketError {
 
     #[msg("Fee recipient address does not match global config")]
     IncorrectFeeRecipient,
+
+    #[msg("Already migrated to Raydium")]
+    AlreadyMigrated,
+
+    #[msg("Presale must be completed before migration")]
+    PresaleNotCompleted,
+
+    #[msg("Raydium CPI call failed")]
+    RaydiumCpiFailed,
+
+    #[msg("No tokens available for migration")]
+    NoTokensForMigration,
 }
