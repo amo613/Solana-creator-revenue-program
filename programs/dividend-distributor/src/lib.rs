@@ -1,0 +1,61 @@
+use anchor_lang::prelude::*;
+
+declare_id!("8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU");
+
+pub mod constants;
+pub mod errors;
+pub mod state;
+pub mod instructions;
+pub mod merkle_proof;
+
+pub use instructions::new_distributor::*;
+pub use instructions::fund_distributor::*;
+pub use instructions::claim::*;
+pub use instructions::reclaim_expired::*;
+
+#[program]
+pub mod dividend_distributor {
+    use super::*;
+
+    pub fn new_distributor(
+        ctx: Context<NewDistributor>,
+        root: [u8; 32],
+        max_total_claim: u64,
+        max_num_nodes: u64,
+        round: u8,
+        year: u16,
+        period_start: i64,
+        period_end: i64,
+        verified_revenue_usdc: u64,
+        payout_pct: u8,
+    ) -> Result<()> {
+        instructions::new_distributor::handler(
+            ctx,
+            root,
+            max_total_claim,
+            max_num_nodes,
+            round,
+            year,
+            period_start,
+            period_end,
+            verified_revenue_usdc,
+            payout_pct,
+        )
+    }
+
+    pub fn fund_distributor(ctx: Context<FundDistributor>) -> Result<()> {
+        instructions::fund_distributor::handler(ctx)
+    }
+
+    pub fn claim(
+        ctx: Context<Claim>,
+        amount: u64,
+        proof: Vec<[u8; 32]>,
+    ) -> Result<()> {
+        instructions::claim::handler(ctx, amount, proof)
+    }
+
+    pub fn reclaim_expired(ctx: Context<ReclaimExpired>) -> Result<()> {
+        instructions::reclaim_expired::handler(ctx)
+    }
+}

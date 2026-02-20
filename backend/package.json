@@ -1,0 +1,39 @@
+{
+  "name": "creator-economy-backend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "nodemon --exec ts-node src/app.ts",
+    "build": "tsc",
+    "start": "node dist/app.js",
+    "prisma:migrate": "npx prisma migrate dev",
+    "prisma:generate": "npx prisma generate",
+    "prisma:studio": "npx prisma studio"
+  },
+  "dependencies": {
+    "fastify": "^4.28.0",
+    "@fastify/cors": "^9.0.1",
+    "@fastify/jwt": "^8.0.1",
+    "@fastify/multipart": "^8.3.0",
+    "@fastify/websocket": "^10.0.1",
+    "@prisma/client": "^5.17.0",
+    "@solana/web3.js": "^1.95.0",
+    "@coral-xyz/anchor": "^0.30.1",
+    "@solana/spl-token": "^0.4.6",
+    "bullmq": "^5.12.0",
+    "ioredis": "^5.4.1",
+    "merkletreejs": "^0.4.0",
+    "js-sha3": "^0.9.3",
+    "bn.js": "^5.2.1",
+    "axios": "^1.7.4",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "prisma": "^5.17.0",
+    "typescript": "^5.5.4",
+    "@types/node": "^22.1.0",
+    "@types/bn.js": "^5.1.5",
+    "ts-node": "^10.9.2",
+    "nodemon": "^3.1.4"
+  }
+}

@@ -1,0 +1,23 @@
+[features]
+seeds = false
+skip-lint = false
+
+[programs.localnet]
+token_factory = "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
+creator_market = "CEKhhXWgi1pKrEpkr5MC8jpv1xn3FmWBRyeveYarTDrT"
+dividend_distributor = "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"
+
+[programs.devnet]
+token_factory = "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
+creator_market = "CEKhhXWgi1pKrEpkr5MC8jpv1xn3FmWBRyeveYarTDrT"
+dividend_distributor = "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "Localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "yarn ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts"
