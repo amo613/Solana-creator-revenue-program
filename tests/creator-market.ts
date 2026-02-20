@@ -453,6 +453,7 @@ describe("creator-market", () => {
           ])
           .accounts({
             payer: admin.publicKey,
+            globalConfig: globalConfigPda,
             poolState: poolState2Pda,
             creatorMint: creatorMintKey,
             wsolMint: NATIVE_MINT,
@@ -525,6 +526,7 @@ describe("creator-market", () => {
           .migrateToRaydium(new BN(100_000_000), new BN(0))
           .accounts({
             payer: admin.publicKey,
+            globalConfig: globalConfigPda,
             poolState: poolState2Pda,
             creatorMint: mint2Pda,
             wsolMint: NATIVE_MINT,
@@ -555,7 +557,8 @@ describe("creator-market", () => {
           .rpc();
         expect.fail("Should reject double migration");
       } catch (err: any) {
-        expect(err.toString()).to.include("Error");
+        const errStr = err.toString();
+        expect(errStr).to.include("AlreadyMigrated");
         console.log("  Correctly rejected double migration");
       }
     });

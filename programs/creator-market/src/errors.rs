@@ -67,4 +67,13 @@ pub enum MarketError {
 
     #[msg("No tokens available for migration")]
     NoTokensForMigration,
+
+    #[msg("Invalid mint account")]
+    InvalidMint,
+
+    #[msg("Invalid program account")]
+    InvalidProgram,
+
+    #[msg("Invalid token account — does not match expected ATA")]
+    InvalidTokenAccount,
 }

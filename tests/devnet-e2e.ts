@@ -102,12 +102,13 @@ async function main() {
 
   // --- Step 1: Initialize Global Config ---
   console.log("\nStep 1: Initialize Global Config...");
+  let actualPlatformTreasury = platformTreasury.publicKey;
   try {
     const tx = await marketProgram.methods
       .initializeGlobal(new BN(100), new BN(500_000_000))
       .accounts({
         admin: admin.publicKey,
-        platformTreasury: platformTreasury.publicKey,
+        platformTreasury: actualPlatformTreasury,
         globalConfig: globalConfigPda,
         systemProgram: SystemProgram.programId,
       })
@@ -116,7 +117,10 @@ async function main() {
     console.log(`  https://explorer.solana.com/tx/${tx}?cluster=devnet`);
   } catch (err: any) {
     if (err.toString().includes("already in use")) {
-      console.log("  GlobalConfig already initialized (skipping)");
+      console.log("  GlobalConfig already initialized (reading platform_treasury from config)");
+      const globalConfig = await marketProgram.account.globalConfig.fetch(globalConfigPda);
+      actualPlatformTreasury = globalConfig.platformTreasury;
+      console.log(`  Using platform_treasury from config: ${actualPlatformTreasury.toString()}`);
     } else {
       throw err;
     }
@@ -131,7 +135,7 @@ async function main() {
     .accounts({
       admin: admin.publicKey,
       creatorWallet: creatorWallet.publicKey,
-      platformTreasury: platformTreasury.publicKey,
+      platformTreasury: actualPlatformTreasury,
       mint: mintPda,
       creatorTreasury: creatorTreasuryAta,
       creatorProfile: creatorProfilePda,
@@ -154,8 +158,11 @@ async function main() {
   console.log(`  https://explorer.solana.com/tx/${tx3}?cluster=devnet`);
 
   // --- Step 4: Initialize Creator Market (IPO) ---
-  console.log("\nStep 4: Initialize Creator Market (Presale ends in 10s)...");
-  const now = Math.floor(Date.now() / 1000);
+  console.log("\nStep 4: Initialize Creator Market (Presale window: 10s)...");
+  const slot = await connection.getSlot();
+  const clusterTime = await connection.getBlockTime(slot);
+  if (!clusterTime) throw new Error("Could not fetch cluster block time");
+  const now = clusterTime;
   const tx4 = await marketProgram.methods
     .initializeCreator(new BN(now - 60), new BN(now + 10))
     .accounts({
@@ -214,8 +221,10 @@ async function main() {
   console.log(`  https://explorer.solana.com/tx/${tx6}?cluster=devnet`);
 
   // --- Step 7: Wait for presale expiry + end presale ---
-  console.log("\nStep 7: Waiting for presale to expire (12s)...");
-  await new Promise(resolve => setTimeout(resolve, 12000));
+  const secondsUntilExpiry = (now + 10) - Math.floor(Date.now() / 1000) + 5;
+  const waitMs = Math.max(secondsUntilExpiry * 1000, 5000);
+  console.log(`\nStep 7: Waiting for presale to expire (~${Math.ceil(waitMs / 1000)}s)...`);
+  await new Promise(resolve => setTimeout(resolve, waitMs));
 
   const creatorBalBefore = await connection.getBalance(creatorWallet.publicKey);
   const tx7 = await marketProgram.methods
@@ -223,7 +232,7 @@ async function main() {
     .accounts({
       caller: admin.publicKey,
       globalConfig: globalConfigPda,
-      platformTreasury: platformTreasury.publicKey,
+      platformTreasury: actualPlatformTreasury,
       creatorWallet: creatorWallet.publicKey,
       poolState: poolStatePda,
       systemProgram: SystemProgram.programId,
@@ -263,6 +272,7 @@ async function main() {
     .preInstructions([ComputeBudgetProgram.setComputeUnitLimit({ units: 500_000 })])
     .accounts({
       payer: admin.publicKey,
+      globalConfig: globalConfigPda,
       poolState: poolStatePda,
       creatorMint: creatorMintKey,
       wsolMint: NATIVE_MINT,
@@ -295,6 +305,14 @@ async function main() {
   const poolAfter = await marketProgram.account.poolState.fetch(poolStatePda);
   console.log(`  Migrated to Raydium: ${poolAfter.migratedToRaydium}`);
   console.log(`  Raydium Pool ID: ${poolAfter.raydiumPoolId?.toString()}`);
+
+  if (!poolAfter.migratedToRaydium) {
+    throw new Error("Migration verification failed: migratedToRaydium is false");
+  }
+  if (!poolAfter.raydiumPoolId) {
+    throw new Error("Migration verification failed: raydiumPoolId is null");
+  }
+  console.log("  Migration verified successfully");
 
   // --- Summary ---
   console.log("\n========================================");

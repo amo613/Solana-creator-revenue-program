@@ -3,16 +3,21 @@ use anchor_lang::solana_program::{
     program::{invoke, invoke_signed},
     instruction::{Instruction, AccountMeta},
 };
+use spl_token_2022::extension::StateWithExtensions;
+use spl_token_2022::state::Mint as SplMint;
+use spl_token_2022::state::Account as SplTokenAccount;
 
 use crate::constants::*;
 use crate::errors::MarketError;
 use crate::events::IpoCompletedEvent;
-use crate::state::PoolState;
+use crate::state::{GlobalConfig, PoolState};
 
 #[cfg(feature = "devnet")]
 pub const RAYDIUM_CPMM_PROGRAM: &str = "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW";
 #[cfg(not(feature = "devnet"))]
 pub const RAYDIUM_CPMM_PROGRAM: &str = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C";
+
+pub const WSOL_MINT: &str = "So11111111111111111111111111111111111111112";
 
 pub const RAYDIUM_AUTH_SEED: &[u8] = b"vault_and_lp_mint_auth_seed";
 pub const RAYDIUM_POOL_SEED: &[u8] = b"pool";
@@ -29,33 +34,48 @@ pub struct MigrateToRaydium<'info> {
     pub payer: Signer<'info>,
 
     #[account(
+        seeds = [GLOBAL_SEED],
+        bump = global_config.bump,
+    )]
+    pub global_config: Account<'info, GlobalConfig>,
+
+    #[account(
         mut,
         seeds = [POOL_STATE_SEED, pool_state.mint.as_ref()],
         bump = pool_state.bump,
     )]
     pub pool_state: Account<'info, PoolState>,
 
-    /// CHECK: Creator token mint (Token-2022)
+    /// CHECK: Creator token mint (Token-2022), validated against pool_state.mint
+    #[account(
+        constraint = creator_mint.key() == pool_state.mint @ MarketError::InvalidMint,
+    )]
     pub creator_mint: UncheckedAccount<'info>,
 
-    /// CHECK: Wrapped SOL mint
+    /// CHECK: Wrapped SOL mint, validated against known WSOL address
+    #[account(
+        address = WSOL_MINT.parse::<Pubkey>().unwrap() @ MarketError::InvalidMint,
+    )]
     pub wsol_mint: UncheckedAccount<'info>,
 
-    /// CHECK: Pool vault holding remaining creator tokens (ATA of pool_state PDA, Token-2022)
+    /// CHECK: Pool vault (ATA of pool_state PDA for creator_mint under Token-2022)
     #[account(mut)]
     pub pool_token_account: UncheckedAccount<'info>,
 
-    /// CHECK: Payer's ATA for creator token (Token-2022) — tokens transferred here before CPI
+    /// CHECK: Payer's ATA for creator token (Token-2022) — created idempotently in handler
     #[account(mut)]
     pub payer_creator_token: UncheckedAccount<'info>,
 
-    /// CHECK: Payer's WSOL ATA (Token Program) — SOL wrapped here before CPI
+    /// CHECK: Payer's WSOL ATA (Token Program) — created idempotently in handler
     #[account(mut)]
     pub payer_wsol_account: UncheckedAccount<'info>,
 
     // === Raydium CPMM accounts ===
 
-    /// CHECK: Raydium CPMM program
+    /// CHECK: Raydium CPMM program, validated against known program ID
+    #[account(
+        address = RAYDIUM_CPMM_PROGRAM.parse::<Pubkey>().unwrap() @ MarketError::InvalidProgram,
+    )]
     pub raydium_program: UncheckedAccount<'info>,
 
     /// CHECK: Raydium AMM config
@@ -136,6 +156,23 @@ pub fn handler(
     require!(pool.presale_complete, MarketError::PresaleNotCompleted);
     require!(!pool.migrated_to_raydium, MarketError::AlreadyMigrated);
 
+    // Authorization: only admin (from GlobalConfig) can trigger migration
+    require!(
+        ctx.accounts.payer.key() == ctx.accounts.global_config.admin,
+        MarketError::NotAuthorized
+    );
+
+    // Validate pool_token_account is the expected ATA
+    let expected_pool_ata = anchor_spl::associated_token::get_associated_token_address_with_program_id(
+        &ctx.accounts.pool_state.key(),
+        &pool.mint,
+        &spl_token_2022::ID,
+    );
+    require!(
+        ctx.accounts.pool_token_account.key() == expected_pool_ata,
+        MarketError::InvalidTokenAccount
+    );
+
     let mint_key = pool.mint;
     let pool_bump = pool.bump;
 
@@ -170,8 +207,11 @@ pub fn handler(
     let token_balance = get_token_balance(&ctx.accounts.pool_token_account)?;
     require!(token_balance > 0, MarketError::NoTokensForMigration);
 
+    // Proper deserialization of Token-2022 mint to read decimals
     let mint_data = ctx.accounts.creator_mint.try_borrow_data()?;
-    let mint_decimals = if mint_data.len() >= 45 { mint_data[44] } else { 0 };
+    let mint_state = StateWithExtensions::<SplMint>::unpack(&mint_data)
+        .map_err(|_| MarketError::InvalidMint)?;
+    let mint_decimals = mint_state.base.decimals;
     drop(mint_data);
 
     let transfer_ix = spl_token_2022::instruction::transfer_checked(
@@ -260,7 +300,6 @@ pub fn handler(
     require!(init_amount_0 > 0 && init_amount_1 > 0, MarketError::NoTokensForMigration);
 
     // Step 6: Build Raydium CPMM initialize instruction
-    // Now payer is the "creator" — a normal wallet that can pay rent via system_program::transfer
     let mut ix_data = Vec::with_capacity(8 + 8 + 8 + 8);
     ix_data.extend_from_slice(&RAYDIUM_INIT_DISCRIMINATOR);
     ix_data.extend_from_slice(&init_amount_0.to_le_bytes());
@@ -270,26 +309,26 @@ pub fn handler(
     let raydium_ix = Instruction {
         program_id: ctx.accounts.raydium_program.key(),
         accounts: vec![
-            AccountMeta::new(ctx.accounts.payer.key(), true),                       // creator (payer = normal wallet)
-            AccountMeta::new_readonly(ctx.accounts.amm_config.key(), false),        // amm_config
-            AccountMeta::new_readonly(ctx.accounts.raydium_authority.key(), false),  // authority
-            AccountMeta::new(ctx.accounts.raydium_pool_state.key(), false),         // pool_state
-            AccountMeta::new_readonly(ctx.accounts.token_0_mint.key(), false),      // token_0_mint
-            AccountMeta::new_readonly(ctx.accounts.token_1_mint.key(), false),      // token_1_mint
-            AccountMeta::new(ctx.accounts.lp_mint.key(), false),                    // lp_mint
-            AccountMeta::new(ctx.accounts.creator_token_0.key(), false),            // creator_token_0
-            AccountMeta::new(ctx.accounts.creator_token_1.key(), false),            // creator_token_1
-            AccountMeta::new(ctx.accounts.creator_lp_token.key(), false),           // creator_lp_token
-            AccountMeta::new(ctx.accounts.token_0_vault.key(), false),              // token_0_vault
-            AccountMeta::new(ctx.accounts.token_1_vault.key(), false),              // token_1_vault
-            AccountMeta::new(ctx.accounts.create_pool_fee.key(), false),            // create_pool_fee
-            AccountMeta::new(ctx.accounts.observation_state.key(), false),          // observation_state
-            AccountMeta::new_readonly(*ctx.accounts.token_program.key, false),      // token_program
-            AccountMeta::new_readonly(*ctx.accounts.token_0_program.key, false),    // token_0_program
-            AccountMeta::new_readonly(*ctx.accounts.token_1_program.key, false),    // token_1_program
+            AccountMeta::new(ctx.accounts.payer.key(), true),
+            AccountMeta::new_readonly(ctx.accounts.amm_config.key(), false),
+            AccountMeta::new_readonly(ctx.accounts.raydium_authority.key(), false),
+            AccountMeta::new(ctx.accounts.raydium_pool_state.key(), false),
+            AccountMeta::new_readonly(ctx.accounts.token_0_mint.key(), false),
+            AccountMeta::new_readonly(ctx.accounts.token_1_mint.key(), false),
+            AccountMeta::new(ctx.accounts.lp_mint.key(), false),
+            AccountMeta::new(ctx.accounts.creator_token_0.key(), false),
+            AccountMeta::new(ctx.accounts.creator_token_1.key(), false),
+            AccountMeta::new(ctx.accounts.creator_lp_token.key(), false),
+            AccountMeta::new(ctx.accounts.token_0_vault.key(), false),
+            AccountMeta::new(ctx.accounts.token_1_vault.key(), false),
+            AccountMeta::new(ctx.accounts.create_pool_fee.key(), false),
+            AccountMeta::new(ctx.accounts.observation_state.key(), false),
+            AccountMeta::new_readonly(*ctx.accounts.token_program.key, false),
+            AccountMeta::new_readonly(*ctx.accounts.token_0_program.key, false),
+            AccountMeta::new_readonly(*ctx.accounts.token_1_program.key, false),
             AccountMeta::new_readonly(*ctx.accounts.associated_token_program.key, false),
-            AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),    // system_program
-            AccountMeta::new_readonly(ctx.accounts.rent.key(), false),              // rent
+            AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
+            AccountMeta::new_readonly(ctx.accounts.rent.key(), false),
         ],
         data: ix_data,
     };
@@ -348,6 +387,13 @@ fn get_token_balance(account_info: &AccountInfo) -> Result<u64> {
     if data.len() < 72 {
         return Ok(0);
     }
-    let amount = u64::from_le_bytes(data[64..72].try_into().unwrap());
+    // Try Token-2022 unpacking first (handles extensions correctly)
+    if let Ok(state) = StateWithExtensions::<SplTokenAccount>::unpack(&data) {
+        return Ok(state.base.amount);
+    }
+    // Fallback: base SPL Token layout (amount at offset 64, 8 bytes LE)
+    let amount = u64::from_le_bytes(
+        data[64..72].try_into().map_err(|_| error!(MarketError::MathOverflow))?
+    );
     Ok(amount)
 }
