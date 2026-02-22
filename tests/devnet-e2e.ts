@@ -16,8 +16,17 @@ import {
   NATIVE_MINT,
   getAssociatedTokenAddressSync,
   getAccount,
+  getOrCreateAssociatedTokenAccount,
+  mintTo,
+  createInitializeMint2Instruction,
+  createAssociatedTokenAccountInstruction,
+  createMintToInstruction,
+  MINT_SIZE,
+  getMinimumBalanceForRentExemptMint,
 } from "@solana/spl-token";
 import BN from "bn.js";
+import { keccak256 } from "js-sha3";
+import { MerkleTree } from "merkletreejs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -30,6 +39,9 @@ const marketIdl = JSON.parse(
 );
 const tokenFactoryIdl = JSON.parse(
   readFileSync(join(__dirname, "..", "target", "idl", "token_factory.json"), "utf-8"),
+);
+const dividendIdl = JSON.parse(
+  readFileSync(join(__dirname, "..", "target", "idl", "dividend_distributor.json"), "utf-8"),
 );
 
 const GLOBAL_SEED = Buffer.from("global");
@@ -66,6 +78,8 @@ async function main() {
 
   const marketProgram = new Program(marketIdl as any, provider);
   const tokenProgram = new Program(tokenFactoryIdl as any, provider);
+  const dividendProgramId = new PublicKey("8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU");
+  const dividendProgram = new Program(dividendIdl as any, provider);
   const admin = wallet;
 
   console.log("========================================");
@@ -75,6 +89,7 @@ async function main() {
   console.log(`Balance: ${(await connection.getBalance(admin.publicKey)) / LAMPORTS_PER_SOL} SOL`);
   console.log(`Token Factory:  ${tokenProgram.programId.toString()}`);
   console.log(`Creator Market: ${marketProgram.programId.toString()}`);
+  console.log(`Dividend Distributor: ${dividendProgramId.toString()}`);
   console.log("");
 
   // --- Generate keypairs ---
@@ -96,7 +111,8 @@ async function main() {
   console.log("Step 0: Funding test accounts...");
   const fundTx = new anchor.web3.Transaction()
     .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: buyer1.publicKey, lamports: 0.5 * LAMPORTS_PER_SOL }))
-    .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: platformTreasury.publicKey, lamports: 0.01 * LAMPORTS_PER_SOL }));
+    .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: platformTreasury.publicKey, lamports: 0.01 * LAMPORTS_PER_SOL }))
+    .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: creatorWallet.publicKey, lamports: 0.05 * LAMPORTS_PER_SOL }));
   const fundSig = await provider.sendAndConfirm(fundTx);
   console.log(`  Funded. TX: ${fundSig}`);
 
@@ -314,14 +330,182 @@ async function main() {
   }
   console.log("  Migration verified successfully");
 
+  // ========== Phase 3: Dividend Distributor ==========
+  const round = 1;
+  const year = 2025;
+  const payoutAmountAtomic = 1000; // 0.001 USDC (6 decimals)
+
+  // --- Step 9: Create test USDC mint and mint to creator ---
+  console.log("\nStep 9: Create test USDC mint and mint to creator...");
+  const testUsdcMintKeypair = Keypair.generate();
+  const testUsdcMint = testUsdcMintKeypair.publicKey;
+  const mintRent = await getMinimumBalanceForRentExemptMint(connection);
+  const createMintTx = new anchor.web3.Transaction()
+    .add(
+      SystemProgram.createAccount({
+        fromPubkey: admin.publicKey,
+        newAccountPubkey: testUsdcMint,
+        space: MINT_SIZE,
+        lamports: mintRent,
+        programId: TOKEN_PROGRAM_ID,
+      }),
+      createInitializeMint2Instruction(testUsdcMint, 6, admin.publicKey, null, TOKEN_PROGRAM_ID),
+    );
+  await provider.sendAndConfirm(createMintTx, [testUsdcMintKeypair]);
+
+  const creatorUsdcAta = getAssociatedTokenAddressSync(testUsdcMint, creatorWallet.publicKey, false, TOKEN_PROGRAM_ID);
+  const createCreatorUsdcAtaTx = new anchor.web3.Transaction().add(
+    createAssociatedTokenAccountInstruction(
+      admin.publicKey,
+      creatorUsdcAta,
+      creatorWallet.publicKey,
+      testUsdcMint,
+    ),
+  );
+  await provider.sendAndConfirm(createCreatorUsdcAtaTx);
+  const mintToCreatorTx = new anchor.web3.Transaction().add(
+    createMintToInstruction(
+      testUsdcMint,
+      creatorUsdcAta,
+      admin.publicKey,
+      payoutAmountAtomic * 2,
+      [],
+      TOKEN_PROGRAM_ID,
+    ),
+  );
+  await provider.sendAndConfirm(mintToCreatorTx);
+  console.log(`  Test USDC Mint: ${testUsdcMint.toString()}`);
+  console.log(`  Creator USDC ATA: ${creatorUsdcAta.toString()}`);
+
+  // --- Build Merkle tree (must match on-chain leaf: keccak256(wallet || amount_le)) ---
+  function createLeaf(wallet: PublicKey, amount: number): Buffer {
+    const walletBuf = wallet.toBuffer();
+    const amountBuf = Buffer.alloc(8);
+    amountBuf.writeBigUInt64LE(BigInt(amount));
+    const combined = Buffer.concat([walletBuf, amountBuf]);
+    return Buffer.from(keccak256.update(combined).array());
+  }
+  const leaves = [createLeaf(buyer1.publicKey, payoutAmountAtomic)];
+  const merkleTree = new MerkleTree(
+    leaves,
+    (data: Buffer) => Buffer.from(keccak256.update(data).array()),
+    { sortPairs: true },
+  );
+  const merkleRoot = Buffer.from(merkleTree.getRoot());
+  const proofForBuyer1 = merkleTree.getProof(leaves[0]).map((p) => p.data as Buffer);
+
+  // --- Step 10: New dividend distributor ---
+  console.log("\nStep 10: New dividend distributor (Q1 2025)...");
+  const yearBuf = Buffer.alloc(2);
+  yearBuf.writeUInt16LE(year);
+  const [distributorPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("dividend_distributor"), mintPda.toBuffer(), Buffer.from([round]), yearBuf],
+    dividendProgramId,
+  );
+  const vaultUsdcAta = getAssociatedTokenAddressSync(testUsdcMint, distributorPda, true, TOKEN_PROGRAM_ID);
+
+  const tx9 = await dividendProgram.methods
+    .newDistributor(
+      Array.from(merkleRoot),
+      new BN(payoutAmountAtomic),
+      new BN(1),
+      round,
+      year,
+      new BN(now - 86400 * 90),
+      new BN(now),
+      new BN(10000),
+      10,
+    )
+    .accounts({
+      admin: admin.publicKey,
+      creatorWallet: creatorWallet.publicKey,
+      creatorMint: mintPda,
+      usdcMint: testUsdcMint,
+      distributor: distributorPda,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc({ commitment: "confirmed" });
+  console.log(`  TX: ${tx9}`);
+  console.log(`  https://explorer.solana.com/tx/${tx9}?cluster=devnet`);
+  console.log(`  Distributor PDA: ${distributorPda.toString()}`);
+
+  // Create vault ATA (owner = distributor PDA) so creator can fund it
+  const createVaultTx = new anchor.web3.Transaction().add(
+    createAssociatedTokenAccountInstruction(
+      admin.publicKey,
+      vaultUsdcAta,
+      distributorPda,
+      testUsdcMint,
+    ),
+  );
+  await provider.sendAndConfirm(createVaultTx);
+  console.log(`  Vault USDC ATA created: ${vaultUsdcAta.toString()}`);
+
+  // --- Step 11: Creator funds distributor ---
+  console.log("\nStep 11: Creator funds distributor...");
+  const tx10 = await dividendProgram.methods
+    .fundDistributor()
+    .accounts({
+      creator: creatorWallet.publicKey,
+      distributor: distributorPda,
+      creatorUsdcAta,
+      vaultUsdcAta,
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .signers([creatorWallet])
+    .rpc({ commitment: "confirmed" });
+  console.log(`  TX: ${tx10}`);
+  console.log(`  https://explorer.solana.com/tx/${tx10}?cluster=devnet`);
+
+  // --- Step 12: Buyer1 claims dividend ---
+  console.log("\nStep 12: Buyer1 claims dividend...");
+  const buyer1UsdcAta = await getOrCreateAssociatedTokenAccount(
+    connection,
+    admin.payer,
+    testUsdcMint,
+    buyer1.publicKey,
+    false,
+    "confirmed",
+  );
+  const tx11 = await dividendProgram.methods
+    .claim(new BN(payoutAmountAtomic), proofForBuyer1.map((p) => Array.from(p)))
+    .accounts({
+      claimant: buyer1.publicKey,
+      distributor: distributorPda,
+      claimStatus: PublicKey.findProgramAddressSync(
+        [Buffer.from("claim_status"), distributorPda.toBuffer(), buyer1.publicKey.toBuffer()],
+        dividendProgramId,
+      )[0],
+      from: vaultUsdcAta,
+      to: buyer1UsdcAta.address,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .signers([buyer1])
+    .rpc({ commitment: "confirmed" });
+  console.log(`  TX: ${tx11}`);
+  console.log(`  https://explorer.solana.com/tx/${tx11}?cluster=devnet`);
+
+  const claimStatusAccount = await dividendProgram.account.claimStatus.fetch(
+    PublicKey.findProgramAddressSync(
+      [Buffer.from("claim_status"), distributorPda.toBuffer(), buyer1.publicKey.toBuffer()],
+      dividendProgramId,
+    )[0],
+  );
+  if (!claimStatusAccount.isClaimed || claimStatusAccount.amount.toNumber() !== payoutAmountAtomic) {
+    throw new Error("Phase 3 claim verification failed");
+  }
+  console.log(`  Claimed amount: ${claimStatusAccount.amount.toNumber()} atomic USDC`);
+
   // --- Summary ---
   console.log("\n========================================");
-  console.log("  E2E TEST COMPLETE — ALL STEPS PASSED");
+  console.log("  E2E TEST COMPLETE — ALL STEPS PASSED (Phases 1–3)");
   console.log("========================================");
   console.log(`Token Mint:        ${mintPda.toString()}`);
   console.log(`Pool State:        ${poolStatePda.toString()}`);
   console.log(`Raydium Pool:      ${poolAfter.raydiumPoolId?.toString()}`);
   console.log(`Creator Profile:   ${creatorProfilePda.toString()}`);
+  console.log(`Dividend Distributor: ${distributorPda.toString()}`);
   console.log(`Shares Sold:       ${poolAfter.presaleSharesSold.toNumber()}`);
   console.log(`SOL Raised:        ${poolAfter.presaleSolRaised.toNumber()} lamports`);
   console.log("");
@@ -329,6 +513,7 @@ async function main() {
   console.log(`  Token: https://solscan.io/token/${mintPda.toString()}?cluster=devnet`);
   console.log(`  Pool:  https://solscan.io/account/${poolStatePda.toString()}?cluster=devnet`);
   console.log(`  Raydium: https://solscan.io/account/${poolAfter.raydiumPoolId?.toString()}?cluster=devnet`);
+  console.log(`  Dividend Distributor: https://solscan.io/account/${distributorPda.toString()}?cluster=devnet`);
   console.log(`  Balance: ${(await connection.getBalance(admin.publicKey)) / LAMPORTS_PER_SOL} SOL remaining`);
 }
 

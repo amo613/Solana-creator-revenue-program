@@ -77,10 +77,12 @@ pub fn handler(
     claim_status.bump = ctx.bumps.claim_status;
 
     // Transfer USDC from vault to claimant
-    let dist_key = ctx.accounts.distributor.key();
+    let year_bytes = distributor.year.to_le_bytes();
     let seeds = &[
         DISTRIBUTOR_SEED,
-        dist_key.as_ref(),
+        distributor.creator_mint.as_ref(),
+        &[distributor.round],
+        year_bytes.as_ref(),
         &[distributor.bump],
     ];
 

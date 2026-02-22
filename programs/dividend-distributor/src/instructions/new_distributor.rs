@@ -1,5 +1,5 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token::{Mint, Token};
+use anchor_spl::token::Mint;
 
 use crate::constants::*;
 use crate::state::DividendDistributor;
@@ -13,8 +13,8 @@ pub struct NewDistributor<'info> {
     /// CHECK: Creator wallet stored for reclaim
     pub creator_wallet: UncheckedAccount<'info>,
 
-    /// The creator share token mint
-    pub creator_mint: Account<'info, Mint>,
+    /// CHECK: Creator share token mint (Token-2022), only pubkey used for PDA seed
+    pub creator_mint: UncheckedAccount<'info>,
 
     /// USDC mint
     pub usdc_mint: Account<'info, Mint>,
