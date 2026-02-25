@@ -1,0 +1,45 @@
+import { FastifyRequest, FastifyReply } from "fastify";
+import crypto from "crypto";
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+const SKIP_CSRF_PATHS = [
+  "/api/auth/challenge",
+  "/api/auth/verify",
+  "/api/webhooks/",
+  "/health",
+];
+
+export function generateCSRFToken(): string {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+export async function csrfProtection(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  if (SAFE_METHODS.has(request.method)) return;
+
+  const authHeader = request.headers.authorization;
+  if (authHeader?.startsWith("Bearer ")) return;
+
+  const path = request.url.split("?")[0];
+  if (SKIP_CSRF_PATHS.some((p) => path.startsWith(p))) return;
+
+  const cookieToken = request.cookies["csrf_token"];
+  const headerToken = request.headers["x-csrf-token"] as string | undefined;
+
+  if (!cookieToken || !headerToken) {
+    return reply
+      .code(403)
+      .send({ error: "Missing CSRF token" });
+  }
+
+  const cookieBuf = Buffer.from(cookieToken);
+  const headerBuf = Buffer.from(headerToken);
+  if (cookieBuf.length !== headerBuf.length || !crypto.timingSafeEqual(cookieBuf, headerBuf)) {
+    return reply
+      .code(403)
+      .send({ error: "Invalid CSRF token" });
+  }
+}

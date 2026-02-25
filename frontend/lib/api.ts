@@ -1,0 +1,168 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+
+/** Get CSRF token from cookie (httpOnly: false so JS can read it) */
+function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(/(?:^|; )csrf_token=([^;]+)/);
+  return match ? match[1].trim() : null;
+}
+
+async function fetchAPI<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const url = `${API_BASE}${path}`;
+  const method = (options.method || "GET").toUpperCase();
+  const needsCsrf = ["POST", "PUT", "DELETE", "PATCH"].includes(method);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  };
+  if (needsCsrf) {
+    const csrf = getCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+  }
+
+  const { headers: _omit, ...restOptions } = options;
+  const res = await fetch(url, {
+    ...restOptions,
+    credentials: restOptions.credentials ?? "include",
+    headers,
+  });
+
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(error.error || `API error: ${res.status}`);
+  }
+
+  return res.json();
+}
+
+// Auth
+export async function getChallenge(wallet: string) {
+  return fetchAPI<{ message: string; nonce: string }>(
+    `/api/auth/challenge/${wallet}`
+  );
+}
+
+export async function verifySignature(wallet: string, signature: number[]) {
+  return fetchAPI<{ success: boolean; wallet: string; token: string }>(
+    "/api/auth/verify",
+    {
+      method: "POST",
+      body: JSON.stringify({ wallet, signature }),
+    }
+  );
+}
+
+export async function logout() {
+  return fetchAPI<{ success: boolean }>("/api/auth/logout", {
+    method: "POST",
+  });
+}
+
+export async function getMe() {
+  return fetchAPI<{ wallet: string; authenticated: boolean }>("/api/auth/me");
+}
+
+// Creators – types for API responses
+export interface CreatorSummary {
+  id: string;
+  handle: string;
+  displayName: string;
+  status: string;
+  offeredPct?: number | null;
+  offeredShares?: string | null;
+  tokenMint?: string | null;
+  ipoPricePerShareLamports?: string | null;
+  metrics?: Array<{ platform: string; subscribers: string; avgViews: string; engagementRate: number }>;
+  [key: string]: unknown;
+}
+
+export interface Creator extends CreatorSummary {
+  walletAddress?: string;
+  ipoEndAt?: string | null;
+  poolStatePda?: string | null;
+  raydiumPoolId?: string | null;
+  dividendRounds?: unknown[];
+}
+
+export async function getCreators(page = 1, limit = 20, status?: string) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (status) params.set("status", status);
+  return fetchAPI<{
+    creators: CreatorSummary[];
+    total: number;
+    page: number;
+    pages: number;
+  }>(`/api/creators?${params}`);
+}
+
+export async function getCreator(handle: string) {
+  return fetchAPI<Creator>(`/api/creators/${encodeURIComponent(handle)}`);
+}
+
+export async function getCreatorByMint(mint: string) {
+  return fetchAPI<{
+    id: string;
+    handle: string;
+    displayName: string;
+    tokenMint: string;
+    status: string;
+    raydiumPoolId: string | null;
+  }>(`/api/creators/by-mint/${encodeURIComponent(mint)}`).catch((e) => {
+    console.error("[API] getCreatorByMint failed:", e);
+    return null;
+  });
+}
+
+export async function registerCreator(data: {
+  handle: string;
+  displayName: string;
+  offeredPct: number;
+}) {
+  return fetchAPI<any>("/api/creators/register", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function getValuation(creatorId: string) {
+  return fetchAPI<any>(`/api/creators/${creatorId}/valuation`);
+}
+
+// Trading
+export async function getPrice(mint: string) {
+  return fetchAPI<any>(`/api/trading/${mint}/price`);
+}
+
+export async function getTradeHistory(mint: string) {
+  return fetchAPI<any>(`/api/trading/${mint}/history`);
+}
+
+export async function getHolders(mint: string) {
+  return fetchAPI<any>(`/api/trading/${mint}/holders`);
+}
+
+export async function getStats(mint: string) {
+  return fetchAPI<any>(`/api/trading/${mint}/stats`);
+}
+
+// Dividends
+export async function getDividendRounds(creatorId: string) {
+  return fetchAPI<any>(`/api/dividends/${creatorId}`);
+}
+
+export async function getMerkleProof(roundId: string, wallet: string) {
+  return fetchAPI<any>(`/api/dividends/${roundId}/proof/${wallet}`);
+}
+
+export async function registerClaim(roundId: string, txSignature: string) {
+  return fetchAPI<any>(`/api/dividends/${roundId}/claim`, {
+    method: "POST",
+    body: JSON.stringify({ txSignature }),
+  });
+}
+
+export { API_BASE };

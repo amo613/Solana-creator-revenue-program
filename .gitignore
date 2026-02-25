@@ -36,3 +36,4 @@ backend/prisma/migrations/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+frontend/lib/idl/creator_market.json

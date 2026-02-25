@@ -1,35 +1,78 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import { PublicKey } from "@solana/web3.js";
 import nacl from "tweetnacl";
+import prisma from "../config/database";
 
-export interface WalletAuthPayload {
-  wallet: string;
-  timestamp: number;
+export interface AuthenticatedRequest extends FastifyRequest {
+  wallet?: string;
+  isAdmin?: boolean;
 }
 
-export async function verifyWalletSignature(
+export async function requireWalletAuth(
   request: FastifyRequest,
   reply: FastifyReply
-) {
-  const authHeader = request.headers.authorization;
-  if (!authHeader) {
-    return reply.code(401).send({ error: "Missing authorization header" });
-  }
-
-  // TODO: Implement wallet signature verification
-  // 1. Extract wallet address + signature from header
-  // 2. Verify signature with nacl.sign.detached.verify()
-  // 3. Attach wallet address to request
-}
-
-export async function verifyAdmin(
-  request: FastifyRequest,
-  reply: FastifyReply
-) {
-  // TODO: Verify JWT token for admin routes
+): Promise<void> {
   try {
-    await request.jwtVerify();
-  } catch (err) {
-    return reply.code(401).send({ error: "Unauthorized" });
+    const decoded = await request.jwtVerify<{
+      wallet: string;
+      type: "wallet";
+    }>();
+
+    if (decoded.type !== "wallet") {
+      return reply.code(401).send({ error: "Invalid token type" });
+    }
+
+    (request as AuthenticatedRequest).wallet = decoded.wallet;
+  } catch {
+    return reply.code(401).send({ error: "Authentication required" });
   }
+}
+
+export async function requireAdmin(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  try {
+    const decoded = await request.jwtVerify<{
+      wallet: string;
+      type: "wallet";
+    }>();
+
+    const adminWallet = process.env.PLATFORM_TREASURY_WALLET;
+    const adminKeypairRaw = process.env.PLATFORM_ADMIN_KEYPAIR;
+
+    let adminPubkey: string | undefined;
+    if (adminKeypairRaw && adminKeypairRaw !== "[1,2,3]") {
+      try {
+        const { Keypair } = await import("@solana/web3.js");
+        const kp = Keypair.fromSecretKey(
+          Uint8Array.from(JSON.parse(adminKeypairRaw))
+        );
+        adminPubkey = kp.publicKey.toBase58();
+      } catch {
+        // ignore parse errors
+      }
+    }
+
+    const isAdmin =
+      decoded.wallet === adminWallet || decoded.wallet === adminPubkey;
+
+    if (!isAdmin) {
+      return reply.code(403).send({ error: "Admin access required" });
+    }
+
+    (request as AuthenticatedRequest).wallet = decoded.wallet;
+    (request as AuthenticatedRequest).isAdmin = true;
+  } catch {
+    return reply.code(401).send({ error: "Authentication required" });
+  }
+}
+
+export function verifySignature(
+  message: string,
+  signature: Uint8Array,
+  publicKey: PublicKey
+): boolean {
+  const messageBytes = new TextEncoder().encode(message);
+  return nacl.sign.detached.verify(messageBytes, signature, publicKey.toBytes());
 }

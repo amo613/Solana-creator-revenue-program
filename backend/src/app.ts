@@ -1,33 +1,78 @@
-import Fastify from "fastify";
+import Fastify, { FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
+import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
-import dotenv from "dotenv";
+import multipart from "@fastify/multipart";
 
 import { creatorRoutes } from "./routes/creators";
 import { tradingRoutes } from "./routes/trading";
 import { dividendRoutes } from "./routes/dividends";
 import { adminRoutes } from "./routes/admin";
+import { authRoutes } from "./routes/auth";
+import { webhookRoutes } from "./routes/webhooks";
+import { csrfProtection } from "./middleware/csrf";
 
-dotenv.config();
+export async function buildApp(): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: {
+      level: process.env.NODE_ENV === "production" ? "info" : "debug",
+    },
+  });
 
-const app = Fastify({ logger: true });
+  // BigInt can't be serialized by default JSON.stringify — Prisma returns BigInt fields
+  app.addHook("preSerialization", async (_request, _reply, payload) => {
+    if (payload === undefined) return undefined;
+    return JSON.parse(
+      JSON.stringify(payload, (_key, value) =>
+        typeof value === "bigint" ? value.toString() : value
+      )
+    );
+  })
 
-async function start() {
-  await app.register(cors, { origin: true });
-  await app.register(jwt, { secret: process.env.JWT_SECRET || "dev-secret" });
+  await app.register(helmet, { contentSecurityPolicy: false });
 
-  app.register(creatorRoutes, { prefix: "/api/creators" });
-  app.register(tradingRoutes, { prefix: "/api/trading" });
-  app.register(dividendRoutes, { prefix: "/api/dividends" });
-  app.register(adminRoutes, { prefix: "/api/admin" });
+  await app.register(cors, {
+    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
+  });
 
-  app.get("/health", async () => ({ status: "ok" }));
+  await app.register(cookie, {
+    secret: process.env.COOKIE_SECRET || "dev-cookie-secret",
+  });
 
-  const port = parseInt(process.env.PORT || "3001", 10);
-  await app.listen({ port, host: "0.0.0.0" });
-  console.log(`Server running on port ${port}`);
+  await app.register(jwt, {
+    secret: process.env.JWT_SECRET || "dev-jwt-secret",
+    cookie: {
+      cookieName: "access_token",
+      signed: false,
+    },
+  });
+
+  await app.register(multipart, {
+    limits: {
+      fileSize: 10 * 1024 * 1024, // 10MB
+      files: 5,
+    },
+  });
+
+  app.addHook("onRequest", csrfProtection);
+
+  app.get("/health", async () => ({
+    status: "ok",
+    timestamp: new Date().toISOString(),
+  }));
+
+  await app.register(authRoutes, { prefix: "/api/auth" });
+  await app.register(creatorRoutes, { prefix: "/api/creators" });
+  await app.register(tradingRoutes, { prefix: "/api/trading" });
+  await app.register(dividendRoutes, { prefix: "/api/dividends" });
+  await app.register(adminRoutes, { prefix: "/api/admin" });
+  await app.register(webhookRoutes, { prefix: "/api/webhooks" });
+
+  return app;
 }
 
-start().catch(console.error);
-
-export default app;
+export default buildApp;

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { WalletProviderWrapper } from "./providers";
+import Navbar from "@/components/Navbar";
 
 export const metadata: Metadata = {
   title: "Creator Economy — Invest in Creators",
-  description: "Buy shares of your favorite content creators. Trade, earn dividends, and participate in creator IPOs on Solana.",
+  description:
+    "Buy shares of your favorite content creators. Trade, earn dividends, and participate in creator IPOs on Solana.",
 };
 
 export default function RootLayout({
@@ -14,8 +16,15 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>
-        <WalletProviderWrapper>{children}</WalletProviderWrapper>
+      <body className="antialiased">
+        <WalletProviderWrapper>
+          <Navbar />
+          <main className="min-h-[calc(100vh-4rem)]">{children}</main>
+          <footer className="border-t border-white/10 py-8 text-center text-white/40 text-sm">
+            Creator Economy &copy; {new Date().getFullYear()} &mdash; Powered by
+            Solana
+          </footer>
+        </WalletProviderWrapper>
       </body>
     </html>
   );

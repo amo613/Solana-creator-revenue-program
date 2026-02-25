@@ -1,27 +1,71 @@
 import { Queue, Worker } from "bullmq";
 import redis from "../config/redis";
+import { redisConnectionOpts } from "../config/redis";
+import prisma from "../config/database";
 
-// Continuous: Helius webhook receives on-chain events
-// Parses PresaleBuyEvent, TradeEvent
-// Writes to TradeEvent table
-// Updates Redis cache with current price (for WebSocket broadcast)
+const QUEUE_NAME = "price-indexer";
 
-export const priceQueue = new Queue("price-indexer", { connection: redis });
+export const priceIndexerQueue = new Queue(QUEUE_NAME, { connection: redisConnectionOpts });
 
-export const priceWorker = new Worker(
-  "price-indexer",
+export const priceIndexerWorker = new Worker(
+  QUEUE_NAME,
   async (job) => {
-    const { eventType, data } = job.data;
-    // TODO: Parse event data and store in DB
-    // TODO: Update Redis cache: SET price:{mint} {price}
-    // TODO: Broadcast via WebSocket
-    console.log(`Processing ${eventType} event`);
+    const { events } = job.data;
+
+    for (const event of events) {
+      try {
+        const existing = await prisma.tradeEvent.findUnique({
+          where: { txSignature: event.txSignature },
+        });
+        if (existing) continue;
+
+        await prisma.tradeEvent.create({
+          data: {
+            creatorMint: event.creatorMint,
+            traderWallet: event.traderWallet,
+            isBuy: event.isBuy,
+            tokenAmount: BigInt(event.tokenAmount),
+            solAmount: BigInt(event.solAmount),
+            pricePerToken: BigInt(event.pricePerToken),
+            phase: event.phase,
+            txSignature: event.txSignature,
+            slot: BigInt(event.slot),
+            timestamp: new Date(event.timestamp),
+          },
+        });
+
+        await redis.set(
+          `price:${event.creatorMint}`,
+          JSON.stringify({
+            mint: event.creatorMint,
+            pricePerToken: event.pricePerToken,
+            phase: event.phase,
+            timestamp: event.timestamp,
+          }),
+          "EX",
+          60
+        );
+      } catch (err: any) {
+        console.error("[PriceIndexer] Failed:", err.message);
+      }
+    }
   },
-  { connection: redis }
+  { connection: redisConnectionOpts }
 );
 
-// Helius webhook handler (called from a route)
-export async function handleHeliusWebhook(payload: any) {
-  // TODO: Parse Helius webhook payload
-  // TODO: Add job to priceQueue
+export async function indexTradeEvents(
+  events: Array<{
+    creatorMint: string;
+    traderWallet: string;
+    isBuy: boolean;
+    tokenAmount: string;
+    solAmount: string;
+    pricePerToken: string;
+    phase: "PRESALE" | "BONDING_CURVE" | "RAYDIUM";
+    txSignature: string;
+    slot: number;
+    timestamp: string;
+  }>
+) {
+  await priceIndexerQueue.add("index-events", { events });
 }
