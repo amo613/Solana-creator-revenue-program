@@ -3,6 +3,7 @@ dotenv.config();
 
 import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
+import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
 
 function parsePort(value: string | undefined): number {
   const n = parseInt(value || "3001", 10);
@@ -22,6 +23,7 @@ async function main() {
 
   try {
     startTradeSubscriptions();
+    startIpoMonitorJob();
     await app.listen({ port, host: "0.0.0.0" });
     app.log.info(`Server running on http://0.0.0.0:${port}`);
   } catch (err) {

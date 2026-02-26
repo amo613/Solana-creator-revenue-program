@@ -237,7 +237,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const now = Math.floor(Date.now() / 1000);
     const startTs = now + 60; // starts in 1 minute
-    const endTs = startTs + (durationSeconds || 7 * 24 * 60 * 60); // default 7 days
+    const endTs = startTs + (durationSeconds || 2 * 60); // default 7 days
 
     try {
       const result = await launchIpo(creator.walletAddress, startTs, endTs);

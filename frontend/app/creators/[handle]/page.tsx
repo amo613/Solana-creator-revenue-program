@@ -14,6 +14,8 @@ import {
 import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
+import { sendJupiterBuyTx, sendJupiterSellTx } from "@/lib/solana/jupiterSwap";
+import { sendRaydiumBuyTx, sendRaydiumSellTx } from "@/lib/solana/raydiumSwap";
 
 export default function CreatorTradingPage({
   params,
@@ -35,6 +37,11 @@ export default function CreatorTradingPage({
   const [ipoBuying, setIpoBuying] = useState(false);
   const [ipoError, setIpoError] = useState<string | null>(null);
   const [ipoSuccessSig, setIpoSuccessSig] = useState<string | null>(null);
+  const [ammBuyAmount, setAmmBuyAmount] = useState("");
+  const [ammSellAmount, setAmmSellAmount] = useState("");
+  const [ammError, setAmmError] = useState<string | null>(null);
+  const [ammSig, setAmmSig] = useState<string | null>(null);
+  const [ammLoading, setAmmLoading] = useState<"buy" | "sell" | null>(null);
 
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -51,6 +58,68 @@ export default function CreatorTradingPage({
       setIpoError(e?.message || String(e));
     } finally {
       setIpoBuying(false);
+    }
+  }
+
+  async function handleAmmBuy() {
+    if (!creator?.tokenMint || !wallet.publicKey || !wallet.sendTransaction) return;
+    const solAmount = parseFloat(ammBuyAmount);
+    if (!Number.isFinite(solAmount) || solAmount <= 0) return;
+    setAmmError(null);
+    setAmmSig(null);
+    setAmmLoading("buy");
+    try {
+      const sig = creator.raydiumPoolId
+        ? await sendRaydiumBuyTx(
+            connection,
+            wallet,
+            creator.tokenMint,
+            creator.raydiumPoolId,
+            solAmount
+          )
+        : await sendJupiterBuyTx(
+            connection,
+            wallet,
+            creator.tokenMint,
+            solAmount
+          );
+      setAmmSig(sig);
+      setAmmBuyAmount("");
+    } catch (e: any) {
+      setAmmError(e?.message || String(e));
+    } finally {
+      setAmmLoading(null);
+    }
+  }
+
+  async function handleAmmSell() {
+    if (!creator?.tokenMint || !wallet.publicKey || !wallet.sendTransaction) return;
+    const numShares = parseInt(ammSellAmount, 10) || 0;
+    if (numShares <= 0) return;
+    setAmmError(null);
+    setAmmSig(null);
+    setAmmLoading("sell");
+    try {
+      const sig = creator.raydiumPoolId
+        ? await sendRaydiumSellTx(
+            connection,
+            wallet,
+            creator.tokenMint,
+            creator.raydiumPoolId,
+            numShares
+          )
+        : await sendJupiterSellTx(
+            connection,
+            wallet,
+            creator.tokenMint,
+            numShares
+          );
+      setAmmSig(sig);
+      setAmmSellAmount("");
+    } catch (e: any) {
+      setAmmError(e?.message || String(e));
+    } finally {
+      setAmmLoading(null);
     }
   }
 
@@ -339,36 +408,104 @@ export default function CreatorTradingPage({
 
           {creator.status === "LISTED" && creator.tokenMint && (
             <div className="space-y-4">
-              <div className="bg-white/5 rounded-lg p-3 text-sm text-white/70">
-                Trade on Raydium (AMM). Connect your wallet on Raydium to buy or sell.
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+              {creator.raydiumPoolId && (
                 <a
                   href={`https://raydium.io/swap/?inputMint=sol&outputMint=${creator.tokenMint}&cluster=devnet`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-3 rounded-lg bg-green-600/20 text-green-400 font-medium border border-green-500/20 hover:bg-green-600/30 text-center transition"
+                  className="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-lg bg-[#00c853]/20 border border-[#00c853]/40 text-[#00c853] font-medium hover:bg-[#00c853]/30 transition"
                 >
-                  Buy on Raydium
+                  Trade on Raydium (recommended for Devnet)
                 </a>
-                <a
-                  href={`https://raydium.io/swap/?inputMint=${creator.tokenMint}&outputMint=sol&cluster=devnet`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-3 rounded-lg bg-red-600/20 text-red-400 font-medium border border-red-500/20 hover:bg-red-600/30 text-center transition"
-                >
-                  Sell on Raydium
-                </a>
+              )}
+              <div className="bg-white/5 rounded-lg p-3 text-sm text-white/70">
+                {creator.raydiumPoolId
+                  ? "Buy and sell directly via the Raydium pool (same as IPO: on this page)."
+                  : "Swap via Jupiter when the pool is linked. Or use the Raydium button above."}
               </div>
-              {creator.raydiumPoolId && (
-                <a
-                  href={`https://raydium.io/pools/${creator.raydiumPoolId}?cluster=devnet`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block text-center text-sm text-primary-400 hover:underline"
-                >
-                  View pool on Raydium
-                </a>
+              {!wallet.connected ? (
+                <div className="text-center py-8">
+                  <p className="text-white/40 mb-4">
+                    Connect your wallet to trade this creator token.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="bg-white/5 rounded-lg p-4 space-y-3">
+                      <h3 className="font-semibold text-sm mb-1">Buy shares (SOL)</h3>
+                      <input
+                        type="number"
+                        value={ammBuyAmount}
+                        onChange={(e) => setAmmBuyAmount(e.target.value)}
+                        placeholder="SOL amount (e.g. 0.1)"
+                        className="input text-sm"
+                        min="0"
+                        step="any"
+                      />
+                      <button
+                        type="button"
+                        disabled={ammLoading === "buy" || !(parseFloat(ammBuyAmount) > 0)}
+                        onClick={handleAmmBuy}
+                        className="btn-primary w-full text-sm"
+                      >
+                        {ammLoading === "buy" ? "Buying..." : "Buy"}
+                      </button>
+                    </div>
+                    <div className="bg-white/5 rounded-lg p-4 space-y-3">
+                      <h3 className="font-semibold text-sm mb-1">Sell shares</h3>
+                      <input
+                        type="number"
+                        value={ammSellAmount}
+                        onChange={(e) => setAmmSellAmount(e.target.value)}
+                        placeholder="Amount of shares"
+                        className="input text-sm"
+                        min="1"
+                      />
+                      <button
+                        type="button"
+                        disabled={ammLoading === "sell" || !(parseInt(ammSellAmount, 10) > 0)}
+                        onClick={handleAmmSell}
+                        className="btn-secondary w-full text-sm"
+                      >
+                        {ammLoading === "sell" ? "Selling..." : "Sell"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {ammError && (
+                    <div className="p-2 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+                      {ammError}
+                    </div>
+                  )}
+                  {ammSig && (
+                    <div className="p-2 rounded bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
+                      Trade sent!{" "}
+                      <a
+                        href={`https://solscan.io/tx/${ammSig}?cluster=devnet`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline"
+                      >
+                        View on Solscan
+                      </a>
+                    </div>
+                  )}
+
+                  {creator.raydiumPoolId && (
+                    <p className="text-xs text-white/40 text-center">
+                      Pool:{" "}
+                      <a
+                        href={`https://raydium.io/pools/${creator.raydiumPoolId}?cluster=devnet`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline"
+                      >
+                        view on Raydium
+                      </a>
+                    </p>
+                  )}
+                </>
               )}
             </div>
           )}

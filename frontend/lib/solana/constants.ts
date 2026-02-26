@@ -9,3 +9,11 @@ export const TOKEN_2022_PROGRAM_ID = new PublicKey(
 );
 
 export { ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
+
+export function getPlatformTreasuryPubkey(): PublicKey {
+  const key = process.env.NEXT_PUBLIC_PLATFORM_TREASURY_WALLET;
+  if (!key) {
+    throw new Error("NEXT_PUBLIC_PLATFORM_TREASURY_WALLET not configured");
+  }
+  return new PublicKey(key);
+}

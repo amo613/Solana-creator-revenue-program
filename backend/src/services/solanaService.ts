@@ -17,7 +17,7 @@ function getTokenFactoryProgram(provider: AnchorProvider): Program {
   return new Program(idl, provider);
 }
 
-function getCreatorMarketProgram(provider: AnchorProvider): Program {
+export function getCreatorMarketProgram(provider: AnchorProvider): Program {
   const idl = require("../../../target/idl/creator_market.json");
   return new Program(idl, provider);
 }

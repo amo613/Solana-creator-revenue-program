@@ -150,7 +150,7 @@ export default function AdminPage() {
     try {
       await adminFetch(`/api/admin/creators/${id}/launch-ipo`, {
         method: "POST",
-        body: JSON.stringify({ durationSeconds: 7 * 24 * 60 * 60 }),
+        body: JSON.stringify({ durationSeconds: 2 * 60 }),
       });
       setMessage({ text: "IPO launched!", type: "success" });
       loadCreators();
