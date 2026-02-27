@@ -7,6 +7,7 @@ import {
   setIpoPrice,
   launchIpo,
 } from "../services/solanaService";
+import { triggerSnapshot } from "../jobs/snapshotJob";
 import axios from "axios";
 
 export async function adminRoutes(app: FastifyInstance) {
@@ -355,11 +356,11 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: "Round not found" });
     }
 
-    // Trigger the snapshot job (in real implementation, enqueue BullMQ job)
-    // For now, return acknowledgement
+    await triggerSnapshot(roundId);
+
     return {
       success: true,
-      message: "Snapshot job queued",
+      message: "Snapshot job enqueued",
       roundId,
     };
   });

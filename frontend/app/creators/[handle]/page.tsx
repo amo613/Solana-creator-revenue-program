@@ -11,11 +11,14 @@ import {
   useTradeHistory,
   useTradingStats,
 } from "@/lib/hooks";
-import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
+import { formatSOL, formatNumber, formatShares, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
 import { sendJupiterBuyTx, sendJupiterSellTx } from "@/lib/solana/jupiterSwap";
 import { sendRaydiumBuyTx, sendRaydiumSellTx } from "@/lib/solana/raydiumSwap";
+import { PublicKey } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { TOKEN_2022_PROGRAM_ID } from "@/lib/solana/constants";
 
 export default function CreatorTradingPage({
   params,
@@ -42,6 +45,10 @@ export default function CreatorTradingPage({
   const [ammError, setAmmError] = useState<string | null>(null);
   const [ammSig, setAmmSig] = useState<string | null>(null);
   const [ammLoading, setAmmLoading] = useState<"buy" | "sell" | null>(null);
+  const ammErrorRef = useRef<HTMLDivElement>(null);
+  const [userSellBalanceShares, setUserSellBalanceShares] = useState<number | null>(null);
+  const [balanceRefreshKey, setBalanceRefreshKey] = useState(0);
+  const [maxLoading, setMaxLoading] = useState(false);
 
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -85,6 +92,7 @@ export default function CreatorTradingPage({
           );
       setAmmSig(sig);
       setAmmBuyAmount("");
+      setBalanceRefreshKey((k) => k + 1);
     } catch (e: any) {
       setAmmError(e?.message || String(e));
     } finally {
@@ -93,9 +101,18 @@ export default function CreatorTradingPage({
   }
 
   async function handleAmmSell() {
-    if (!creator?.tokenMint || !wallet.publicKey || !wallet.sendTransaction) return;
-    const numShares = parseInt(ammSellAmount, 10) || 0;
-    if (numShares <= 0) return;
+    if (!creator?.tokenMint || !wallet.publicKey || !wallet.sendTransaction) {
+      setAmmError("Wallet not connected or cannot send transactions.");
+      return;
+    }
+    let numShares = Math.floor(parseFloat(ammSellAmount) || 0);
+    if (numShares <= 0 && userSellBalanceShares != null && userSellBalanceShares > 0) {
+      numShares = Math.floor(userSellBalanceShares * 100) / 100;
+    }
+    if (numShares <= 0) {
+      setAmmError("Enter a valid number of shares to sell, or use Max.");
+      return;
+    }
     setAmmError(null);
     setAmmSig(null);
     setAmmLoading("sell");
@@ -116,12 +133,76 @@ export default function CreatorTradingPage({
           );
       setAmmSig(sig);
       setAmmSellAmount("");
+      setBalanceRefreshKey((k) => k + 1);
     } catch (e: any) {
-      setAmmError(e?.message || String(e));
+      const msg = e?.message || String(e);
+      setAmmError(msg);
+      ammErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } finally {
       setAmmLoading(null);
     }
   }
+
+  async function handleMaxSell() {
+    if (!creator?.tokenMint || !wallet.publicKey || !connection) return;
+    setMaxLoading(true);
+    setAmmError(null);
+    try {
+      const mintPk = new PublicKey(creator.tokenMint);
+      const ata = getAssociatedTokenAddressSync(
+        mintPk,
+        wallet.publicKey,
+        true,
+        TOKEN_2022_PROGRAM_ID
+      );
+      const info = await connection.getTokenAccountBalance(ata);
+      const raw = info.value.amount;
+      const shares = Number(raw) / 1e6;
+      if (shares > 0) {
+        setUserSellBalanceShares(shares);
+        setAmmSellAmount(String(Math.floor(shares * 100) / 100));
+      } else {
+        setAmmError("You have no shares to sell.");
+      }
+    } catch (e: any) {
+      setAmmError(e?.message ?? "Could not load balance. Do you hold this token?");
+    } finally {
+      setMaxLoading(false);
+    }
+  }
+
+  // User balance for this creator token (for display)
+  useEffect(() => {
+    if (!creator?.tokenMint || !wallet.publicKey || !connection) {
+      setUserSellBalanceShares(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const tokenMint = creator?.tokenMint;
+        if (!tokenMint) return;
+        const mintPk = new PublicKey(tokenMint);
+        const owner = wallet.publicKey;
+        if (!owner) return;
+        const ata = getAssociatedTokenAddressSync(
+          mintPk,
+          owner,
+          true,
+          TOKEN_2022_PROGRAM_ID
+        );
+        const info = await connection.getTokenAccountBalance(ata);
+        if (cancelled) return;
+        const raw = info.value.amount;
+        setUserSellBalanceShares(Number(raw) / 1e6);
+      } catch {
+        if (!cancelled) setUserSellBalanceShares(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [creator?.tokenMint, wallet.publicKey, connection, balanceRefreshKey]);
 
   // Chart zeichnen/aktualisieren wenn Creator, Preis oder Trade-History sich ändern (live)
   useEffect(() => {
@@ -459,22 +540,43 @@ export default function CreatorTradingPage({
                         value={ammSellAmount}
                         onChange={(e) => setAmmSellAmount(e.target.value)}
                         placeholder="Amount of shares"
-                        className="input text-sm"
+                        className="input text-sm w-full min-w-0"
                         min="1"
+                        step="any"
                       />
-                      <button
-                        type="button"
-                        disabled={ammLoading === "sell" || !(parseInt(ammSellAmount, 10) > 0)}
-                        onClick={handleAmmSell}
-                        className="btn-secondary w-full text-sm"
-                      >
-                        {ammLoading === "sell" ? "Selling..." : "Sell"}
-                      </button>
+                      <div className="flex gap-2 items-center">
+                        <button
+                          type="button"
+                          disabled={ammLoading === "sell" || maxLoading}
+                          onClick={handleMaxSell}
+                          className="btn-secondary text-sm px-4 py-2"
+                          title="Set to your full balance"
+                        >
+                          {maxLoading ? "…" : "Max"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            ammLoading === "sell" ||
+                            (!(Math.floor(parseFloat(ammSellAmount) || 0) > 0) &&
+                              !(userSellBalanceShares != null && userSellBalanceShares > 0))
+                          }
+                          onClick={handleAmmSell}
+                          className="btn-secondary text-sm flex-1 min-w-0"
+                        >
+                          {ammLoading === "sell" ? "Selling..." : "Sell"}
+                        </button>
+                      </div>
+                      {userSellBalanceShares != null && userSellBalanceShares > 0 && (
+                        <p className="text-xs text-white/40">
+                          Balance: {formatShares(userSellBalanceShares)} shares
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {ammError && (
-                    <div className="p-2 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+                    <div ref={ammErrorRef} className="p-2 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
                       {ammError}
                     </div>
                   )}
@@ -601,7 +703,7 @@ export default function CreatorTradingPage({
                     </span>
                   </div>
                   <span className="text-sm">
-                    {formatNumber(h.balanceRaw)}
+                    {formatShares(Number(h.balanceRaw) / 1e6)} shares
                   </span>
                 </div>
               ))}
@@ -665,7 +767,7 @@ export default function CreatorTradingPage({
                       </div>
                       <div className="text-right space-y-0.5">
                         <div className="text-xs text-white/60">
-                          {formatNumber(t.tokenAmount)} shares
+                          {formatShares(Number(t.tokenAmount) / 1e6)} shares
                         </div>
                         <div className="text-xs text-white/60">
                           {solAmount.toFixed(4)} SOL

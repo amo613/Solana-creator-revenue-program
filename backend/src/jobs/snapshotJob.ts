@@ -8,6 +8,7 @@ import {
   buildMerkleTree,
   calculateAllocations,
 } from "../services/merkleService";
+import { createDividendDistributor } from "../services/solanaService";
 import axios from "axios";
 
 const QUEUE_NAME = "dividend-snapshot";
@@ -120,12 +121,27 @@ export const snapshotWorker = new Worker(
       }
     }
 
+    const distributorResult = await createDividendDistributor({
+      creatorMint: round.creator.tokenMint,
+      creatorWallet: round.creator.walletAddress,
+      round: round.quarter,
+      year: round.year,
+      periodStart: round.periodStart,
+      periodEnd: round.periodEnd,
+      verifiedRevenueUsdc: round.verifiedRevenueUsdc!,
+      payoutPct: round.payoutPct!,
+      totalPayoutUsdc: round.totalPayoutUsdc,
+      maxNumNodes: allocations.length,
+      merkleRootHex: root.toString("hex"),
+    });
+
     await prisma.dividendRound.update({
       where: { id: roundId },
       data: {
         merkleRoot: root.toString("hex"),
         merkleTreeIpfsCid: ipfsCid,
         snapshotAt: new Date(),
+        distributorPda: distributorResult.distributorPda,
         status: "SNAPSHOT_DONE",
       },
     });

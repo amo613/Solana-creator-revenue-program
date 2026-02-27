@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { formatNumber, shortenAddress } from "@/lib/format";
+import { formatNumber, formatShares, shortenAddress } from "@/lib/format";
 import { getCreatorByMint } from "@/lib/api";
 
 interface TokenHolding {
@@ -151,7 +151,7 @@ export default function PortfolioPage() {
               </div>
               <div className="flex items-center gap-4 sm:gap-6">
                 <div className="text-right">
-                  <div className="font-semibold">{formatNumber(token.balance)}</div>
+                  <div className="font-semibold">{formatShares(token.balance)}</div>
                   <div className="text-xs text-white/40">shares</div>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">

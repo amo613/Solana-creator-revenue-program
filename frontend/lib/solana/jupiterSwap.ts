@@ -73,7 +73,7 @@ export async function sendJupiterBuyTx(
   const quote = await getJupiterQuote(WSOL_MINT, creatorMint, String(lamports));
   if (!quote) {
     throw new Error(
-      "Jupiter has no route for this token (e.g. on Devnet). Use the “Trade on Raydium” button below."
+      "No route for this token (e.g. on Devnet). Use the “Trade on Raydium” button below."
     );
   }
 
@@ -113,7 +113,7 @@ export async function sendJupiterSellTx(
   const quote = await getJupiterQuote(creatorMint, WSOL_MINT, String(amountRaw));
   if (!quote) {
     throw new Error(
-      "Jupiter has no route for this token (e.g. on Devnet). Use the “Trade on Raydium” button below."
+      "No route for this token (e.g. on Devnet). Use the “Trade on Raydium” button below."
     );
   }
 

@@ -214,7 +214,7 @@ export function useDividends(creatorId: string | null) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const fetchRounds = useCallback(() => {
     if (!creatorId) {
       setLoading(false);
       setData(null);
@@ -228,5 +228,9 @@ export function useDividends(creatorId: string | null) {
       .finally(() => setLoading(false));
   }, [creatorId]);
 
-  return { data, loading };
+  useEffect(() => {
+    fetchRounds();
+  }, [fetchRounds]);
+
+  return { data, loading, mutate: fetchRounds };
 }

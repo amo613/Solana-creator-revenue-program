@@ -31,6 +31,16 @@ export function formatNumber(n: number | bigint | string): string {
   return num.toLocaleString();
 }
 
+/** Format share amounts (always decimal point, no M/K/B). Use for creator token balances. */
+export function formatShares(n: number | bigint | string): string {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "—";
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  });
+}
+
 export function formatPercent(n: number): string {
   return (n * 100).toFixed(2) + "%";
 }

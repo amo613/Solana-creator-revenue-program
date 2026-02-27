@@ -1,27 +1,57 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useWallet } from "@solana/wallet-adapter-react";
+import {
+  Transaction,
+  TransactionInstruction,
+  PublicKey,
+} from "@solana/web3.js";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import {
+  getAssociatedTokenAddressSync,
+  createAssociatedTokenAccountInstruction,
+  TOKEN_PROGRAM_ID,
+} from "@solana/spl-token";
 import { useCreator, useDividends } from "@/lib/hooks";
 import { formatUSDC, countdown } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
+import { USDC_MINT } from "@/lib/solana/constants";
+
+const USDC_DECIMALS = 6;
 
 export default function DividendsPage({
   params,
 }: {
   params: { handle: string };
 }) {
-  const { data: creator, loading: creatorLoading } = useCreator(params?.handle ?? "");
-  const { data: dividendData, loading: divLoading } = useDividends(
-    creator?.id ?? null
+  const { data: creator, loading: creatorLoading } = useCreator(
+    params?.handle ?? ""
   );
-  const { publicKey } = useWallet();
+  const { data: dividendData, loading: divLoading, mutate: mutateDividends } =
+    useDividends(creator?.id ?? null);
+  const { connection } = useConnection();
+  const wallet = useWallet();
+  const { publicKey } = wallet;
   const [claiming, setClaiming] = useState<string | null>(null);
   const [proofData, setProofData] = useState<Record<string, any>>({});
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const [funding, setFunding] = useState<string | null>(null);
+  const [showNewRound, setShowNewRound] = useState(false);
+  const [newRoundForm, setNewRoundForm] = useState({
+    quarter: new Date().getMonth() / 3 + 1,
+    year: new Date().getFullYear(),
+    periodStart: "",
+    periodEnd: "",
+    payoutPct: 10,
+    declaredRevenueUsdc: "",
+  });
+  const [starting, setStarting] = useState(false);
 
   const loading = creatorLoading || divLoading;
+  const isCreator =
+    creator && publicKey && creator.walletAddress === publicKey.toBase58();
 
   async function loadProof(roundId: string) {
     if (!publicKey) return;
@@ -34,6 +64,185 @@ export default function DividendsPage({
         ...prev,
         [roundId]: { error: "Failed to load claim proof. Please try again." },
       }));
+    }
+  }
+
+  async function handleClaim(round: any) {
+    if (!publicKey || !wallet.sendTransaction) return;
+    const roundId = round.id as string;
+    setClaiming(roundId);
+    try {
+      if (!proofData[roundId]) {
+        await loadProof(roundId);
+      }
+
+      const { instruction } = await api.buildClaimInstruction(roundId);
+      if (!instruction) {
+        throw new Error("Failed to build claim instruction");
+      }
+
+      const keys = instruction.keys.map((k: any) => ({
+        pubkey: new PublicKey(k.pubkey),
+        isSigner: k.isSigner,
+        isWritable: k.isWritable,
+      }));
+      const programId = new PublicKey(instruction.programId);
+      const data = Buffer.from(instruction.data, "base64");
+
+      const ix = new TransactionInstruction({
+        keys,
+        programId,
+        data,
+      });
+
+      const toAccount = keys[4]?.pubkey;
+      const createAtaIxs: TransactionInstruction[] = [];
+      if (toAccount) {
+        const info = await connection.getAccountInfo(toAccount);
+        if (!info) {
+          const ataIx = createAssociatedTokenAccountInstruction(
+            publicKey,
+            toAccount,
+            publicKey,
+            USDC_MINT,
+            TOKEN_PROGRAM_ID
+          );
+          createAtaIxs.push(ataIx);
+        }
+      }
+
+      const tx = new Transaction().add(...createAtaIxs, ix);
+      const sig = await wallet.sendTransaction(tx, connection, {
+        skipPreflight: false,
+        preflightCommitment: "confirmed",
+        maxRetries: 3,
+      });
+
+      await api.registerClaim(roundId, sig);
+
+      setProofData((prev) => ({
+        ...prev,
+        [roundId]: { ...(prev[roundId] || {}), claimed: true },
+      }));
+      mutateDividends?.();
+    } catch (err: any) {
+      console.error("Claim failed:", err?.message ?? err);
+    } finally {
+      setClaiming(null);
+    }
+  }
+
+  async function handlePrepare(roundId: string) {
+    setPreparing(roundId);
+    try {
+      await api.prepareDividendRound(roundId);
+      // Job runs async; poll for a bit then refetch
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 2500));
+        await mutateDividends?.();
+        const round = (dividendData?.rounds || []).find(
+          (r: any) => r.id === roundId
+        );
+        if (round?.status === "SNAPSHOT_DONE") break;
+      }
+    } catch (err: any) {
+      console.error("Prepare failed:", err?.message ?? err);
+    } finally {
+      setPreparing(null);
+    }
+  }
+
+  async function handleFund(round: any) {
+    if (!publicKey || !wallet.sendTransaction || !creator) return;
+    const roundId = round.id as string;
+    setFunding(roundId);
+    try {
+      const { instruction } = await api.getFundInstruction(roundId);
+      if (!instruction) throw new Error("Failed to get fund instruction");
+
+      const keys = instruction.keys.map((k: any) => ({
+        pubkey: new PublicKey(k.pubkey),
+        isSigner: k.isSigner,
+        isWritable: k.isWritable,
+      }));
+      const programId = new PublicKey(instruction.programId);
+      const data = Buffer.from(instruction.data, "base64");
+      const ix = new TransactionInstruction({
+        keys,
+        programId,
+        data,
+      });
+
+      const creatorUsdcAta = getAssociatedTokenAddressSync(
+        USDC_MINT,
+        publicKey,
+        false,
+        TOKEN_PROGRAM_ID
+      );
+      const createAtaIxs: TransactionInstruction[] = [];
+      const ataInfo = await connection.getAccountInfo(creatorUsdcAta);
+      if (!ataInfo) {
+        createAtaIxs.push(
+          createAssociatedTokenAccountInstruction(
+            publicKey,
+            creatorUsdcAta,
+            publicKey,
+            USDC_MINT,
+            TOKEN_PROGRAM_ID
+          )
+        );
+      }
+
+      const tx = new Transaction().add(...createAtaIxs, ix);
+      const sig = await wallet.sendTransaction(tx, connection, {
+        skipPreflight: false,
+        preflightCommitment: "confirmed",
+        maxRetries: 3,
+      });
+
+      await api.fundDividendRound(roundId, sig);
+      mutateDividends?.();
+    } catch (err: any) {
+      console.error("Fund failed:", err?.message ?? err);
+    } finally {
+      setFunding(null);
+    }
+  }
+
+  async function handleStartRound(e: React.FormEvent) {
+    e.preventDefault();
+    if (!creator?.id || starting) return;
+    const { quarter, year, periodStart, periodEnd, payoutPct, declaredRevenueUsdc } =
+      newRoundForm;
+    if (!periodStart || !periodEnd || !declaredRevenueUsdc.trim()) return;
+    const amount = Math.round(parseFloat(declaredRevenueUsdc) * 10 ** USDC_DECIMALS);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+
+    setStarting(true);
+    try {
+      await api.startDividendRound({
+        creatorId: creator.id,
+        quarter: Math.max(1, Math.min(4, quarter)) | 0,
+        year,
+        periodStart: new Date(periodStart).toISOString().slice(0, 10),
+        periodEnd: new Date(periodEnd).toISOString().slice(0, 10),
+        payoutPct: Math.max(0, Math.min(100, payoutPct)) | 0,
+        declaredRevenueUsdc: String(amount),
+      });
+      setShowNewRound(false);
+      setNewRoundForm({
+        quarter: new Date().getMonth() / 3 + 1,
+        year: new Date().getFullYear(),
+        periodStart: "",
+        periodEnd: "",
+        payoutPct: 10,
+        declaredRevenueUsdc: "",
+      });
+      mutateDividends?.();
+    } catch (err: any) {
+      console.error("Start round failed:", err?.message ?? err);
+    } finally {
+      setStarting(false);
     }
   }
 
@@ -64,105 +273,280 @@ export default function DividendsPage({
         <h1 className="text-2xl font-bold">Dividends</h1>
       </div>
 
-      {rounds.length === 0 ? (
-        <div className="card text-center py-12">
-          <p className="text-white/50">
-            No dividend rounds yet for this creator
+      {isCreator && (
+        <section className="card mb-8">
+          <h2 className="text-lg font-semibold mb-4">Creator: Manage dividend rounds</h2>
+          <p className="text-white/60 text-sm mb-4">
+            Start a round at least every quarter (or earlier to test). Prepare runs the holder snapshot and creates the on-chain distributor. Then fund it with USDC so holders can claim.
           </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {rounds.map((round: any) => (
-            <div key={round.id} className="card">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <h3 className="font-semibold text-lg">
-                    Q{round.quarter} {round.year}
-                  </h3>
-                  <StatusBadge status={round.status} />
-                </div>
-                {round.claimEndAt && (
-                  <span className="text-sm text-white/40">
-                    {countdown(round.claimEndAt)} left
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+          {!showNewRound ? (
+            <button
+              type="button"
+              onClick={() => setShowNewRound(true)}
+              className="btn-primary"
+            >
+              Start new dividend round
+            </button>
+          ) : (
+            <form onSubmit={handleStartRound} className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <div className="text-white/40">Revenue</div>
-                  <div className="font-medium">
-                    {round.verifiedRevenueUsdc
-                      ? formatUSDC(round.verifiedRevenueUsdc)
-                      : "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-white/40">Payout %</div>
-                  <div className="font-medium">
-                    {round.payoutPct ? `${round.payoutPct}%` : "—"}
-                  </div>
+                  <label className="block text-sm text-white/60 mb-1">Quarter</label>
+                  <select
+                    value={newRoundForm.quarter}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({
+                        ...f,
+                        quarter: parseInt(e.target.value, 10),
+                      }))
+                    }
+                    className="input w-full"
+                  >
+                    {[1, 2, 3, 4].map((q) => (
+                      <option key={q} value={q}>
+                        Q{q}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
-                  <div className="text-white/40">Total Payout</div>
-                  <div className="font-medium">
-                    {round.totalPayoutUsdc
-                      ? formatUSDC(round.totalPayoutUsdc)
-                      : "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-white/40">Period</div>
-                  <div className="font-medium">
-                    {new Date(round.periodStart).toLocaleDateString()} –{" "}
-                    {new Date(round.periodEnd).toLocaleDateString()}
-                  </div>
+                  <label className="block text-sm text-white/60 mb-1">Year</label>
+                  <input
+                    type="number"
+                    min={2020}
+                    max={2030}
+                    value={newRoundForm.year}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({
+                        ...f,
+                        year: parseInt(e.target.value, 10) || f.year,
+                      }))
+                    }
+                    className="input w-full"
+                  />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-white/60 mb-1">Period start</label>
+                  <input
+                    type="date"
+                    required
+                    value={newRoundForm.periodStart}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({ ...f, periodStart: e.target.value }))
+                    }
+                    className="input w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-white/60 mb-1">Period end</label>
+                  <input
+                    type="date"
+                    required
+                    value={newRoundForm.periodEnd}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({ ...f, periodEnd: e.target.value }))
+                    }
+                    className="input w-full"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-white/60 mb-1">
+                    Payout % (share of revenue to distribute)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={newRoundForm.payoutPct}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({
+                        ...f,
+                        payoutPct: parseInt(e.target.value, 10) || 0,
+                      }))
+                    }
+                    className="input w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-white/60 mb-1">
+                    Declared revenue this period (USDC)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    required
+                    placeholder="e.g. 100"
+                    value={newRoundForm.declaredRevenueUsdc}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({
+                        ...f,
+                        declaredRevenueUsdc: e.target.value,
+                      }))
+                    }
+                    className="input w-full"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button type="submit" disabled={starting} className="btn-primary">
+                  {starting ? "Creating…" : "Create round"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowNewRound(false)}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
-              {publicKey && round.status === "FUNDED" && (
-                <div className="mt-4 pt-4 border-t border-white/10">
-                  {!proofData[round.id] ? (
-                    <button
-                      onClick={() => loadProof(round.id)}
-                      className="btn-secondary text-sm"
-                    >
-                      Check My Allocation
-                    </button>
-                  ) : proofData[round.id].error ? (
-                    <p className="text-white/40 text-sm">
-                      {proofData[round.id].error}
-                    </p>
-                  ) : (
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-white/50 text-sm">
-                          Your claim:
-                        </span>{" "}
-                        <span className="font-semibold">
-                          {formatUSDC(proofData[round.id].amount)}
-                        </span>
-                      </div>
-                      {proofData[round.id].claimed ? (
-                        <span className="badge-green">Claimed</span>
-                      ) : (
-                        <button
-                          disabled={claiming === round.id}
-                          className="btn-primary text-sm"
-                        >
-                          {claiming === round.id
-                            ? "Claiming..."
-                            : "Claim USDC"}
-                        </button>
-                      )}
-                    </div>
+      <section>
+        <h2 className="text-lg font-semibold mb-4">
+          {isCreator ? "Your rounds" : "Dividend rounds"}
+        </h2>
+        {rounds.length === 0 ? (
+          <div className="card text-center py-12">
+            <p className="text-white/50">
+              No dividend rounds yet for this creator
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {rounds.map((round: any) => (
+              <div key={round.id} className="card">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-3">
+                    <h3 className="font-semibold text-lg">
+                      Q{round.quarter} {round.year}
+                    </h3>
+                    <StatusBadge status={round.status} />
+                  </div>
+                  {round.claimEndAt && (
+                    <span className="text-sm text-white/40">
+                      {countdown(round.claimEndAt)} left to claim
+                    </span>
                   )}
                 </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-4">
+                  <div>
+                    <div className="text-white/40">Revenue</div>
+                    <div className="font-medium">
+                      {round.verifiedRevenueUsdc
+                        ? formatUSDC(round.verifiedRevenueUsdc)
+                        : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-white/40">Payout %</div>
+                    <div className="font-medium">
+                      {round.payoutPct != null ? `${round.payoutPct}%` : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-white/40">Total payout</div>
+                    <div className="font-medium">
+                      {round.totalPayoutUsdc
+                        ? formatUSDC(round.totalPayoutUsdc)
+                        : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-white/40">Period</div>
+                    <div className="font-medium">
+                      {round.periodStart && round.periodEnd
+                        ? `${new Date(round.periodStart).toLocaleDateString()} – ${new Date(round.periodEnd).toLocaleDateString()}`
+                        : "—"}
+                    </div>
+                  </div>
+                </div>
+
+                {isCreator && (
+                  <div className="pt-4 border-t border-white/10 flex flex-wrap gap-2">
+                    {round.status === "PENDING" && (
+                      <button
+                        onClick={() => handlePrepare(round.id)}
+                        disabled={!!preparing}
+                        className="btn-primary text-sm"
+                      >
+                        {preparing === round.id
+                          ? "Preparing…"
+                          : "Prepare (snapshot + create distributor)"}
+                      </button>
+                    )}
+                    {round.status === "SNAPSHOT_DONE" && (
+                      <button
+                        onClick={() => handleFund(round)}
+                        disabled={!!funding}
+                        className="btn-primary text-sm"
+                      >
+                        {funding === round.id
+                          ? "Funding…"
+                          : "Fund with USDC"}
+                      </button>
+                    )}
+                    {round.status === "FUNDED" && (
+                      <span className="text-green-400 text-sm">
+                        Funded — holders can claim
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {publicKey && !isCreator && round.status === "FUNDED" && (
+                  <div className="mt-4 pt-4 border-t border-white/10">
+                    {!proofData[round.id] ? (
+                      <button
+                        onClick={() => loadProof(round.id)}
+                        className="btn-secondary text-sm"
+                      >
+                        Check my allocation
+                      </button>
+                    ) : proofData[round.id].error ? (
+                      <p className="text-white/40 text-sm">
+                        {proofData[round.id].error}
+                      </p>
+                    ) : (
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div>
+                          <span className="text-white/50 text-sm">
+                            Your claim:{" "}
+                          </span>
+                          <span className="font-semibold">
+                            {formatUSDC(proofData[round.id].amount)}
+                          </span>
+                        </div>
+                        {proofData[round.id].claimed ? (
+                          <span className="badge-green">Claimed</span>
+                        ) : (
+                          <button
+                            disabled={claiming === round.id}
+                            onClick={() => handleClaim(round)}
+                            className="btn-primary text-sm"
+                          >
+                            {claiming === round.id
+                              ? "Claiming…"
+                              : "Claim USDC"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

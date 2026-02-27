@@ -127,7 +127,14 @@ export async function tradingRoutes(app: FastifyInstance) {
       }
     }
 
-    let trades = await prisma.tradeEvent.findMany({
+    // Always perform a lightweight RPC sync before reading from the DB so that
+    // Raydium swaps (and late creator-market trades) are reflected in the
+    // TradeEvent table. The history result itself is still short-cached.
+    await syncRecentTradesFromRpc(mint).catch((e) =>
+      console.error("[History] RPC sync error:", e)
+    );
+
+    const trades = await prisma.tradeEvent.findMany({
       where: {
         creatorMint: mint,
         ...(hasTimeFilter ? { timestamp: timestampFilter } : {}),
@@ -144,31 +151,6 @@ export async function tradingRoutes(app: FastifyInstance) {
         txSignature: true,
       },
     });
-
-    // If we have no trades yet, sync once from RPC and re-read
-    if (trades.length === 0) {
-      await syncRecentTradesFromRpc(mint).catch((e) =>
-        console.error("[History] RPC sync error:", e)
-      );
-
-      trades = await prisma.tradeEvent.findMany({
-        where: {
-          creatorMint: mint,
-          ...(hasTimeFilter ? { timestamp: timestampFilter } : {}),
-        },
-        orderBy: { timestamp: "asc" },
-        take: limit,
-        select: {
-          pricePerToken: true,
-          tokenAmount: true,
-          solAmount: true,
-          isBuy: true,
-          timestamp: true,
-          phase: true,
-          txSignature: true,
-        },
-      });
-    }
 
     // Always output price in lamports per 1 share (for chart and recent transactions).
     // tokenAmount may be raw (6 decimals) or human (shares); handle both.
@@ -209,105 +191,60 @@ export async function tradingRoutes(app: FastifyInstance) {
 
       try {
         const mintPubkey = new PublicKey(mint);
-        const memcmp = { offset: 0, bytes: mintPubkey.toBase58() };
+        // Many RPC providers (incl. Triton/Alchemy) disable getProgramAccounts
+        // for the token programs. Instead, rely on the indexed
+        // getTokenLargestAccounts endpoint and then fetch the corresponding
+        // token accounts to resolve owners.
+        const largest = await connection.getTokenLargestAccounts(mintPubkey);
+        const nonZero = largest.value.filter((v) => v.amount !== "0");
 
-        let accounts = await connection.getProgramAccounts(
-          TOKEN_2022_PROGRAM_ID,
-          { filters: [{ memcmp }] }
+        if (nonZero.length === 0) {
+          return { mint, holders: [], totalHolders: 0 };
+        }
+
+        const accountPubkeys = nonZero.map(
+          (v) => new PublicKey(v.address)
         );
-        if (accounts.length === 0) {
-          accounts = await connection.getProgramAccounts(
-            TOKEN_PROGRAM_ID,
-            { filters: [{ memcmp }] }
-          );
-        }
+        const infos = await connection.getMultipleAccountsInfo(
+          accountPubkeys
+        );
 
-        // If we didn't find any accounts via getProgramAccounts, fall back to
-        // getTokenLargestAccounts which many RPC providers (e.g. Helius) index
-        // efficiently by mint. This improves reliability on devnet/mainnet.
-        if (accounts.length === 0) {
-          const largest = await connection.getTokenLargestAccounts(mintPubkey);
-          const nonZero = largest.value.filter((v) => v.amount !== "0");
-
-          if (nonZero.length > 0) {
-            const accountPubkeys = nonZero.map(
-              (v) => new PublicKey(v.address)
-            );
-            const infos = await connection.getMultipleAccountsInfo(
-              accountPubkeys
-            );
-
-            const holdersFromLargest = nonZero
-              .map((entry, idx) => {
-                const info = infos[idx];
-                if (!info || !info.data) return null;
-                let data = info.data as Buffer | Uint8Array;
-                if (data instanceof Uint8Array && !(data instanceof Buffer)) {
-                  data = Buffer.from(data);
-                }
-                if (!Buffer.isBuffer(data) || data.length < 72) return null;
-
-                const owner = new PublicKey(
-                  data.slice(
-                    TOKEN_ACCOUNT_LAYOUT.owner,
-                    TOKEN_ACCOUNT_LAYOUT.owner + 32
-                  )
-                );
-                const amount = BigInt(entry.amount);
-
-                return {
-                  wallet: owner.toBase58(),
-                  balanceRaw: amount.toString(),
-                };
-              })
-              .filter((h): h is { wallet: string; balanceRaw: string } => h !== null);
-
-            const sorted = holdersFromLargest.sort((a, b) => {
-              const na = BigInt(a.balanceRaw);
-              const nb = BigInt(b.balanceRaw);
-              return na > nb ? -1 : na < nb ? 1 : 0;
-            });
-            const totalHolders = sorted.length;
-            return {
-              mint,
-              holders: sorted.slice(0, 20),
-              totalHolders,
-            };
-          }
-        }
-
-        const holders = accounts
-          .map((acc) => {
-            let data = acc.account.data;
-            if (typeof data === "string") data = Buffer.from(data, "base64");
-            else if (data instanceof Uint8Array) data = Buffer.from(data);
+        const holdersFromLargest = nonZero
+          .map((entry, idx) => {
+            const info = infos[idx];
+            if (!info || !info.data) return null;
+            let data = info.data as Buffer | Uint8Array;
+            if (data instanceof Uint8Array && !(data instanceof Buffer)) {
+              data = Buffer.from(data);
+            }
             if (!Buffer.isBuffer(data) || data.length < 72) return null;
+
             const owner = new PublicKey(
               data.slice(
                 TOKEN_ACCOUNT_LAYOUT.owner,
                 TOKEN_ACCOUNT_LAYOUT.owner + 32
               )
             );
-            const amount = data.readBigUInt64LE(TOKEN_ACCOUNT_LAYOUT.amount);
-            if (amount === 0n) return null;
-            const amountStr = amount.toString();
+            const amount = BigInt(entry.amount);
+
             return {
               wallet: owner.toBase58(),
-              balanceRaw: amountStr,
+              balanceRaw: amount.toString(),
             };
           })
-          .filter(
-            (h): h is { wallet: string; balanceRaw: string } => h !== null
-          )
-          .sort((a, b) => {
-            const na = BigInt(a.balanceRaw);
-            const nb = BigInt(b.balanceRaw);
-            return na > nb ? -1 : na < nb ? 1 : 0;
-          });
+          .filter((h): h is { wallet: string; balanceRaw: string } => h !== null);
 
-        const totalHolders = holders.length;
-        const topHolders = holders.slice(0, 20);
-        return { mint, holders: topHolders, totalHolders };
+        const sorted = holdersFromLargest.sort((a, b) => {
+          const na = BigInt(a.balanceRaw);
+          const nb = BigInt(b.balanceRaw);
+          return na > nb ? -1 : na < nb ? 1 : 0;
+        });
+        const totalHolders = sorted.length;
+        return {
+          mint,
+          holders: sorted.slice(0, 20),
+          totalHolders,
+        };
       } catch (err: any) {
         console.error("[Trading] Holders fetch error:", err?.message || err);
         return { mint, holders: [], totalHolders: 0 };

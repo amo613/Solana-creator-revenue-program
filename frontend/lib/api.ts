@@ -165,4 +165,52 @@ export async function registerClaim(roundId: string, txSignature: string) {
   });
 }
 
+export async function buildClaimInstruction(roundId: string) {
+  return fetchAPI<any>(`/api/dividends/${roundId}/claim-ix`, {
+    method: "POST",
+    body: JSON.stringify({ ok: true }),
+  });
+}
+
+export async function startDividendRound(body: {
+  creatorId: string;
+  quarter: number;
+  year: number;
+  periodStart: string;
+  periodEnd: string;
+  payoutPct: number;
+  declaredRevenueUsdc: string;
+}) {
+  return fetchAPI<{ success: boolean; round: any }>("/api/dividends/start", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function prepareDividendRound(roundId: string) {
+  return fetchAPI<{ success: boolean; message: string }>(
+    `/api/dividends/${roundId}/prepare`,
+    {
+      method: "POST",
+      body: JSON.stringify({ ok: true }),
+    }
+  );
+}
+
+export async function getFundInstruction(roundId: string) {
+  return fetchAPI<{ instruction: { programId: string; keys: any[]; data: string } }>(
+    `/api/dividends/${roundId}/fund-ix`
+  );
+}
+
+export async function fundDividendRound(roundId: string, txSignature: string) {
+  return fetchAPI<{ success: boolean; round: any }>(
+    `/api/dividends/${roundId}/fund`,
+    {
+      method: "POST",
+      body: JSON.stringify({ txSignature }),
+    }
+  );
+}
+
 export { API_BASE };

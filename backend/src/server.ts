@@ -4,6 +4,8 @@ dotenv.config();
 import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
 import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
+import "./jobs/metricsJob";
+import "./jobs/snapshotJob";
 
 function parsePort(value: string | undefined): number {
   const n = parseInt(value || "3001", 10);

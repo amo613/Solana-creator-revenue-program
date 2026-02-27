@@ -25,7 +25,8 @@ const RAYDIUM_AMM_CONFIG = new PublicKey(
 );
 
 const WSOL_MINT = NATIVE_MINT;
-const SLIPPAGE_BPS = 100; // 1%
+const SLIPPAGE_BPS_BUY = 100; // 1% buy
+const SLIPPAGE_BPS_SELL = 500; // 5% sell (Token-2022 transfer fee + volatility)
 const POOL_FEE_BPS = 25; // 0.25% typical Raydium fee
 const CREATOR_TOKEN_DECIMALS = 6;
 
@@ -206,7 +207,7 @@ export async function sendRaydiumBuyTx(
     lamports,
     inReserve,
     outReserve,
-    SLIPPAGE_BPS
+    SLIPPAGE_BPS_BUY
   );
 
   const swapIx = makeSwapCpmmBaseInInstruction(
@@ -319,6 +320,18 @@ export async function sendRaydiumSellTx(
     TOKEN_PROGRAM_ID
   );
 
+  const userBalance = await connection.getTokenAccountBalance(userCreatorAta).catch(() => null);
+  const balanceRaw = userBalance?.value?.amount
+    ? BigInt(userBalance.value.amount)
+    : BigInt(0);
+  if (balanceRaw < amountIn) {
+    const haveShares = userBalance?.value?.uiAmountString ?? "0";
+    const requestedShares = (Number(amountIn) / 10 ** CREATOR_TOKEN_DECIMALS).toFixed(2);
+    throw new Error(
+      `Insufficient balance. You have ${haveShares} shares; requested ${requestedShares} shares.`
+    );
+  }
+
   const [reserve0, reserve1] = await getVaultBalances(
     connection,
     pdas.token0Vault,
@@ -330,7 +343,7 @@ export async function sendRaydiumSellTx(
     amountIn,
     inReserve,
     outReserve,
-    SLIPPAGE_BPS
+    SLIPPAGE_BPS_SELL
   );
 
   const swapIx = makeSwapCpmmBaseInInstruction(

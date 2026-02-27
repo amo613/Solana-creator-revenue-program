@@ -252,33 +252,61 @@ async function checkAndEndIposOnce(): Promise<void> {
         }
       }
 
-      const updatedPoolState = (await (marketProgram.account as any).poolState.fetch(
-        poolStatePda
-      )) as PoolStateAccount;
-      const raydiumPoolIdRaw =
-        updatedPoolState.raydiumPoolId ?? updatedPoolState.raydium_pool_id;
-      const migratedRaw =
-        updatedPoolState.migratedToRaydium ??
-        updatedPoolState.migrated_to_raydium;
-      const migrated =
-        typeof migratedRaw === "boolean" ? migratedRaw : Boolean(migratedRaw);
-
+      // After migration tx is sent, wait for on-chain PoolState to reflect
+      // migrated_to_raydium=true and a non-null Raydium pool id before we
+      // mark the creator as LISTED in the database. This avoids the race
+      // where we read the pre-migration state and persist raydiumPoolId=null.
       let raydiumPoolId: string | null = null;
-      if (raydiumPoolIdRaw) {
-        if (typeof raydiumPoolIdRaw === "string") {
-          raydiumPoolId = raydiumPoolIdRaw;
-        } else if (
-          typeof (raydiumPoolIdRaw as any).toBase58 === "function"
-        ) {
-          raydiumPoolId = (raydiumPoolIdRaw as any).toBase58();
+      let migrated = false;
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const updatedPoolState = (await (marketProgram.account as any).poolState.fetch(
+          poolStatePda
+        )) as PoolStateAccount;
+
+        const raydiumPoolIdRaw =
+          updatedPoolState.raydiumPoolId ?? updatedPoolState.raydium_pool_id;
+        const migratedRaw =
+          updatedPoolState.migratedToRaydium ??
+          updatedPoolState.migrated_to_raydium;
+        migrated =
+          typeof migratedRaw === "boolean" ? migratedRaw : Boolean(migratedRaw);
+
+        if (raydiumPoolIdRaw && migrated) {
+          if (typeof raydiumPoolIdRaw === "string") {
+            raydiumPoolId = raydiumPoolIdRaw;
+          } else if (
+            typeof (raydiumPoolIdRaw as any).toBase58 === "function"
+          ) {
+            raydiumPoolId = (raydiumPoolIdRaw as any).toBase58();
+          }
+          break;
         }
+
+        // Wait 2s before retrying to give the migration transaction time
+        // to land and update the on-chain PoolState.
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+
+      if (!migrated || !raydiumPoolId) {
+        console.warn(
+          "[IpoMonitor] Migration tx sent but PoolState not yet migrated for creator",
+          creator.id,
+          "migratedToRaydium:",
+          migrated,
+          "raydiumPoolId:",
+          raydiumPoolId
+        );
+        // Do not flip status to LISTED yet; next job run (or the
+        // catch-up migration) will re-check once the chain is updated.
+        continue;
       }
 
       await prisma.creator.update({
         where: { id: creator.id },
         data: {
           status: "LISTED",
-          raydiumPoolId: raydiumPoolId ?? creator.raydiumPoolId,
+          raydiumPoolId,
         },
       });
 

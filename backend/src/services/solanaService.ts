@@ -2,12 +2,15 @@ import {
   PublicKey,
   SystemProgram,
   Transaction,
+  TransactionInstruction,
 } from "@solana/web3.js";
 import { AnchorProvider, Program, BN } from "@coral-xyz/anchor";
 import {
   TOKEN_2022_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
+  TOKEN_PROGRAM_ID,
+  createAssociatedTokenAccountInstruction,
 } from "@solana/spl-token";
 import { getAdminKeypair, getProvider } from "../config/solana";
 
@@ -186,5 +189,226 @@ export async function launchIpo(
   return {
     poolStatePda: poolStatePda.toBase58(),
     tx: sig,
+  };
+}
+
+const DEVNET_USDC_MINT = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+
+function getUsdcMint(): PublicKey {
+  const mintStr = process.env.USDC_MINT || DEVNET_USDC_MINT;
+  return new PublicKey(mintStr);
+}
+
+export async function createDividendDistributor(params: {
+  creatorMint: string;
+  creatorWallet: string;
+  round: number;
+  year: number;
+  periodStart: Date;
+  periodEnd: Date;
+  verifiedRevenueUsdc: bigint;
+  payoutPct: number;
+  totalPayoutUsdc: bigint;
+  maxNumNodes: number;
+  merkleRootHex: string;
+}): Promise<{ distributorPda: string; tx: string }> {
+  const provider = getProvider();
+  const program = getDividendDistributorProgram(provider);
+  const admin = getAdminKeypair();
+
+  const creatorMintPk = new PublicKey(params.creatorMint);
+  const creatorWalletPk = new PublicKey(params.creatorWallet);
+
+  const usdcMintPk = getUsdcMint();
+
+  const yearBuf = Buffer.alloc(2);
+  yearBuf.writeUInt16LE(params.year);
+
+  const [distributorPda] = PublicKey.findProgramAddressSync(
+    [
+      Buffer.from("dividend_distributor"),
+      creatorMintPk.toBuffer(),
+      Buffer.from([params.round]),
+      yearBuf,
+    ],
+    program.programId
+  );
+
+  const merkleRootBuf = Buffer.from(params.merkleRootHex, "hex");
+  if (merkleRootBuf.length !== 32) {
+    throw new Error("Invalid Merkle root length, expected 32 bytes");
+  }
+
+  const periodStartSec = Math.floor(params.periodStart.getTime() / 1000);
+  const periodEndSec = Math.floor(params.periodEnd.getTime() / 1000);
+
+  const txSig = await program.methods
+    .newDistributor(
+      Array.from(merkleRootBuf),
+      new BN(params.totalPayoutUsdc.toString()),
+      new BN(params.maxNumNodes),
+      params.round,
+      params.year,
+      new BN(periodStartSec),
+      new BN(periodEndSec),
+      new BN(params.verifiedRevenueUsdc.toString()),
+      params.payoutPct
+    )
+    .accounts({
+      admin: admin.publicKey,
+      creatorWallet: creatorWalletPk,
+      creatorMint: creatorMintPk,
+      usdcMint: usdcMintPk,
+      distributor: distributorPda,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc();
+
+  const vaultUsdcAta = getAssociatedTokenAddressSync(
+    usdcMintPk,
+    distributorPda,
+    true,
+    TOKEN_PROGRAM_ID
+  );
+
+  const vaultIx = createAssociatedTokenAccountInstruction(
+    admin.publicKey,
+    vaultUsdcAta,
+    distributorPda,
+    usdcMintPk,
+    TOKEN_PROGRAM_ID
+  );
+
+  const tx = new Transaction().add(vaultIx);
+  await provider.sendAndConfirm(tx);
+
+  console.log(
+    `[Solana] new_distributor TX: ${txSig}, distributor PDA: ${distributorPda.toBase58()}`
+  );
+
+  return {
+    distributorPda: distributorPda.toBase58(),
+    tx: txSig,
+  };
+}
+
+export async function buildClaimInstruction(params: {
+  distributorPda: string;
+  claimant: string;
+  amount: bigint;
+  proofHex: string[];
+}): Promise<{
+  programId: string;
+  keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[];
+  data: string;
+}> {
+  const provider = getProvider();
+  const program = getDividendDistributorProgram(provider);
+
+  const distributorPk = new PublicKey(params.distributorPda);
+  const claimantPk = new PublicKey(params.claimant);
+  const usdcMintPk = getUsdcMint();
+
+  const vaultUsdcAta = getAssociatedTokenAddressSync(
+    usdcMintPk,
+    distributorPk,
+    true,
+    TOKEN_PROGRAM_ID
+  );
+  const userUsdcAta = getAssociatedTokenAddressSync(
+    usdcMintPk,
+    claimantPk,
+    false,
+    TOKEN_PROGRAM_ID
+  );
+
+  const [claimStatusPda] = PublicKey.findProgramAddressSync(
+    [
+      Buffer.from("claim_status"),
+      distributorPk.toBuffer(),
+      claimantPk.toBuffer(),
+    ],
+    program.programId
+  );
+
+  const proofArray = params.proofHex.map((hex) => {
+    const buf = Buffer.from(hex, "hex");
+    if (buf.length !== 32) {
+      throw new Error("Invalid Merkle proof node length");
+    }
+    return Array.from(buf);
+  });
+
+  const ix: TransactionInstruction = await (program as any).methods
+    .claim(new BN(params.amount.toString()), proofArray)
+    .accounts({
+      claimant: claimantPk,
+      distributor: distributorPk,
+      claimStatus: claimStatusPda,
+      from: vaultUsdcAta,
+      to: userUsdcAta,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+
+  return {
+    programId: ix.programId.toBase58(),
+    keys: ix.keys.map((k) => ({
+      pubkey: k.pubkey.toBase58(),
+      isSigner: k.isSigner,
+      isWritable: k.isWritable,
+    })),
+    data: Buffer.from(ix.data).toString("base64"),
+  };
+}
+
+export async function buildFundDistributorInstruction(params: {
+  distributorPda: string;
+  creatorWallet: string;
+}): Promise<{
+  programId: string;
+  keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[];
+  data: string;
+}> {
+  const provider = getProvider();
+  const program = getDividendDistributorProgram(provider);
+
+  const distributorPk = new PublicKey(params.distributorPda);
+  const creatorPk = new PublicKey(params.creatorWallet);
+  const usdcMintPk = getUsdcMint();
+
+  const creatorUsdcAta = getAssociatedTokenAddressSync(
+    usdcMintPk,
+    creatorPk,
+    false,
+    TOKEN_PROGRAM_ID
+  );
+  const vaultUsdcAta = getAssociatedTokenAddressSync(
+    usdcMintPk,
+    distributorPk,
+    true,
+    TOKEN_PROGRAM_ID
+  );
+
+  const ix: TransactionInstruction = await (program as any).methods
+    .fundDistributor()
+    .accounts({
+      creator: creatorPk,
+      distributor: distributorPk,
+      creatorUsdcAta,
+      vaultUsdcAta,
+      tokenProgram: TOKEN_PROGRAM_ID,
+    })
+    .instruction();
+
+  return {
+    programId: ix.programId.toBase58(),
+    keys: ix.keys.map((k) => ({
+      pubkey: k.pubkey.toBase58(),
+      isSigner: k.isSigner,
+      isWritable: k.isWritable,
+    })),
+    data: Buffer.from(ix.data).toString("base64"),
   };
 }
