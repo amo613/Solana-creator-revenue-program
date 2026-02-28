@@ -32,8 +32,10 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   await app.register(helmet, { contentSecurityPolicy: false });
 
+  const corsOrigin = process.env.FRONTEND_URL;
+  const origins = corsOrigin!.split(",").map((s) => s.trim()).filter(Boolean);
   await app.register(cors, {
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: origins.length > 1 ? origins : origins[0],
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
