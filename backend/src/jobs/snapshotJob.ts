@@ -29,8 +29,18 @@ export const snapshotWorker = new Worker(
     if (!round || !round.creator.tokenMint) {
       throw new Error("Round or creator token not found");
     }
-    if (!round.totalPayoutUsdc) {
-      throw new Error("Payout amount not set");
+    if (!round.totalPayoutUsdc || round.totalPayoutUsdc <= 0n) {
+      throw new Error("Payout amount not set or invalid");
+    }
+    if (round.verifiedRevenueUsdc == null || round.verifiedRevenueUsdc < 0n) {
+      throw new Error("Verified revenue not set for this round");
+    }
+    const payoutPct = round.payoutPct;
+    if (payoutPct == null || payoutPct < 0 || payoutPct > 100) {
+      throw new Error("Invalid payoutPct for this round");
+    }
+    if (round.quarter < 1 || round.quarter > 4) {
+      throw new Error("Invalid quarter (must be 1-4)");
     }
 
     const creatorMint = new PublicKey(round.creator.tokenMint);
@@ -121,19 +131,26 @@ export const snapshotWorker = new Worker(
       }
     }
 
-    const distributorResult = await createDividendDistributor({
-      creatorMint: round.creator.tokenMint,
-      creatorWallet: round.creator.walletAddress,
-      round: round.quarter,
-      year: round.year,
-      periodStart: round.periodStart,
-      periodEnd: round.periodEnd,
-      verifiedRevenueUsdc: round.verifiedRevenueUsdc!,
-      payoutPct: round.payoutPct!,
-      totalPayoutUsdc: round.totalPayoutUsdc,
-      maxNumNodes: allocations.length,
-      merkleRootHex: root.toString("hex"),
-    });
+    let distributorResult: { distributorPda: string; tx: string };
+    try {
+      distributorResult = await createDividendDistributor({
+        creatorMint: round.creator.tokenMint,
+        creatorWallet: round.creator.walletAddress,
+        round: round.quarter,
+        year: round.year,
+        periodStart: round.periodStart,
+        periodEnd: round.periodEnd,
+        verifiedRevenueUsdc: round.verifiedRevenueUsdc,
+        payoutPct,
+        totalPayoutUsdc: round.totalPayoutUsdc,
+        maxNumNodes: allocations.length,
+        merkleRootHex: root.toString("hex"),
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[SnapshotJob] On-chain createDividendDistributor failed:", msg);
+      throw new Error(`Failed to create dividend distributor on-chain: ${msg}`);
+    }
 
     await prisma.dividendRound.update({
       where: { id: roundId },

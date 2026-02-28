@@ -5,11 +5,6 @@ const prisma = new PrismaClient({
     process.env.NODE_ENV === "development"
       ? ["warn", "error"]
       : ["error"],
-  datasources: {
-    db: {
-      url: process.env.DATABASE_URL,
-    },
-  },
 });
 
 export default prisma;

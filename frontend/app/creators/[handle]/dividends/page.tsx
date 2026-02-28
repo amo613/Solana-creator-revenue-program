@@ -40,7 +40,7 @@ export default function DividendsPage({
   const [funding, setFunding] = useState<string | null>(null);
   const [showNewRound, setShowNewRound] = useState(false);
   const [newRoundForm, setNewRoundForm] = useState({
-    quarter: new Date().getMonth() / 3 + 1,
+    quarter: Math.floor(new Date().getMonth() / 3) + 1,
     year: new Date().getFullYear(),
     periodStart: "",
     periodEnd: "",
@@ -136,13 +136,13 @@ export default function DividendsPage({
     setPreparing(roundId);
     try {
       await api.prepareDividendRound(roundId);
-      // Job runs async; poll for a bit then refetch
+      // Job runs async; poll by refetching so we read fresh data
+      if (!creator?.id) return;
       for (let i = 0; i < 12; i++) {
         await new Promise((r) => setTimeout(r, 2500));
+        const fresh = await api.getDividendRounds(creator.id);
         await mutateDividends?.();
-        const round = (dividendData?.rounds || []).find(
-          (r: any) => r.id === roundId
-        );
+        const round = (fresh?.rounds || []).find((r: any) => r.id === roundId);
         if (round?.status === "SNAPSHOT_DONE") break;
       }
     } catch (err: any) {
@@ -222,7 +222,7 @@ export default function DividendsPage({
     try {
       await api.startDividendRound({
         creatorId: creator.id,
-        quarter: Math.max(1, Math.min(4, quarter)) | 0,
+        quarter: Math.max(1, Math.min(4, Math.floor(Number(quarter)))) || 1,
         year,
         periodStart: new Date(periodStart).toISOString().slice(0, 10),
         periodEnd: new Date(periodEnd).toISOString().slice(0, 10),
@@ -231,7 +231,7 @@ export default function DividendsPage({
       });
       setShowNewRound(false);
       setNewRoundForm({
-        quarter: new Date().getMonth() / 3 + 1,
+        quarter: Math.floor(new Date().getMonth() / 3) + 1,
         year: new Date().getFullYear(),
         periodStart: "",
         periodEnd: "",

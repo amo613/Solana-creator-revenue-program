@@ -192,10 +192,12 @@ export async function launchIpo(
   };
 }
 
-const DEVNET_USDC_MINT = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 
 function getUsdcMint(): PublicKey {
-  const mintStr = process.env.USDC_MINT || DEVNET_USDC_MINT;
+  const mintStr = process.env.USDC_MINT!;
+  if (!mintStr) {
+        throw new Error("USDC_MINT environment variable is not set");
+      }
   return new PublicKey(mintStr);
 }
 

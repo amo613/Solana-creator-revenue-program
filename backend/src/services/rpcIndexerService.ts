@@ -27,6 +27,17 @@ function getRaydiumVaultAddresses(mint: string, raydiumPoolId: string): string[]
   return [token0Vault.toBase58(), token1Vault.toBase58()];
 }
 
+const RPC_SYNC_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(message)), ms)
+    ),
+  ]);
+}
+
 export async function syncRecentTradesFromRpc(mint: string) {
   try {
     const creator = await prisma.creator.findUnique({
@@ -53,11 +64,10 @@ export async function syncRecentTradesFromRpc(mint: string) {
 
     // Get latest signatures (batch-friendly; we rely on RPC provider
     // supporting JSON-RPC batching for performance).
-    const signaturesInfo = await connection.getSignaturesForAddress(
-      targetAddress,
-      {
-        limit: 50,
-      }
+    const signaturesInfo = await withTimeout(
+      connection.getSignaturesForAddress(targetAddress, { limit: 50 }),
+      RPC_SYNC_TIMEOUT_MS,
+      "RPC sync timeout"
     );
     if (signaturesInfo.length === 0) return;
 
@@ -67,10 +77,14 @@ export async function syncRecentTradesFromRpc(mint: string) {
     if (allSignatures.length === 0) return;
 
     // Re-fetch and re-process all txs so we fix existing rows (e.g. vault→trader for sells).
-    const txs = await connection.getParsedTransactions(allSignatures, {
-      maxSupportedTransactionVersion: 0,
-      commitment: "confirmed",
-    });
+    const txs = await withTimeout(
+      connection.getParsedTransactions(allSignatures, {
+        maxSupportedTransactionVersion: 0,
+        commitment: "confirmed",
+      }),
+      RPC_SYNC_TIMEOUT_MS,
+      "RPC getParsedTransactions timeout"
+    );
 
     for (let i = 0; i < txs.length; i++) {
       const tx = txs[i];

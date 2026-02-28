@@ -15,7 +15,7 @@ import {
 import type { AnchorProvider, Program } from "@coral-xyz/anchor";
 import BN from "bn.js";
 
-// Raydium CPMM (devnet) — same as tests/devnet-e2e.ts
+// Devnet Raydium CPMM. Deploy creator-market with --features devnet for Devnet.
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey(
   "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
 );

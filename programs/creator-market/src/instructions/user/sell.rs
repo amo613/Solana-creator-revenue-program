@@ -82,19 +82,24 @@ pub fn handler<'info>(
     require!(curve_active, MarketError::CurveNotActive);
     require!(!migrated, MarketError::CurveAlreadyCompleted);
 
-    // Constant product AMM: user sends tokens, receives SOL
-    let (sol_out, total_fee) = calc_amount_out(amount, v_tok, v_sol, fee_bps)?;
+    // Constant product AMM: user sends tokens, receives SOL. Fee is taken from SOL output (not token input).
+    let (sol_out, _) = calc_amount_out(amount, v_tok, v_sol, 0)?;
     require!(sol_out > 0, MarketError::ReturnAmountTooSmall);
 
-    let sol_after_fee = sol_out.checked_sub(total_fee).ok_or(MarketError::MathOverflow)?;
+    let fee_sol = (sol_out as u128)
+        .checked_mul(fee_bps as u128)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_div(10_000)
+        .ok_or(MarketError::DivisionByZero)? as u64;
+    let sol_after_fee = sol_out.checked_sub(fee_sol).ok_or(MarketError::MathOverflow)?;
     require!(sol_after_fee >= min_sol_output, MarketError::ReturnAmountTooSmall);
 
-    let platform_fee = total_fee
-        .checked_mul(TRADING_FEE_PLATFORM_SHARE_BPS)
+    let platform_fee = fee_sol
+        .checked_mul(TRADING_FEE_PLATFORM_SHARE_BPS as u64)
         .ok_or(MarketError::MathOverflow)?
         .checked_div(10_000)
         .ok_or(MarketError::DivisionByZero)?;
-    let creator_fee = total_fee.checked_sub(platform_fee).ok_or(MarketError::MathOverflow)?;
+    let creator_fee = fee_sol.checked_sub(platform_fee).ok_or(MarketError::MathOverflow)?;
 
     // Token transfer: user → pool_vault
     token_transfer_user(

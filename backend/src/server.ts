@@ -25,9 +25,14 @@ async function main() {
 
   try {
     startTradeSubscriptions();
-    startIpoMonitorJob();
     await app.listen({ port, host: "0.0.0.0" });
     app.log.info(`Server running on http://0.0.0.0:${port}`);
+    // Start IPO monitor after server is up so first HTTP requests get DB connections first
+    setImmediate(() => {
+      Promise.resolve(startIpoMonitorJob()).catch((err) => {
+        app.log.error("Failed to start IPO monitor job:", err);
+      });
+    });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

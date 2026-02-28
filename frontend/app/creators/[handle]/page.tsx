@@ -699,8 +699,13 @@ export default function CreatorTradingPage({
                       {i + 1}
                     </span>
                     <span className="font-mono text-sm">
-                      {shortenAddress(h.wallet)}
+                      {h.label ?? shortenAddress(h.wallet)}
                     </span>
+                    {h.label && (
+                      <span className="text-white/40 text-xs font-normal">
+                        ({shortenAddress(h.wallet)})
+                      </span>
+                    )}
                   </div>
                   <span className="text-sm">
                     {formatShares(Number(h.balanceRaw) / 1e6)} shares

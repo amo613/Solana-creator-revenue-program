@@ -5,6 +5,22 @@ import { connection, programIds } from "../config/solana";
 import { buildClaimInstruction, buildFundDistributorInstruction } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 
+function isValidDateString(s: string): boolean {
+  const d = new Date(s);
+  return Number.isFinite(d.getTime());
+}
+
+function parseNonNegativeBigInt(s: string): bigint | null {
+  const trimmed = String(s).trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return null;
+  try {
+    const n = BigInt(trimmed);
+    return n >= 0n ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function dividendRoutes(app: FastifyInstance) {
   // Helper: wait a bit until the transaction is actually visible on RPC
   async function waitForConfirmedTransaction(
@@ -45,6 +61,25 @@ export async function dividendRoutes(app: FastifyInstance) {
       if (!creatorId || quarter == null || year == null || !periodStart || !periodEnd || payoutPct == null || declaredRevenueUsdc == null) {
         return reply.code(400).send({ error: "Missing required fields: creatorId, quarter, year, periodStart, periodEnd, payoutPct, declaredRevenueUsdc" });
       }
+      if (!isValidDateString(periodStart) || !isValidDateString(periodEnd)) {
+        return reply.code(400).send({ error: "Invalid periodStart or periodEnd date" });
+      }
+      const revenue = parseNonNegativeBigInt(declaredRevenueUsdc);
+      if (revenue === null || revenue === 0n) {
+        return reply.code(400).send({ error: "declaredRevenueUsdc must be a positive integer (atomic units, 6 decimals)" });
+      }
+      const q = Math.floor(Number(quarter));
+      if (!Number.isFinite(q) || q < 1 || q > 4) {
+        return reply.code(400).send({ error: "quarter must be 1, 2, 3, or 4" });
+      }
+      const y = Math.floor(Number(year));
+      if (!Number.isFinite(y) || y < 2020 || y > 2100) {
+        return reply.code(400).send({ error: "year must be between 2020 and 2100" });
+      }
+      const pct = Math.max(0, Math.min(100, Math.floor(Number(payoutPct))));
+      if (!Number.isFinite(pct)) {
+        return reply.code(400).send({ error: "payoutPct must be a number between 0 and 100" });
+      }
 
       const creator = await prisma.creator.findUnique({
         where: { id: creatorId },
@@ -59,15 +94,13 @@ export async function dividendRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "Creator has no token yet" });
       }
 
-      const revenue = BigInt(declaredRevenueUsdc);
-      const pct = Math.max(0, Math.min(100, payoutPct));
       const totalPayoutUsdc = (revenue * BigInt(pct)) / BigInt(100);
 
       const round = await prisma.dividendRound.create({
         data: {
           creatorId,
-          quarter,
-          year,
+          quarter: q,
+          year: y,
           periodStart: new Date(periodStart),
           periodEnd: new Date(periodEnd),
           verifiedRevenueUsdc: revenue,
@@ -297,6 +330,13 @@ export async function dividendRoutes(app: FastifyInstance) {
         return reply
           .code(400)
           .send({ error: "Distributor PDA not set for this round" });
+      }
+      const now = new Date();
+      if (round.claimStartAt && now < round.claimStartAt) {
+        return reply.code(400).send({ error: "Claim period has not started yet" });
+      }
+      if (round.claimEndAt && now > round.claimEndAt) {
+        return reply.code(400).send({ error: "Claim period has ended" });
       }
 
       const claim = await prisma.dividendClaim.findUnique({

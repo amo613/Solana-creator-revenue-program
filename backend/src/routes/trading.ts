@@ -8,6 +8,15 @@ import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { syncRecentTradesFromRpc } from "../services/rpcIndexerService";
 import { TOKEN_DECIMALS } from "../constants";
 
+// Raydium CPMM (devnet): single authority PDA owns all pool token vaults — shows as large holder on every Raydium token
+const RAYDIUM_CPMM_DEVNET = new PublicKey(
+  "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
+);
+const RAYDIUM_VAULT_AUTHORITY = PublicKey.findProgramAddressSync(
+  [Buffer.from("vault_and_lp_mint_auth_seed")],
+  RAYDIUM_CPMM_DEVNET
+)[0];
+
 export async function tradingRoutes(app: FastifyInstance) {
   await app.register(websocket);
 
@@ -191,6 +200,14 @@ export async function tradingRoutes(app: FastifyInstance) {
 
       try {
         const mintPubkey = new PublicKey(mint);
+        // Resolve pool PDAs so we can label them (bonding curve / Raydium pool)
+        const creator = await prisma.creator.findFirst({
+          where: { tokenMint: mint },
+          select: { poolStatePda: true, raydiumPoolId: true },
+        });
+        const poolStatePdaStr = creator?.poolStatePda ?? null;
+        const raydiumPoolIdStr = creator?.raydiumPoolId ?? null;
+
         // Many RPC providers (incl. Triton/Alchemy) disable getProgramAccounts
         // for the token programs. Instead, rely on the indexed
         // getTokenLargestAccounts endpoint and then fetch the corresponding
@@ -226,24 +243,43 @@ export async function tradingRoutes(app: FastifyInstance) {
               )
             );
             const amount = BigInt(entry.amount);
+            const walletStr = owner.toBase58();
+            const isRaydiumVaultAuthority =
+              walletStr === RAYDIUM_VAULT_AUTHORITY.toBase58();
+            const isPool =
+              poolStatePdaStr !== null && walletStr === poolStatePdaStr;
+            const isRaydiumPool =
+              raydiumPoolIdStr !== null && walletStr === raydiumPoolIdStr;
+            const label = isRaydiumVaultAuthority
+              ? "Raydium Pool Vault"
+              : isPool
+                ? "Pool (Bonding Curve)"
+                : isRaydiumPool
+                  ? "Raydium Pool"
+                  : null;
 
             return {
-              wallet: owner.toBase58(),
+              wallet: walletStr,
               balanceRaw: amount.toString(),
+              label,
             };
           })
-          .filter((h): h is { wallet: string; balanceRaw: string } => h !== null);
+          .filter(
+            (h): h is { wallet: string; balanceRaw: string; label: string | null } =>
+              h !== null
+          );
 
         const sorted = holdersFromLargest.sort((a, b) => {
           const na = BigInt(a.balanceRaw);
           const nb = BigInt(b.balanceRaw);
           return na > nb ? -1 : na < nb ? 1 : 0;
         });
-        const totalHolders = sorted.length;
+        // RPC getTokenLargestAccounts returns at most 20; totalHolders is this count, not global
+        const topHoldersCount = sorted.length;
         return {
           mint,
           holders: sorted.slice(0, 20),
-          totalHolders,
+          totalHolders: topHoldersCount,
         };
       } catch (err: any) {
         console.error("[Trading] Holders fetch error:", err?.message || err);
