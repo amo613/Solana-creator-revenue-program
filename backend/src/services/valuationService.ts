@@ -1,3 +1,5 @@
+import prisma from "../config/database";
+
 export interface ValuationInput {
   monthlyRevenueUsd: number;
   activeBrandDeals: number;
@@ -20,6 +22,57 @@ export interface ValuationResult {
     brandValuation: number;
     appliedMultiple: number;
   };
+}
+
+// Erzeugt das Valuation-Ergebnis basierend auf den echten Metriken aus der DB
+export async function getCreatorValuation(creatorId: string, solPriceUsd: number): Promise<ValuationResult> {
+  const creator = await prisma.creator.findUnique({
+    where: { id: creatorId },
+    include: {
+      metrics: {
+        orderBy: { snapshotAt: "desc" },
+        take: 1, // Wir nehmen den aktuellsten Snapshot
+      },
+    }
+  });
+
+  if (!creator) throw new Error("Creator not found");
+
+  const latestMetrics = creator.metrics[0];
+  const offeredPct = creator.offeredPct || 10; // Fallback auf 10% falls nicht angegeben
+
+  let input: ValuationInput;
+
+  if (latestMetrics) {
+    // V1: YouTube Daten direkt umwandeln
+    input = {
+      // EstimatedRevenueUsd aus dem Snapshot ist über 90 Tage. 
+      // MonthlyRevenue = EstimatedRevenueUsd / 3.
+      monthlyRevenueUsd: (latestMetrics.estimatedRevenueUsd || 0) / 3,
+      // Brand Deals schätzen wir aktuell mit einem Fallback oder 0
+      activeBrandDeals: 0, 
+      totalSubscribers: Number(latestMetrics.subscribers),
+      avgMonthlyViews: Number(latestMetrics.avgViews),
+      engagementRate: latestMetrics.engagementRate,
+      monthlySubscriberGrowthPct: latestMetrics.subscriberGrowthPctLastMonth || 0,
+      platformCount: 1, // Nur YouTube vorerst
+      viralMomentScore: 50, // Fallback
+    };
+  } else {
+    // Wenn keine Metriken da sind, Fallback auf Null-Werte
+    input = {
+      monthlyRevenueUsd: 0,
+      activeBrandDeals: 0,
+      totalSubscribers: 0,
+      avgMonthlyViews: 0,
+      engagementRate: 0,
+      monthlySubscriberGrowthPct: 0,
+      platformCount: 0,
+      viralMomentScore: 0,
+    };
+  }
+
+  return calculateValuation(input, offeredPct, solPriceUsd);
 }
 
 export function calculateValuation(

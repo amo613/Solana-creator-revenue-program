@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth } from "@/lib/hooks";
+import * as api from "@/lib/api";
 
 export default function OnboardingStep1() {
   const router = useRouter();
@@ -24,12 +25,22 @@ export default function OnboardingStep1() {
       return;
     }
 
-    // Store in sessionStorage for later steps
-    sessionStorage.setItem(
-      "onboarding",
-      JSON.stringify({ handle, displayName })
-    );
-    router.push("/creator-onboarding/step-2");
+    setSaving(true);
+    setError("");
+    try {
+      // Create user in database first
+      const creator = await api.initCreator({ handle, displayName });
+
+      sessionStorage.setItem(
+        "onboarding",
+        JSON.stringify({ handle, displayName, creatorId: creator.id })
+      );
+      router.push("/creator-onboarding/step-2");
+    } catch (err: any) {
+      setError(err.message || String(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (

@@ -29,10 +29,15 @@ export default function OnboardingStep4() {
     setError("");
 
     try {
-      await api.registerCreator({
-        handle: onboarding.handle,
-        displayName: onboarding.displayName,
-        offeredPct: onboarding.offeredPct,
+      // In the new flow, the creator is already in the DB via init. 
+      // We just need to update their offeredPct
+      await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/api/creators/${onboarding.creatorId}/set-offered-pct`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`, // using token if we store it there
+        },
+        body: JSON.stringify({ offeredPct: onboarding.offeredPct }),
       });
 
       sessionStorage.removeItem("onboarding");

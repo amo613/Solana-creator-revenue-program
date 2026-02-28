@@ -637,27 +637,64 @@ export default function CreatorTradingPage({
         </div>
       </div>
 
-      {/* Metrics + Holders + Transactions */}
+      {/* Insights + Holders + Transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
-        {/* Metrics */}
-        <div className="card">
-          <h2 className="font-semibold text-lg mb-4">Creator Metrics</h2>
+        
+        {/* Extended Insights / Metrics */}
+        <div className="card lg:col-span-1">
+          <h2 className="font-semibold text-lg mb-4">Creator Insights</h2>
           {(creator.metrics?.length ?? 0) > 0 ? (
-            <div className="grid grid-cols-2 gap-4">
-              {(creator.metrics ?? []).map((m: { platform: string; subscribers: string; avgViews: string; engagementRate: number }, i: number) => (
-                <div key={i} className="bg-white/5 rounded-lg p-3">
-                  <div className="text-xs text-white/40 mb-1">
-                    {m.platform}
+            <div className="space-y-6">
+              {creator.metrics?.filter((m: any) => m.platform === "YOUTUBE").map((m: any, i: number) => (
+                <div key={`yt-${i}`} className="space-y-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-red-500 font-bold">▶ YouTube</span>
+                    <span className="text-xs text-white/40 border border-white/10 px-2 py-0.5 rounded">Verified via API</span>
                   </div>
-                  <div className="text-lg font-semibold">
-                    {formatNumber(m.subscribers)}
-                  </div>
-                  <div className="text-xs text-white/40">subscribers</div>
-                  <div className="text-sm mt-1">
-                    {(m.engagementRate * 100).toFixed(2)}% engagement
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="bg-white/5 rounded-lg p-3">
+                      <div className="text-xs text-white/40 mb-1">Subscribers</div>
+                      <div className="text-lg font-semibold">{formatNumber(m.subscribers)}</div>
+                    </div>
+                    <div className="bg-white/5 rounded-lg p-3">
+                      <div className="text-xs text-white/40 mb-1">Est. Revenue (30d)</div>
+                      <div className="text-lg font-semibold text-green-400">
+                        ${m.estimatedRevenueUsd ? (m.estimatedRevenueUsd / 3).toLocaleString(undefined, { maximumFractionDigits: 0 }) : "0"}
+                      </div>
+                    </div>
+                    <div className="bg-white/5 rounded-lg p-3">
+                      <div className="text-xs text-white/40 mb-1">Avg Views (30d)</div>
+                      <div className="text-lg font-semibold">{formatNumber(m.avgViews)}</div>
+                    </div>
+                    <div className="bg-white/5 rounded-lg p-3">
+                      <div className="text-xs text-white/40 mb-1">Engagement Rate</div>
+                      <div className="text-lg font-semibold">{(m.engagementRate * 100).toFixed(2)}%</div>
+                    </div>
+                    <div className="bg-white/5 rounded-lg p-3">
+                      <div className="text-xs text-white/40 mb-1">RPM (Est.)</div>
+                      <div className="text-lg font-semibold">${m.rpmUsd ? m.rpmUsd.toFixed(2) : "0.00"}</div>
+                    </div>
+                    <div className="bg-white/5 rounded-lg p-3">
+                      <div className="text-xs text-white/40 mb-1">Watchtime (Hours)</div>
+                      <div className="text-lg font-semibold">{m.watchTimeHours ? formatNumber(m.watchTimeHours) : "0"}</div>
+                    </div>
                   </div>
                 </div>
               ))}
+              
+              {/* Placeholders for future platforms */}
+              <div className="opacity-50 pt-4 border-t border-white/10">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="font-bold text-pink-500">Instagram</span>
+                  <span className="text-xs border border-white/10 px-2 py-0.5 rounded">Coming Soon</span>
+                </div>
+              </div>
+              <div className="opacity-50 pt-2">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="font-bold text-cyan-400">TikTok</span>
+                  <span className="text-xs border border-white/10 px-2 py-0.5 rounded">Coming Soon</span>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="space-y-3 text-sm">

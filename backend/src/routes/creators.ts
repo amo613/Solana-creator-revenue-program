@@ -1,7 +1,9 @@
 import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
-import { calculateValuation, ValuationResult } from "../services/valuationService";
+import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
+import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
+import { setIpoPrice, launchIpo, createCreatorToken } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import axios from "axios";
 import { TOKEN_DECIMALS } from "../constants";
@@ -142,6 +144,41 @@ export async function creatorRoutes(app: FastifyInstance) {
     Body: {
       handle: string;
       displayName: string;
+    };
+  }>("/init", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const wallet = req.wallet!;
+    const { handle, displayName } = request.body;
+
+    if (!handle || !displayName) {
+      return reply.code(400).send({ error: "Missing required fields" });
+    }
+
+    const existing = await prisma.creator.findFirst({
+      where: { OR: [{ handle }, { walletAddress: wallet }] },
+    });
+    
+    if (existing) {
+      // Return existing creator so they can resume onboarding
+      return existing;
+    }
+
+    const creator = await prisma.creator.create({
+      data: {
+        handle,
+        displayName,
+        walletAddress: wallet,
+        status: "PENDING_VERIFICATION",
+      },
+    });
+
+    return creator;
+  });
+
+  app.post<{
+    Body: {
+      handle: string;
+      displayName: string;
       offeredPct: number;
     };
   }>("/register", { preHandler: [requireWalletAuth] }, async (request, reply) => {
@@ -188,46 +225,47 @@ export async function creatorRoutes(app: FastifyInstance) {
     return reply.code(201).send(creator);
   });
 
-  app.post<{
+  // 1. YouTube OAuth Initialisierung
+  app.get<{
     Params: { id: string };
-    Body: {
-      platform: "YOUTUBE" | "TWITCH" | "TIKTOK" | "INSTAGRAM";
-      platformUserId: string;
-    };
   }>(
-    "/:id/connect-social",
-    { preHandler: [requireWalletAuth] },
+    "/:id/connect-youtube",
+    // auth should ideally be checked here, but since it's a redirect it might be easier via frontend setting state
     async (request, reply) => {
-      const req = request as AuthenticatedRequest;
       const { id } = request.params;
-      const { platform, platformUserId } = request.body;
-
       const creator = await prisma.creator.findUnique({ where: { id } });
-      if (!creator) {
-        return reply.code(404).send({ error: "Creator not found" });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+
+      const url = getYouTubeAuthUrl(id);
+      return reply.redirect(url);
+    }
+  );
+
+  // 2. YouTube OAuth Callback
+  app.get<{
+    Querystring: { code?: string; state?: string; error?: string };
+  }>(
+    "/youtube/callback",
+    async (request, reply) => {
+      const { code, state: creatorId, error } = request.query;
+
+      if (error || !code || !creatorId) {
+        return reply.code(400).send({ error: "OAuth failed or rejected" });
       }
-      if (creator.walletAddress !== req.wallet) {
-        return reply.code(403).send({ error: "Not your creator profile" });
+
+      try {
+        await handleYouTubeCallback(code, creatorId);
+        // Ziehe direkt nach OAuth initial die Daten und speichere Metriken ab:
+        await fetchYouTubeAnalytics(creatorId);
+        
+        // Nach Erfolg an ein Frontend Success-Fenster oder Page weiterleiten
+        // Im V1 geben wir einfach JSON zurück, idealerweise redirectet man zur Frontend-Seite
+        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=success`);
+      } catch (err: any) {
+        console.error("YouTube Callback Error:", err.message);
+        return reply.code(500).send({ error: "Failed to authenticate YouTube" });
       }
-
-      const updateField: Record<string, string> = {
-        YOUTUBE: "youtubeChannelId",
-        TWITCH: "twitchUserId",
-        TIKTOK: "tiktokUserId",
-        INSTAGRAM: "instagramUserId",
-      };
-
-      const field = updateField[platform];
-      if (!field) {
-        return reply.code(400).send({ error: "Invalid platform" });
-      }
-
-      const updated = await prisma.creator.update({
-        where: { id },
-        data: { [field]: platformUserId },
-      });
-
-      return updated;
     }
   );
 
@@ -265,34 +303,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         // fallback to default
       }
 
-      const latestMetrics = creator.metrics[0];
-
-      const valuation = calculateValuation(
-        {
-          monthlyRevenueUsd: creator.declaredMonthlyRevenueCents
-            ? Number(creator.declaredMonthlyRevenueCents) / 100
-            : 0,
-          activeBrandDeals: 0,
-          totalSubscribers: latestMetrics
-            ? Number(latestMetrics.subscribers)
-            : 0,
-          avgMonthlyViews: latestMetrics
-            ? Number(latestMetrics.avgViews)
-            : 0,
-          engagementRate: latestMetrics?.engagementRate || 0,
-          monthlySubscriberGrowthPct:
-            latestMetrics?.subscriberGrowthPctLastMonth || 0,
-          platformCount: [
-            creator.youtubeChannelId,
-            creator.twitchUserId,
-            creator.tiktokUserId,
-            creator.instagramUserId,
-          ].filter(Boolean).length || 1,
-          viralMomentScore: 0,
-        },
-        creator.offeredPct,
-        solPriceUsd
-      );
+      const valuation = await getCreatorValuation(id, solPriceUsd);
 
       return { creatorId: id, solPriceUsd, valuation };
     }
@@ -349,6 +360,142 @@ export async function creatorRoutes(app: FastifyInstance) {
       const uploadUrl = await getPresignedUploadUrl(key, "application/pdf");
 
       return { uploadUrl, key };
+    }
+  );
+
+  app.post<{
+    Params: { id: string };
+    Body: { offeredPct: number };
+  }>(
+    "/:id/set-offered-pct",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const { offeredPct } = request.body;
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
+
+      if (offeredPct < 5 || offeredPct > 50) {
+        return reply.code(400).send({ error: "offeredPct must be between 5 and 50" });
+      }
+
+      const totalShares = BigInt(1_000_000_000);
+      const offeredShares = (totalShares * BigInt(offeredPct)) / BigInt(100);
+      const retainedShares = totalShares - offeredShares;
+
+      const updated = await prisma.creator.update({
+        where: { id },
+        data: {
+          offeredPct,
+          offeredShares,
+          retainedShares,
+        },
+      });
+
+      return updated;
+    }
+  );
+
+  // Creator self-serve valuation & IPO Launch
+  app.post<{
+    Params: { id: string };
+  }>(
+    "/:id/calculate-and-set-price",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+
+      const creator = await prisma.creator.findUnique({
+        where: { id },
+        include: {
+          metrics: { orderBy: { snapshotAt: "desc" }, take: 1 },
+        },
+      });
+
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
+
+      if (!creator.tokenMint) {
+        return reply.code(400).send({ error: "Token not created yet" });
+      }
+      if (!creator.offeredPct) {
+        return reply.code(400).send({ error: "offeredPct not set" });
+      }
+
+      let solPriceUsd = 150;
+      try {
+        const resp = await axios.get("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd");
+        solPriceUsd = resp.data.solana.usd;
+      } catch {}
+
+      const valuation = await getCreatorValuation(id, solPriceUsd);
+
+      try {
+        await setIpoPrice(
+          creator.walletAddress,
+          BigInt(valuation.ipoPricePerShareLamports)
+        );
+
+        const updated = await prisma.creator.update({
+          where: { id },
+          data: {
+            valuationUsd: BigInt(Math.floor(valuation.totalValuationUsd * 100)),
+            ipoPricePerShareLamports: BigInt(valuation.ipoPricePerShareLamports),
+            status: "VERIFIED_READY_FOR_IPO",
+          },
+        });
+
+        return { success: true, valuation, creator: updated };
+      } catch (err: any) {
+        return reply.code(500).send({ error: "Failed to set price", details: err.message });
+      }
+    }
+  );
+
+  app.post<{
+    Params: { id: string };
+    Body: { durationSeconds?: number };
+  }>(
+    "/:id/launch-ipo",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const { durationSeconds } = request.body || {};
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
+      
+      if (creator.status !== "VERIFIED_READY_FOR_IPO") {
+        return reply.code(400).send({ error: "Price not calculated / not ready for IPO" });
+      }
+
+      const now = Math.floor(Date.now() / 1000);
+      const startTs = now + 60; // starts in 1 minute
+      const endTs = startTs + (durationSeconds || 7 * 24 * 60 * 60); // default 7 days
+
+      try {
+        const result = await launchIpo(creator.walletAddress, startTs, endTs);
+
+        const updated = await prisma.creator.update({
+          where: { id },
+          data: {
+            status: "IPO_ACTIVE",
+            ipoStartAt: new Date(startTs * 1000),
+            ipoEndAt: new Date(endTs * 1000),
+            poolStatePda: result.poolStatePda,
+          },
+        });
+
+        return { success: true, creator: updated, poolStatePda: result.poolStatePda };
+      } catch (err: any) {
+        return reply.code(500).send({ error: "Failed to launch IPO", details: err.message });
+      }
     }
   );
 }

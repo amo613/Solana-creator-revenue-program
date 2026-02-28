@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 export default function OnboardingStep2() {
   const router = useRouter();
-  const [revenue, setRevenue] = useState("");
-  const [proofFile, setProofFile] = useState<File | null>(null);
+  const searchParams = useSearchParams();
   const [onboarding, setOnboarding] = useState<any>(null);
+  const [connected, setConnected] = useState(false);
 
   useEffect(() => {
     const stored = sessionStorage.getItem("onboarding");
@@ -15,15 +15,20 @@ export default function OnboardingStep2() {
       router.push("/creator-onboarding/step-1");
       return;
     }
-    setOnboarding(JSON.parse(stored));
-  }, [router]);
+    const data = JSON.parse(stored);
+    setOnboarding(data);
+    
+    if (searchParams?.get("status") === "success") {
+      setConnected(true);
+    }
+  }, [router, searchParams]);
+
+  function handleConnectYouTube() {
+    if (!onboarding?.creatorId) return;
+    window.location.href = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/api/creators/${onboarding.creatorId}/connect-youtube`;
+  }
 
   function handleNext() {
-    const data = {
-      ...onboarding,
-      monthlyRevenueCents: Math.round(parseFloat(revenue || "0") * 100),
-    };
-    sessionStorage.setItem("onboarding", JSON.stringify(data));
     router.push("/creator-onboarding/step-3");
   }
 
@@ -47,65 +52,34 @@ export default function OnboardingStep2() {
         ))}
       </div>
 
-      <h1 className="text-2xl font-bold mb-2">Revenue & Proof</h1>
+      <h1 className="text-2xl font-bold mb-2">Connect Socials</h1>
       <p className="text-white/50 mb-8">
-        Step 2 of 4 — Declare your monthly revenue and upload proof
+        Step 2 of 4 — Connect your YouTube to automatically import your stats and revenue.
       </p>
 
       <div className="card space-y-6">
-        <div>
-          <label className="text-sm text-white/50 mb-1 block">
-            Monthly Revenue (USD)
-          </label>
-          <div className="relative">
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/30">
-              $
-            </span>
-            <input
-              type="number"
-              value={revenue}
-              onChange={(e) => setRevenue(e.target.value)}
-              placeholder="10,000"
-              className="input pl-8"
-              min="0"
-            />
-          </div>
-          <p className="text-xs text-white/30 mt-1">
-            Average monthly revenue across all platforms. Will be verified by
-            admin.
-          </p>
-        </div>
-
-        <div>
-          <label className="text-sm text-white/50 mb-1 block">
-            Revenue Proof (PDF)
-          </label>
-          <div className="border-2 border-dashed border-white/10 rounded-lg p-6 text-center hover:border-white/20 transition-colors">
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg"
-              onChange={(e) => setProofFile(e.target.files?.[0] || null)}
-              className="hidden"
-              id="proof-upload"
-            />
-            <label htmlFor="proof-upload" className="cursor-pointer">
-              {proofFile ? (
-                <div className="text-primary-400">{proofFile.name}</div>
-              ) : (
-                <>
-                  <div className="text-white/40 mb-2">
-                    Click to upload or drag and drop
-                  </div>
-                  <div className="text-white/20 text-sm">
-                    PDF, PNG, JPG up to 10MB
-                  </div>
-                </>
-              )}
-            </label>
-          </div>
-          <p className="text-xs text-white/30 mt-1">
-            AdSense reports, Twitch payout history, brand deal invoices, etc.
-          </p>
+        <div className="text-center py-6">
+          {connected ? (
+            <div className="space-y-4">
+              <div className="w-16 h-16 bg-green-500/20 text-green-500 rounded-full flex items-center justify-center mx-auto text-2xl">
+                ✓
+              </div>
+              <h2 className="text-xl font-bold">YouTube Connected!</h2>
+              <p className="text-white/50">Your analytics have been successfully synced.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-white/50 mb-4">
+                We use the official YouTube API to fetch your subscriber count, view time, and ad revenue. This data is used to calculate your valuation.
+              </p>
+              <button
+                onClick={handleConnectYouTube}
+                className="bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-6 rounded-lg w-full transition flex items-center justify-center gap-2"
+              >
+                Connect YouTube Account
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex gap-3">
@@ -115,7 +89,7 @@ export default function OnboardingStep2() {
           >
             Back
           </button>
-          <button onClick={handleNext} className="btn-primary flex-1">
+          <button onClick={handleNext} disabled={!connected} className="btn-primary flex-1">
             Continue to Step 3
           </button>
         </div>

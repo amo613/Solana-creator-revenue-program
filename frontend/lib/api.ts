@@ -117,6 +117,16 @@ export async function getCreatorByMint(mint: string) {
   });
 }
 
+export async function initCreator(data: {
+  handle: string;
+  displayName: string;
+}) {
+  return fetchAPI<any>("/api/creators/init", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 export async function registerCreator(data: {
   handle: string;
   displayName: string;
