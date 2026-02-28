@@ -13,6 +13,8 @@ RUN npm install && npm cache clean --force
 
 # Copy the rest of the application code
 COPY . .
+# Ensure public exists (Next.js expects it at runtime)
+RUN mkdir -p /app/public
 
 # Build Next.js
 RUN npm run build
