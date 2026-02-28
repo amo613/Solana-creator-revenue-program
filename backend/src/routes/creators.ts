@@ -262,8 +262,9 @@ export async function creatorRoutes(app: FastifyInstance) {
         // Im V1 geben wir einfach JSON zurück, idealerweise redirectet man zur Frontend-Seite
         const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
         return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=success`);
-      } catch (err: any) {
-        console.error("YouTube Callback Error:", err.message);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("YouTube Callback Error:", msg);
         return reply.code(500).send({ error: "Failed to authenticate YouTube" });
       }
     }

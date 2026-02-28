@@ -37,17 +37,38 @@ export function getYouTubeAuthUrl(creatorId: string) {
   return url;
 }
 
+/** Normalisiert Google-API-Fehler für Logs (403 = oft "API nicht aktiviert" im Projekt) */
+function wrapGoogleError(step: string, err: unknown): Error {
+  const e = err as { message?: string; response?: { status?: number; data?: unknown } };
+  const msg = e.message ?? String(err);
+  const detail = e.response?.data != null ? JSON.stringify(e.response.data) : "";
+  const full = detail ? `${msg} | ${step} | ${detail}` : `${msg} | ${step}`;
+  return new Error(full);
+}
+
 export async function handleYouTubeCallback(code: string, creatorId: string) {
   const oauth2Client = getOAuth2Client();
-  const { tokens } = await oauth2Client.getToken(code);
+
+  let tokens;
+  try {
+    const result = await oauth2Client.getToken(code);
+    tokens = result.tokens;
+  } catch (err) {
+    throw wrapGoogleError("getToken", err);
+  }
   oauth2Client.setCredentials(tokens);
 
-  // 1. Get YouTube Channel ID
+  // 1. Get YouTube Channel ID (YouTube Data API v3 muss im Cloud-Projekt aktiviert sein)
   const youtube = google.youtube({ version: "v3", auth: oauth2Client });
-  const channelResponse = await youtube.channels.list({
-    part: ["id"],
-    mine: true,
-  });
+  let channelResponse;
+  try {
+    channelResponse = await youtube.channels.list({
+      part: ["id"],
+      mine: true,
+    });
+  } catch (err) {
+    throw wrapGoogleError("channels.list", err);
+  }
 
   const channelId = channelResponse.data.items?.[0]?.id;
   if (!channelId) {
@@ -113,15 +134,15 @@ export async function fetchYouTubeAnalytics(creatorId: string) {
   const endDate = new Date().toISOString().split("T")[0];
   const startDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
 
+  // Ohne estimatedRevenue/cpm – die gibt es nur für monetarisierte Kanäle (Partner Program), sonst 403
   const analyticsResponse = await youtubeAnalytics.reports.query({
     ids: `channel==MINE`,
     startDate,
     endDate,
-    metrics: "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost,shares,likes,estimatedRevenue,cpm",
+    metrics: "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost,shares,likes",
   });
 
   // Analytics API returns data in rows, with columns mapping to the metrics requested.
-  // Because we didn't specify dimensions (like day), it returns a single row with the aggregate data.
   const headers = analyticsResponse.data.columnHeaders || [];
   const rows = analyticsResponse.data.rows || [[]];
   const aggregateData = rows[0];
@@ -133,10 +154,29 @@ export async function fetchYouTubeAnalytics(creatorId: string) {
 
   const views = getMetric("views");
   const estimatedMinutesWatched = getMetric("estimatedMinutesWatched");
-  // estimatedRevenue comes back in the user's currency. Assuming USD for simplicity in this V1.
-  const estimatedRevenueUsd = getMetric("estimatedRevenue");
-  const cpmUsd = getMetric("cpm");
   const likes = getMetric("likes");
+  // Nur für Partner-Programm-Kanäle; sonst 0
+  let estimatedRevenueUsd = 0;
+  let cpmUsd = 0;
+  try {
+    const revenueResponse = await youtubeAnalytics.reports.query({
+      ids: `channel==MINE`,
+      startDate,
+      endDate,
+      metrics: "estimatedRevenue,cpm",
+    });
+    const revHeaders = revenueResponse.data.columnHeaders || [];
+    const revRows = revenueResponse.data.rows || [[]];
+    const revRow = revRows[0];
+    if (revRow?.length) {
+      const revIdx = revHeaders.findIndex((h) => h.name === "estimatedRevenue");
+      const cpmIdx = revHeaders.findIndex((h) => h.name === "cpm");
+      if (revIdx >= 0) estimatedRevenueUsd = Number(revRow[revIdx] || 0);
+      if (cpmIdx >= 0) cpmUsd = Number(revRow[cpmIdx] || 0);
+    }
+  } catch {
+    // 403 bei nicht monetarisierten Kanälen – ignorieren, Werte bleiben 0
+  }
   const subscribersGained = getMetric("subscribersGained");
   const subscribersLost = getMetric("subscribersLost");
 

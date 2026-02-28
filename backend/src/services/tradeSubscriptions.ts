@@ -151,8 +151,9 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
               (solAmount * BigInt(decimalsMultiplier)) / tokenAmountRaw;
           }
 
-          await prisma.tradeEvent.create({
-            data: {
+          await prisma.tradeEvent.upsert({
+            where: { txSignature: signature },
+            create: {
               creatorMint: mint,
               traderWallet: bestOwner,
               isBuy,
@@ -169,6 +170,7 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
                 ? new Date(tx.blockTime * 1000)
                 : new Date(),
             },
+            update: {}, // idempotent: bereits verarbeitete TX ignorieren (Reconnect/Replay)
           });
 
           // One trade per txSignature reicht – danach raus
