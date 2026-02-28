@@ -31,7 +31,7 @@ export default function OnboardingStep4() {
     try {
       // In the new flow, the creator is already in the DB via init. 
       // We just need to update their offeredPct
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/api/creators/${onboarding.creatorId}/set-offered-pct`, {
+      await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/set-offered-pct`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

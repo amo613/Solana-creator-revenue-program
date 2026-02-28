@@ -5,8 +5,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth } from "@/lib/hooks";
 import { formatNumber } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
 function getCsrfToken(): string | null {
   if (typeof document === "undefined") return null;

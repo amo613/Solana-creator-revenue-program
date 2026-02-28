@@ -16,6 +16,10 @@ COPY . .
 # Ensure public exists (Next.js expects it at runtime)
 RUN mkdir -p /app/public
 
+# Next.js bakes NEXT_PUBLIC_* at build time; pass API URL so production frontend calls the real backend
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+
 # Build Next.js
 RUN npm run build
 

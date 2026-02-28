@@ -25,7 +25,7 @@ function Step2Content() {
 
   function handleConnectYouTube() {
     if (!onboarding?.creatorId) return;
-    window.location.href = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/api/creators/${onboarding.creatorId}/connect-youtube`;
+    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube`;
   }
 
   function handleNext() {

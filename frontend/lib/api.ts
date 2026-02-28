@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
 /** Get CSRF token from cookie (httpOnly: false so JS can read it) */
 function getCsrfToken(): string | null {
