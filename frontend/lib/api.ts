@@ -1,8 +1,11 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
+const CSRF_STORAGE_KEY = "csrf_token";
 
-/** Get CSRF token from cookie (httpOnly: false so JS can read it) */
+/** CSRF token: from sessionStorage (cross-origin) or from cookie (same-origin) */
 function getCsrfToken(): string | null {
-  if (typeof document === "undefined") return null;
+  if (typeof window === "undefined") return null;
+  const fromStorage = sessionStorage.getItem(CSRF_STORAGE_KEY);
+  if (fromStorage) return fromStorage;
   const match = document.cookie.match(/(?:^|; )csrf_token=([^;]+)/);
   return match ? match[1].trim() : null;
 }
@@ -47,19 +50,25 @@ export async function getChallenge(wallet: string) {
 }
 
 export async function verifySignature(wallet: string, signature: number[]) {
-  return fetchAPI<{ success: boolean; wallet: string; token: string }>(
+  const data = await fetchAPI<{ success: boolean; wallet: string; token: string; csrfToken?: string }>(
     "/api/auth/verify",
     {
       method: "POST",
       body: JSON.stringify({ wallet, signature }),
     }
   );
+  if (data.csrfToken && typeof sessionStorage !== "undefined") {
+    sessionStorage.setItem(CSRF_STORAGE_KEY, data.csrfToken);
+  }
+  return data;
 }
 
 export async function logout() {
-  return fetchAPI<{ success: boolean }>("/api/auth/logout", {
-    method: "POST",
-  });
+  try {
+    await fetchAPI<{ success: boolean }>("/api/auth/logout", { method: "POST" });
+  } finally {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(CSRF_STORAGE_KEY);
+  }
 }
 
 export async function getMe() {
@@ -223,4 +232,4 @@ export async function fundDividendRound(roundId: string, txSignature: string) {
   );
 }
 
-export { API_BASE };
+export { API_BASE, getCsrfToken };

@@ -106,7 +106,8 @@ export async function authRoutes(app: FastifyInstance) {
     return {
       success: true,
       wallet,
-      token, // also return in body for API clients using Bearer
+      token,
+      csrfToken, // so cross-origin frontend can send X-CSRF-Token header (cannot read backend cookie)
     };
   });
 
