@@ -18,9 +18,12 @@ redis.on("connect", () => {
   console.log("[Redis] Connected");
 });
 
+const parsedUrl = new URL(redisUrl);
 export const redisConnectionOpts = {
-  host: new URL(redisUrl).hostname || "localhost",
-  port: parseInt(new URL(redisUrl).port || "6379", 10),
+  host: parsedUrl.hostname || "localhost",
+  port: parseInt(parsedUrl.port || "6379", 10),
+  username: parsedUrl.username || undefined,
+  password: parsedUrl.password || undefined,
   maxRetriesPerRequest: null as null,
 };
 

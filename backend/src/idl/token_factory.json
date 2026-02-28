@@ -1,0 +1,488 @@
+{
+  "address": "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6",
+  "metadata": {
+    "name": "token_factory",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "create_creator_token",
+      "discriminator": [
+        7,
+        148,
+        194,
+        227,
+        216,
+        14,
+        98,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "creator_wallet"
+        },
+        {
+          "name": "platform_treasury"
+        },
+        {
+          "name": "mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator_treasury",
+          "writable": true
+        },
+        {
+          "name": "creator_profile",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  101,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        }
+      ],
+      "args": [
+        {
+          "name": "handle",
+          "type": "string"
+        },
+        {
+          "name": "symbol",
+          "type": "string"
+        },
+        {
+          "name": "uri",
+          "type": "string"
+        },
+        {
+          "name": "offered_pct",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "set_ipo_price",
+      "discriminator": [
+        51,
+        155,
+        195,
+        107,
+        63,
+        63,
+        179,
+        81
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "creator_profile",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  101,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "ipo_price_lamports",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "mint_offered_shares",
+      "discriminator": [
+        194,
+        65,
+        1,
+        33,
+        82,
+        215,
+        86,
+        138
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "creator_profile",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  101,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "destination",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "finalize_token",
+      "discriminator": [
+        107,
+        187,
+        63,
+        193,
+        91,
+        29,
+        121,
+        79
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "creator_profile",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  101,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "CreatorProfile",
+      "discriminator": [
+        251,
+        250,
+        184,
+        111,
+        214,
+        178,
+        32,
+        221
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotAuthorized",
+      "msg": "Not authorized — only platform admin can call this instruction"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidOfferedPercentage",
+      "msg": "Offered percentage must be between 5% and 50%"
+    },
+    {
+      "code": 6002,
+      "name": "CreatorAlreadyExists",
+      "msg": "Creator profile already exists for this wallet"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidCreatorStatus",
+      "msg": "Invalid creator status for this operation"
+    },
+    {
+      "code": 6004,
+      "name": "MathOverflow",
+      "msg": "An overflow or underflow occurred during calculation"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidIpoPrice",
+      "msg": "IPO price must be greater than zero"
+    },
+    {
+      "code": 6006,
+      "name": "MintAlreadyFinalized",
+      "msg": "Mint authority has already been revoked"
+    },
+    {
+      "code": 6007,
+      "name": "OfferedSharesAlreadyMinted",
+      "msg": "Offered shares have already been minted"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidTokenAccount",
+      "msg": "The provided token account address is invalid"
+    }
+  ],
+  "types": [
+    {
+      "name": "CreatorProfile",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_supply",
+            "type": "u64"
+          },
+          {
+            "name": "offered_shares",
+            "type": "u64"
+          },
+          {
+            "name": "retained_shares",
+            "type": "u64"
+          },
+          {
+            "name": "offered_pct",
+            "type": "u8"
+          },
+          {
+            "name": "transfer_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "ipo_price_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "CreatorStatus"
+              }
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "mint_bump",
+            "type": "u8"
+          },
+          {
+            "name": "offered_shares_minted",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreatorStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "PendingVerification"
+          },
+          {
+            "name": "VerifiedReadyForIpo"
+          },
+          {
+            "name": "IpoActive"
+          },
+          {
+            "name": "Listed"
+          },
+          {
+            "name": "Suspended"
+          }
+        ]
+      }
+    }
+  ]
+}

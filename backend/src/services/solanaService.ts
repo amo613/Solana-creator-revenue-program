@@ -15,18 +15,17 @@ import {
 import { getAdminKeypair, getProvider } from "../config/solana";
 
 function getTokenFactoryProgram(provider: AnchorProvider): Program {
-  // Path: backend/src/services → ../../../target/idl
-  const idl = require("../../../target/idl/token_factory.json");
+  const idl = require("../idl/token_factory.json");
   return new Program(idl, provider);
 }
 
 export function getCreatorMarketProgram(provider: AnchorProvider): Program {
-  const idl = require("../../../target/idl/creator_market.json");
+  const idl = require("../idl/creator_market.json");
   return new Program(idl, provider);
 }
 
 function getDividendDistributorProgram(provider: AnchorProvider): Program {
-  const idl = require("../../../target/idl/dividend_distributor.json");
+  const idl = require("../idl/dividend_distributor.json");
   return new Program(idl, provider);
 }
 

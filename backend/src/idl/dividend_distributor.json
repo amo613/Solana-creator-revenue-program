@@ -1,0 +1,425 @@
+{
+  "address": "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU",
+  "metadata": {
+    "name": "dividend_distributor",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "new_distributor",
+      "discriminator": [
+        32,
+        139,
+        112,
+        171,
+        0,
+        2,
+        225,
+        155
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "creator_wallet"
+        },
+        {
+          "name": "creator_mint"
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "system_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "max_total_claim",
+          "type": "u64"
+        },
+        {
+          "name": "max_num_nodes",
+          "type": "u64"
+        },
+        {
+          "name": "round",
+          "type": "u8"
+        },
+        {
+          "name": "year",
+          "type": "u16"
+        },
+        {
+          "name": "period_start",
+          "type": "i64"
+        },
+        {
+          "name": "period_end",
+          "type": "i64"
+        },
+        {
+          "name": "verified_revenue_usdc",
+          "type": "u64"
+        },
+        {
+          "name": "payout_pct",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "fund_distributor",
+      "discriminator": [
+        223,
+        255,
+        163,
+        89,
+        36,
+        250,
+        65,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "creator_usdc_ata",
+          "writable": true
+        },
+        {
+          "name": "vault_usdc_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim",
+      "discriminator": [
+        62,
+        198,
+        214,
+        193,
+        213,
+        159,
+        108,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "claimant",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "claim_status",
+          "writable": true
+        },
+        {
+          "name": "from",
+          "writable": true
+        },
+        {
+          "name": "to",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "reclaim_expired",
+      "discriminator": [
+        125,
+        185,
+        48,
+        75,
+        0,
+        71,
+        93,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "vault_usdc_ata",
+          "writable": true
+        },
+        {
+          "name": "creator_usdc_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "DividendDistributor",
+      "discriminator": [
+        72,
+        13,
+        95,
+        29,
+        111,
+        203,
+        130,
+        112
+      ]
+    },
+    {
+      "name": "ClaimStatus",
+      "discriminator": [
+        22,
+        183,
+        249,
+        157,
+        247,
+        95,
+        150,
+        96
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidProof",
+      "msg": "Invalid Merkle proof"
+    },
+    {
+      "code": 6001,
+      "name": "DropAlreadyClaimed",
+      "msg": "Drop already claimed"
+    },
+    {
+      "code": 6002,
+      "name": "ExceededMaxClaim",
+      "msg": "Exceeded maximum claim amount"
+    },
+    {
+      "code": 6003,
+      "name": "ExceededMaxNumNodes",
+      "msg": "Exceeded maximum number of claimed nodes"
+    },
+    {
+      "code": 6004,
+      "name": "Unauthorized",
+      "msg": "Not authorized to execute this instruction"
+    },
+    {
+      "code": 6005,
+      "name": "OwnerMismatch",
+      "msg": "Token account owner did not match intended owner"
+    },
+    {
+      "code": 6006,
+      "name": "DistributorNotFunded",
+      "msg": "Distributor has not been funded yet"
+    },
+    {
+      "code": 6007,
+      "name": "ClaimNotStarted",
+      "msg": "Claim period has not started yet"
+    },
+    {
+      "code": 6008,
+      "name": "ClaimExpired",
+      "msg": "Claim period has expired (90-day window passed)"
+    },
+    {
+      "code": 6009,
+      "name": "ClaimWindowNotExpired",
+      "msg": "Claim period has not expired yet — cannot reclaim"
+    },
+    {
+      "code": 6010,
+      "name": "AlreadyFunded",
+      "msg": "Distributor is already funded"
+    },
+    {
+      "code": 6011,
+      "name": "MathOverflow",
+      "msg": "An overflow or underflow occurred during calculation"
+    }
+  ],
+  "types": [
+    {
+      "name": "DividendDistributor",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "merkle_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_total_claim",
+            "type": "u64"
+          },
+          {
+            "name": "max_num_nodes",
+            "type": "u64"
+          },
+          {
+            "name": "total_amount_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "num_nodes_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "creator_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "claim_start",
+            "type": "i64"
+          },
+          {
+            "name": "claim_end",
+            "type": "i64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "year",
+            "type": "u16"
+          },
+          {
+            "name": "period_start",
+            "type": "i64"
+          },
+          {
+            "name": "period_end",
+            "type": "i64"
+          },
+          {
+            "name": "verified_revenue_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "payout_pct",
+            "type": "u8"
+          },
+          {
+            "name": "is_funded",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimStatus",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "is_claimed",
+            "type": "bool"
+          },
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "claimed_at",
+            "type": "i64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}
