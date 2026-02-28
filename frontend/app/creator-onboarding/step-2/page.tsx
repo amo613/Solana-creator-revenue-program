@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-export default function OnboardingStep2() {
+function Step2Content() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [onboarding, setOnboarding] = useState<any>(null);
@@ -17,7 +17,7 @@ export default function OnboardingStep2() {
     }
     const data = JSON.parse(stored);
     setOnboarding(data);
-    
+
     if (searchParams?.get("status") === "success") {
       setConnected(true);
     }
@@ -95,5 +95,13 @@ export default function OnboardingStep2() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function OnboardingStep2() {
+  return (
+    <Suspense fallback={<div className="max-w-xl mx-auto px-4 py-10 text-white/50">Loading...</div>}>
+      <Step2Content />
+    </Suspense>
   );
 }
