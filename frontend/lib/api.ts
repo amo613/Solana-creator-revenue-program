@@ -151,6 +151,13 @@ export async function getValuation(creatorId: string) {
   return fetchAPI<any>(`/api/creators/${creatorId}/valuation`);
 }
 
+export async function setOfferedPct(creatorId: string, offeredPct: number) {
+  return fetchAPI<any>(`/api/creators/${creatorId}/set-offered-pct`, {
+    method: "POST",
+    body: JSON.stringify({ offeredPct }),
+  });
+}
+
 // Trading
 export async function getPrice(mint: string) {
   return fetchAPI<any>(`/api/trading/${mint}/price`);

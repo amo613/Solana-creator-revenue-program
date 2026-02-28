@@ -29,21 +29,13 @@ export default function OnboardingStep4() {
     setError("");
 
     try {
-      // In the new flow, the creator is already in the DB via init. 
-      // We just need to update their offeredPct
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/set-offered-pct`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("token")}`, // using token if we store it there
-        },
-        body: JSON.stringify({ offeredPct: onboarding.offeredPct }),
-      });
+      await api.setOfferedPct(onboarding.creatorId, onboarding.offeredPct);
 
       sessionStorage.removeItem("onboarding");
       setSuccess(true);
-    } catch (err: any) {
-      console.error("Creator registration failed:", err?.message ?? err);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("Creator registration failed:", msg);
       setError("Registration failed. Please try again or contact support.");
     } finally {
       setSubmitting(false);
