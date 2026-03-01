@@ -4,6 +4,7 @@ dotenv.config();
 import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
 import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
+import { ensureWebhook } from "./services/heliusWebhookService";
 import "./jobs/metricsJob";
 import "./jobs/snapshotJob";
 
@@ -32,6 +33,23 @@ async function main() {
       Promise.resolve(startIpoMonitorJob()).catch((err) => {
         app.log.error("Failed to start IPO monitor job:", err);
       });
+    });
+    // Register or update Helius webhook (program IDs + creator mints)
+    setImmediate(() => {
+      ensureWebhook()
+        .then((r) => {
+          if (r.ok) {
+            app.log.info(
+              { webhookID: r.webhookID, created: r.created, updated: r.updated },
+              "Helius webhook ready"
+            );
+          } else {
+            app.log.warn({ error: r.error }, "Helius webhook skip or failed");
+          }
+        })
+        .catch((err) => {
+          app.log.warn({ err }, "Helius webhook ensure failed");
+        });
     });
   } catch (err) {
     app.log.error(err);

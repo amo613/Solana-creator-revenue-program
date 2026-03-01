@@ -113,6 +113,11 @@ export async function adminRoutes(app: FastifyInstance) {
         },
       });
 
+      const { addMintToWebhook } = await import("../services/heliusWebhookService");
+      addMintToWebhook(result.mint).catch((e) =>
+        console.warn("[Admin] Helius webhook add mint failed:", e?.message || e)
+      );
+
       return { success: true, mint: result.mint, creator: updated };
     } catch (err: any) {
       const details = err.message || String(err);
