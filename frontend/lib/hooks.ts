@@ -99,6 +99,44 @@ export function useCreator(handle: string) {
   return { data, loading, error };
 }
 
+export function useCreatorMe() {
+  const { authenticated } = useAuth();
+  const [data, setData] = useState<api.Creator | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!authenticated) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const creator = await api.getCreatorMe();
+      setData(creator);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticated]);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    refetch();
+  }, [authenticated, refetch]);
+
+  return { data, loading, error, refetch };
+}
+
 export function usePrice(mint: string | null) {
   const [price, setPrice] = useState<any>(null);
 

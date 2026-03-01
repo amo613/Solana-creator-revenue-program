@@ -1,14 +1,14 @@
 import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import { requireAdmin, AuthenticatedRequest } from "../middleware/auth";
-import { calculateValuation } from "../services/valuationService";
+import { getCreatorValuation } from "../services/valuationService";
 import {
   createCreatorToken,
   setIpoPrice,
   launchIpo,
 } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
-import axios from "axios";
+import { getSolPriceUsd } from "../utils/solPrice";
 
 export async function adminRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
@@ -148,42 +148,8 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "offeredPct not set" });
     }
 
-    let solPriceUsd = 150;
-    try {
-      const resp = await axios.get(
-        "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd"
-      );
-      solPriceUsd = resp.data.solana.usd;
-    } catch {
-      // fallback
-    }
-
-    const latestMetrics = creator.metrics[0];
-    const valuation = calculateValuation(
-      {
-        monthlyRevenueUsd: creator.declaredMonthlyRevenueCents
-          ? Number(creator.declaredMonthlyRevenueCents) / 100
-          : 0,
-        activeBrandDeals: 0,
-        totalSubscribers: latestMetrics
-          ? Number(latestMetrics.subscribers)
-          : 0,
-        avgMonthlyViews: latestMetrics ? Number(latestMetrics.avgViews) : 0,
-        engagementRate: latestMetrics?.engagementRate || 0,
-        monthlySubscriberGrowthPct:
-          latestMetrics?.subscriberGrowthPctLastMonth || 0,
-        platformCount:
-          [
-            creator.youtubeChannelId,
-            creator.twitchUserId,
-            creator.tiktokUserId,
-            creator.instagramUserId,
-          ].filter(Boolean).length || 1,
-        viralMomentScore: 0,
-      },
-      creator.offeredPct,
-      solPriceUsd
-    );
+    const solPriceUsd = await getSolPriceUsd();
+    const valuation = await getCreatorValuation(id, solPriceUsd);
 
     try {
       await setIpoPrice(
@@ -205,9 +171,10 @@ export async function adminRoutes(app: FastifyInstance) {
         valuation,
         creator: updated,
       };
-    } catch (err: any) {
-      const details = err.message || String(err);
-      const logs = err.logs ?? (Array.isArray(err.logs) ? err.logs : undefined);
+    } catch (err: unknown) {
+      const e = err as { message?: string; logs?: unknown };
+      const details = e.message || String(err);
+      const logs = Array.isArray(e.logs) ? e.logs : undefined;
       if (logs?.length) console.error("[Admin] Set price logs:", logs);
       return reply.code(500).send({
         error: "Set IPO price failed",

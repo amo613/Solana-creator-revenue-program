@@ -10,7 +10,7 @@ function getCsrfToken(): string | null {
   return match ? match[1].trim() : null;
 }
 
-async function fetchAPI<T>(
+export async function fetchAPI<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
@@ -91,6 +91,7 @@ export interface CreatorSummary {
 
 export interface Creator extends CreatorSummary {
   walletAddress?: string;
+  declaredMonthlyRevenueCents?: string | null;
   ipoEndAt?: string | null;
   poolStatePda?: string | null;
   raydiumPoolId?: string | null;
@@ -130,21 +131,49 @@ export async function initCreator(data: {
   handle: string;
   displayName: string;
 }) {
-  return fetchAPI<any>("/api/creators/init", {
+  return fetchAPI<Creator>("/api/creators/init", {
     method: "POST",
     body: JSON.stringify(data),
   });
 }
 
-export async function registerCreator(data: {
-  handle: string;
-  displayName: string;
-  offeredPct: number;
-}) {
-  return fetchAPI<any>("/api/creators/register", {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
+export async function getCreatorMe(): Promise<Creator | null> {
+  try {
+    return await fetchAPI<Creator>("/api/creators/me");
+  } catch {
+    return null;
+  }
+}
+
+export async function createTokenForCreator(
+  creatorId: string,
+  handle: string,
+  symbol: string
+) {
+  return fetchAPI<{ success: boolean; mint: string; creator: Creator }>(
+    `/api/creators/${creatorId}/create-token`,
+    {
+      method: "POST",
+      body: JSON.stringify({ handle, symbol }),
+    }
+  );
+}
+
+export async function calculateAndSetPrice(creatorId: string) {
+  return fetchAPI<{ success: boolean; valuation: unknown; creator: Creator }>(
+    `/api/creators/${creatorId}/calculate-and-set-price`,
+    { method: "POST", body: JSON.stringify({}) }
+  );
+}
+
+export async function launchIpo(creatorId: string, durationSeconds?: number) {
+  return fetchAPI<{ success: boolean; creator: Creator; poolStatePda?: string }>(
+    `/api/creators/${creatorId}/launch-ipo`,
+    {
+      method: "POST",
+      body: JSON.stringify(durationSeconds != null ? { durationSeconds } : {}),
+    }
+  );
 }
 
 export async function getValuation(creatorId: string) {

@@ -5,7 +5,7 @@ import { calculateValuation, ValuationResult, getCreatorValuation } from "../ser
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
 import { setIpoPrice, launchIpo, createCreatorToken } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
-import axios from "axios";
+import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 
 export async function creatorRoutes(app: FastifyInstance) {
@@ -109,6 +109,25 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(404).send({ error: "Creator not found for this token" });
       }
 
+      return creator;
+    }
+  );
+
+  app.get(
+    "/me",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const creator = await prisma.creator.findFirst({
+        where: { walletAddress: req.wallet! },
+        include: {
+          metrics: { orderBy: { snapshotAt: "desc" }, take: 4 },
+          dividendRounds: { orderBy: { createdAt: "desc" }, take: 4 },
+        },
+      });
+      if (!creator) {
+        return reply.code(404).send({ error: "Creator not found" });
+      }
       return creator;
     }
   );
@@ -294,16 +313,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           .send({ error: "Creator has not set offeredPct" });
       }
 
-      let solPriceUsd = 150;
-      try {
-        const resp = await axios.get(
-          "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd"
-        );
-        solPriceUsd = resp.data.solana.usd;
-      } catch {
-        // fallback to default
-      }
-
+      const solPriceUsd = await getSolPriceUsd();
       const valuation = await getCreatorValuation(id, solPriceUsd);
 
       return { creatorId: id, solPriceUsd, valuation };
@@ -400,6 +410,46 @@ export async function creatorRoutes(app: FastifyInstance) {
     }
   );
 
+  app.post<{
+    Params: { id: string };
+    Body: { handle?: string; symbol?: string };
+  }>(
+    "/:id/create-token",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const body = request.body || {};
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
+      if (creator.tokenMint) return reply.code(409).send({ error: "Token already created" });
+      if (!creator.offeredPct) return reply.code(400).send({ error: "offeredPct not set" });
+
+      const handle = body.handle ?? creator.handle;
+      const symbol = body.symbol ?? creator.handle.slice(0, 10).toUpperCase();
+
+      try {
+        const result = await createCreatorToken(creator.walletAddress, handle, symbol, creator.offeredPct);
+        const updated = await prisma.creator.update({
+          where: { id },
+          data: { tokenMint: result.mint },
+        });
+        return { success: true, mint: result.mint, creator: updated };
+      } catch (err: unknown) {
+        const e = err as { message?: string; logs?: unknown };
+        const details = e.message || String(err);
+        const logs = Array.isArray(e.logs) ? e.logs : undefined;
+        if (logs?.length) console.error("[Creator] Create token logs:", logs);
+        return reply.code(500).send({
+          error: "Token creation failed",
+          details,
+          ...(logs?.length && { logs }),
+        });
+      }
+    }
+  );
+
   // Creator self-serve valuation & IPO Launch
   app.post<{
     Params: { id: string };
@@ -427,12 +477,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "offeredPct not set" });
       }
 
-      let solPriceUsd = 150;
-      try {
-        const resp = await axios.get("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd");
-        solPriceUsd = resp.data.solana.usd;
-      } catch {}
-
+      const solPriceUsd = await getSolPriceUsd();
       const valuation = await getCreatorValuation(id, solPriceUsd);
 
       try {
@@ -478,7 +523,7 @@ export async function creatorRoutes(app: FastifyInstance) {
 
       const now = Math.floor(Date.now() / 1000);
       const startTs = now + 60; // starts in 1 minute
-      const endTs = startTs + (durationSeconds || 7 * 24 * 60 * 60); // default 7 days
+      const endTs = startTs + (durationSeconds || 2 * 60); // default 7 days
 
       try {
         const result = await launchIpo(creator.walletAddress, startTs, endTs);

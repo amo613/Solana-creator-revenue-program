@@ -3,45 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth } from "@/lib/hooks";
-import { formatNumber } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
-import { API_BASE, getCsrfToken } from "@/lib/api";
-
-async function adminFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const method = (options.method || "GET").toUpperCase();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string>),
-  };
-  if (["POST", "PUT", "DELETE", "PATCH"].includes(method)) {
-    const csrf = getCsrfToken();
-    if (csrf) headers["X-CSRF-Token"] = csrf;
-  }
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: "include",
-    headers,
-    ...options,
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `Error ${res.status}`);
-  }
-  return res.json();
-}
-
-interface Creator {
-  id: string;
-  handle: string;
-  displayName: string;
-  walletAddress: string;
-  status: string;
-  offeredPct: number | null;
-  declaredMonthlyRevenueCents: string | null;
-  tokenMint: string | null;
-  valuationUsd: string | null;
-  ipoPricePerShareLamports: string | null;
-  createdAt: string;
-}
+import { fetchAPI, type Creator } from "@/lib/api";
 
 export default function AdminPage() {
   const { connected } = useWallet();
@@ -69,7 +32,7 @@ export default function AdminPage() {
         setAdminDenied(true);
         setCreators([]);
       } else {
-        console.error("Failed to load admin creators:", err?.message ?? err);
+        console.error("Failed to load admin creators:", msg);
       }
     } finally {
       setLoading(false);
@@ -84,14 +47,14 @@ export default function AdminPage() {
     setActionLoading(id);
     setMessage(null);
     try {
-      await adminFetch(`/api/admin/creators/${id}/verify`, {
+      await fetchAPI(`/api/admin/creators/${id}/verify`, {
         method: "POST",
         body: JSON.stringify({ verifiedRevenueCents: 500000, notes: "Manual verification" }),
       });
       setMessage({ text: "Creator verified", type: "success" });
       loadCreators();
-    } catch (err: any) {
-      console.error("Admin verifyCreator failed:", err?.message ?? err);
+    } catch (err: unknown) {
+      console.error("Admin verifyCreator failed:", err instanceof Error ? err.message : err);
       setMessage({ text: "Failed to verify creator. Check logs for details.", type: "error" });
     } finally {
       setActionLoading(null);
@@ -102,14 +65,14 @@ export default function AdminPage() {
     setActionLoading(id);
     setMessage(null);
     try {
-      await adminFetch(`/api/admin/creators/${id}/create-token`, {
+      await fetchAPI(`/api/admin/creators/${id}/create-token`, {
         method: "POST",
         body: JSON.stringify({ handle, symbol: handle.slice(0, 10).toUpperCase() }),
       });
       setMessage({ text: "Token created", type: "success" });
       loadCreators();
-    } catch (err: any) {
-      console.error("Admin createToken failed:", err?.message ?? err);
+    } catch (err: unknown) {
+      console.error("Admin createToken failed:", err instanceof Error ? err.message : err);
       setMessage({ text: "Failed to create token. Check logs for details.", type: "error" });
     } finally {
       setActionLoading(null);
@@ -120,17 +83,17 @@ export default function AdminPage() {
     setActionLoading(id);
     setMessage(null);
     try {
-      const res = await adminFetch<any>(`/api/admin/creators/${id}/set-price`, {
-        method: "POST",
-        body: JSON.stringify({}), // send empty JSON body to satisfy Fastify parser
-      });
+      const res = await fetchAPI<{ valuation?: { ipoPricePerShareLamports?: number; totalValuationUsd?: number } }>(
+        `/api/admin/creators/${id}/set-price`,
+        { method: "POST", body: JSON.stringify({}) }
+      );
       setMessage({
         text: `Price set: ${res.valuation?.ipoPricePerShareLamports} lamports/share. Valuation: $${Math.floor(res.valuation?.totalValuationUsd || 0)}`,
         type: "success",
       });
       loadCreators();
-    } catch (err: any) {
-      console.error("Admin setPrice failed:", err?.message ?? err);
+    } catch (err: unknown) {
+      console.error("Admin setPrice failed:", err instanceof Error ? err.message : err);
       setMessage({ text: "Failed to set IPO price. Check logs for details.", type: "error" });
     } finally {
       setActionLoading(null);
@@ -141,14 +104,14 @@ export default function AdminPage() {
     setActionLoading(id);
     setMessage(null);
     try {
-      await adminFetch(`/api/admin/creators/${id}/launch-ipo`, {
+      await fetchAPI(`/api/admin/creators/${id}/launch-ipo`, {
         method: "POST",
         body: JSON.stringify({ durationSeconds: 2 * 60 }),
       });
       setMessage({ text: "IPO launched!", type: "success" });
       loadCreators();
-    } catch (err: any) {
-      console.error("Admin launchIpo failed:", err?.message ?? err);
+    } catch (err: unknown) {
+      console.error("Admin launchIpo failed:", err instanceof Error ? err.message : err);
       setMessage({ text: "Failed to launch IPO. Check logs for details.", type: "error" });
     } finally {
       setActionLoading(null);

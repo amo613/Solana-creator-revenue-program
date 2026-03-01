@@ -17,6 +17,7 @@ const navLinks = [
   { href: "/creators", label: "Creators" },
   { href: "/ipo", label: "IPOs" },
   { href: "/portfolio", label: "Portfolio" },
+  { href: "/creator", label: "My Creator" },
   { href: "/creator-onboarding/step-1", label: "List Yourself" },
   { href: "/admin", label: "Admin" },
 ];
