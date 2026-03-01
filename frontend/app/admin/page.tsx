@@ -23,7 +23,7 @@ export default function AdminPage() {
     }
     setAdminDenied(false);
     try {
-      const data = await adminFetch<{ creators: Creator[] }>(
+      const data = await fetchAPI<{ creators: Creator[] }>(
         "/api/admin/creators?page=1&limit=100"
       );
       setCreators(data.creators);
@@ -32,7 +32,7 @@ export default function AdminPage() {
         setAdminDenied(true);
         setCreators([]);
       } else {
-        console.error("Failed to load admin creators:", msg);
+        console.error("Failed to load admin creators:", err instanceof Error ? err.message : err);
       }
     } finally {
       setLoading(false);
