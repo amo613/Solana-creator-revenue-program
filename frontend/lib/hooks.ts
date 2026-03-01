@@ -20,9 +20,12 @@ export function useAuth() {
     }
   }, [connected, publicKey]);
 
+  const [error, setError] = useState<string | null>(null);
+
   const login = useCallback(async () => {
     if (!publicKey || !signMessage) return;
     setLoading(true);
+    setError(null);
     try {
       const { message } = await api.getChallenge(publicKey.toBase58());
       const encoded = new TextEncoder().encode(message);
@@ -30,7 +33,9 @@ export function useAuth() {
       await api.verifySignature(publicKey.toBase58(), Array.from(sig));
       setAuthenticated(true);
     } catch (err) {
-      console.error("Auth failed:", err);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("Auth failed:", msg);
+      setError(`Authentication failed: ${msg}`);
     } finally {
       setLoading(false);
     }
@@ -45,7 +50,7 @@ export function useAuth() {
     setAuthenticated(false);
   }, []);
 
-  return { authenticated, login, logout: logoutFn, loading };
+  return { authenticated, login, logout: logoutFn, loading, error };
 }
 
 export function useCreators(page = 1) {
@@ -167,6 +172,7 @@ export function usePrice(mint: string | null) {
 export function useHolders(mint: string | null) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!mint) {
@@ -175,14 +181,18 @@ export function useHolders(mint: string | null) {
       return;
     }
     setLoading(true);
+    setError(null);
     api
       .getHolders(mint)
       .then(setData)
-      .catch(console.error)
+      .catch((e) => {
+        console.error("Holders fetch failed:", e);
+        setError(e?.message ?? "Failed to load holders");
+      })
       .finally(() => setLoading(false));
   }, [mint]);
 
-  return { data, loading };
+  return { data, loading, error };
 }
 
 const TRADE_HISTORY_POLL_MS = 5000;
@@ -251,6 +261,7 @@ export function useTradingStats(mint: string | null) {
 export function useDividends(creatorId: string | null) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchRounds = useCallback(() => {
     if (!creatorId) {
@@ -259,10 +270,14 @@ export function useDividends(creatorId: string | null) {
       return;
     }
     setLoading(true);
+    setError(null);
     api
       .getDividendRounds(creatorId)
       .then(setData)
-      .catch(console.error)
+      .catch((e) => {
+        console.error("Dividend rounds fetch failed:", e);
+        setError(e?.message ?? "Failed to load dividend rounds");
+      })
       .finally(() => setLoading(false));
   }, [creatorId]);
 
@@ -270,5 +285,5 @@ export function useDividends(creatorId: string | null) {
     fetchRounds();
   }, [fetchRounds]);
 
-  return { data, loading, mutate: fetchRounds };
+  return { data, loading, error, mutate: fetchRounds };
 }

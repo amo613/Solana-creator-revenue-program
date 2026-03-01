@@ -2,6 +2,8 @@ import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import redis from "../config/redis";
 
+const HELIUS_AUTH_TOKEN = process.env.HELIUS_WEBHOOK_AUTH_TOKEN;
+
 interface HeliusWebhookEvent {
   type: string;
   description: string;
@@ -26,21 +28,23 @@ export async function webhookRoutes(app: FastifyInstance) {
   app.post<{ Body: HeliusWebhookEvent[] }>(
     "/helius",
     async (request, reply) => {
+      if (HELIUS_AUTH_TOKEN) {
+        const authHeader = request.headers.authorization;
+        if (authHeader !== `Bearer ${HELIUS_AUTH_TOKEN}`) {
+          return reply.code(401).send({ error: "Unauthorized webhook request" });
+        }
+      }
+
       const events = request.body;
 
       if (!Array.isArray(events)) {
         return reply.code(400).send({ error: "Expected array of events" });
       }
 
-      for (const event of events) {
-        try {
-          await processHeliusEvent(event);
-        } catch (err: any) {
-          request.log.error(
-            { err, signature: event.signature },
-            "Failed to process Helius event"
-          );
-        }
+      try {
+        await processHeliusEvents(events);
+      } catch (err: any) {
+        request.log.error({ err }, "Failed to process Helius events batch");
       }
 
       return { received: events.length };
@@ -48,67 +52,96 @@ export async function webhookRoutes(app: FastifyInstance) {
   );
 }
 
-async function processHeliusEvent(event: HeliusWebhookEvent) {
-  if (!event.tokenTransfers?.length) return;
+async function processHeliusEvents(events: HeliusWebhookEvent[]) {
+  const transferEvents = events.filter((e) => e.tokenTransfers?.length);
+  if (transferEvents.length === 0) return;
 
-  for (const transfer of event.tokenTransfers) {
-    const creator = await prisma.creator.findUnique({
-      where: { tokenMint: transfer.mint },
-    });
-    if (!creator) continue;
+  const allMints = new Set<string>();
+  const allSignatures = new Set<string>();
+  for (const event of transferEvents) {
+    for (const transfer of event.tokenTransfers!) {
+      allMints.add(transfer.mint);
+    }
+    allSignatures.add(event.signature);
+  }
 
-    const existingTrade = await prisma.tradeEvent.findUnique({
-      where: { txSignature: event.signature },
-    });
-    if (existingTrade) continue;
+  const [creators, existingTrades] = await Promise.all([
+    prisma.creator.findMany({
+      where: { tokenMint: { in: [...allMints] } },
+      select: { tokenMint: true, walletAddress: true, status: true },
+    }),
+    prisma.tradeEvent.findMany({
+      where: { txSignature: { in: [...allSignatures] } },
+      select: { txSignature: true },
+    }),
+  ]);
 
-    const isBuy = transfer.toUserAccount !== creator.walletAddress;
-    const solTransfer = event.nativeTransfers?.find(
-      (nt) =>
-        nt.fromUserAccount === transfer.fromUserAccount ||
-        nt.toUserAccount === transfer.fromUserAccount
-    );
+  const creatorByMint = new Map(creators.map((c) => [c.tokenMint!, c]));
+  const existingSigs = new Set(existingTrades.map((t) => t.txSignature));
 
-    await prisma.tradeEvent.create({
-      data: {
+  const toCreate: Parameters<typeof prisma.tradeEvent.create>[0]["data"][] = [];
+  const priceUpdates: { mint: string; data: string }[] = [];
+
+  for (const event of transferEvents) {
+    if (existingSigs.has(event.signature)) continue;
+
+    for (const transfer of event.tokenTransfers!) {
+      const creator = creatorByMint.get(transfer.mint);
+      if (!creator) continue;
+
+      const isBuy = transfer.toUserAccount !== creator.walletAddress;
+      const solTransfer = event.nativeTransfers?.find(
+        (nt) =>
+          nt.fromUserAccount === transfer.fromUserAccount ||
+          nt.toUserAccount === transfer.fromUserAccount
+      );
+
+      toCreate.push({
         creatorMint: transfer.mint,
-        traderWallet: isBuy
-          ? transfer.toUserAccount
-          : transfer.fromUserAccount,
+        traderWallet: isBuy ? transfer.toUserAccount : transfer.fromUserAccount,
         isBuy,
         tokenAmount: BigInt(Math.floor(transfer.tokenAmount)),
         solAmount: BigInt(solTransfer?.amount || 0),
         pricePerToken:
           transfer.tokenAmount > 0
-            ? BigInt(
-                Math.floor(
-                  (solTransfer?.amount || 0) / transfer.tokenAmount
-                )
-              )
+            ? BigInt(Math.floor((solTransfer?.amount || 0) / transfer.tokenAmount))
             : BigInt(0),
         phase: creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM",
         txSignature: event.signature,
         slot: BigInt(event.slot),
         timestamp: new Date(event.timestamp * 1000),
-      },
-    });
+      });
 
-    const priceData = {
-      mint: transfer.mint,
-      pricePerToken:
-        transfer.tokenAmount > 0
-          ? Math.floor(
-              (solTransfer?.amount || 0) / transfer.tokenAmount
-            ).toString()
-          : "0",
-      phase: creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM",
-      timestamp: new Date(event.timestamp * 1000).toISOString(),
-    };
-    await redis.set(
-      `price:${transfer.mint}`,
-      JSON.stringify(priceData),
-      "EX",
-      60
+      priceUpdates.push({
+        mint: transfer.mint,
+        data: JSON.stringify({
+          mint: transfer.mint,
+          pricePerToken:
+            transfer.tokenAmount > 0
+              ? Math.floor((solTransfer?.amount || 0) / transfer.tokenAmount).toString()
+              : "0",
+          phase: creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM",
+          timestamp: new Date(event.timestamp * 1000).toISOString(),
+        }),
+      });
+    }
+  }
+
+  if (toCreate.length > 0) {
+    await prisma.$transaction(
+      toCreate.map((data) =>
+        prisma.tradeEvent.upsert({
+          where: { txSignature: data.txSignature as string },
+          create: data,
+          update: {},
+        })
+      )
     );
   }
+
+  const pipeline = redis.pipeline();
+  for (const { mint, data } of priceUpdates) {
+    pipeline.set(`price:${mint}`, data, "EX", 60);
+  }
+  await pipeline.exec();
 }

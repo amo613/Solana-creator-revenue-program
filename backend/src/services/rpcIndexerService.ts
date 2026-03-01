@@ -28,6 +28,8 @@ function getRaydiumVaultAddresses(mint: string, raydiumPoolId: string): string[]
 }
 
 const RPC_SYNC_TIMEOUT_MS = 20_000;
+const RPC_SYNC_THROTTLE_MS = 30_000;
+const lastSyncByMint = new Map<string, number>();
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return Promise.race([
@@ -39,6 +41,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 }
 
 export async function syncRecentTradesFromRpc(mint: string) {
+  const now = Date.now();
+  const lastSync = lastSyncByMint.get(mint) ?? 0;
+  if (now - lastSync < RPC_SYNC_THROTTLE_MS) return;
+  lastSyncByMint.set(mint, now);
   try {
     const creator = await prisma.creator.findUnique({
       where: { tokenMint: mint },

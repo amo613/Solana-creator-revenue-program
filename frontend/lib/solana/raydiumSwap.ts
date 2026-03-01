@@ -15,6 +15,7 @@ import {
 } from "@solana/spl-token";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "./constants";
+import { confirmTransaction } from "./confirmTx";
 
 // Raydium CPMM devnet (same as backend/tests)
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey(
@@ -25,9 +26,9 @@ const RAYDIUM_AMM_CONFIG = new PublicKey(
 );
 
 const WSOL_MINT = NATIVE_MINT;
-const SLIPPAGE_BPS_BUY = 100; // 1% buy
-const SLIPPAGE_BPS_SELL = 500; // 5% sell (Token-2022 transfer fee + volatility)
-const POOL_FEE_BPS = 25; // 0.25% typical Raydium fee
+const DEFAULT_SLIPPAGE_BPS_BUY = 100;
+const DEFAULT_SLIPPAGE_BPS_SELL = 500;
+const POOL_FEE_BPS = 25;
 const CREATOR_TOKEN_DECIMALS = 6;
 
 function deriveRaydiumPdas(
@@ -156,12 +157,16 @@ function computeAmountOutMin(
  * solAmount: SOL to spend (e.g. 0.1).
  * raydiumPoolId: pool state PDA from creator.raydiumPoolId.
  */
+/**
+ * @param slippageBps — slippage in basis points. Pass null for "max" (no protection).
+ */
 export async function sendRaydiumBuyTx(
   connection: Connection,
   wallet: WalletContextState,
   creatorMint: string,
   raydiumPoolId: string,
-  solAmount: number
+  solAmount: number,
+  slippageBps: number | null = DEFAULT_SLIPPAGE_BPS_BUY
 ): Promise<string> {
   if (!wallet.publicKey || !wallet.sendTransaction) {
     throw new Error("Wallet not connected or cannot send");
@@ -203,11 +208,12 @@ export async function sendRaydiumBuyTx(
   );
   const inReserve = creatorIsToken0 ? reserve1 : reserve0;
   const outReserve = creatorIsToken0 ? reserve0 : reserve1;
+  const effectiveBuySlippage = slippageBps === null ? 10000 : slippageBps;
   const amountOutMin = computeAmountOutMin(
     lamports,
     inReserve,
     outReserve,
-    SLIPPAGE_BPS_BUY
+    effectiveBuySlippage
   );
 
   const swapIx = makeSwapCpmmBaseInInstruction(
@@ -271,6 +277,7 @@ export async function sendRaydiumBuyTx(
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  await confirmTransaction(connection, sig);
   return sig;
 }
 
@@ -278,12 +285,16 @@ export async function sendRaydiumBuyTx(
  * Sell creator tokens for SOL via Raydium CPMM (works on devnet).
  * sharesAmount: number of shares (human form, e.g. 1000).
  */
+/**
+ * @param slippageBps — slippage in basis points. Pass null for "max" (no protection).
+ */
 export async function sendRaydiumSellTx(
   connection: Connection,
   wallet: WalletContextState,
   creatorMint: string,
   raydiumPoolId: string,
-  sharesAmount: number
+  sharesAmount: number,
+  slippageBps: number | null = DEFAULT_SLIPPAGE_BPS_SELL
 ): Promise<string> {
   if (!wallet.publicKey || !wallet.sendTransaction) {
     throw new Error("Wallet not connected or cannot send");
@@ -339,11 +350,12 @@ export async function sendRaydiumSellTx(
   );
   const inReserve = creatorIsToken0 ? reserve0 : reserve1;
   const outReserve = creatorIsToken0 ? reserve1 : reserve0;
+  const effectiveSellSlippage = slippageBps === null ? 10000 : slippageBps;
   const amountOutMin = computeAmountOutMin(
     amountIn,
     inReserve,
     outReserve,
-    SLIPPAGE_BPS_SELL
+    effectiveSellSlippage
   );
 
   const swapIx = makeSwapCpmmBaseInInstruction(
@@ -383,5 +395,6 @@ export async function sendRaydiumSellTx(
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  await confirmTransaction(connection, sig);
   return sig;
 }

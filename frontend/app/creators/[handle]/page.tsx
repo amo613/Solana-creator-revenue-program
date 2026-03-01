@@ -48,6 +48,7 @@ export default function CreatorTradingPage({
   const [userSellBalanceShares, setUserSellBalanceShares] = useState<number | null>(null);
   const [balanceRefreshKey, setBalanceRefreshKey] = useState(0);
   const [maxLoading, setMaxLoading] = useState(false);
+  const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
 
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -81,13 +82,15 @@ export default function CreatorTradingPage({
             wallet,
             creator.tokenMint,
             creator.raydiumPoolId,
-            solAmount
+            solAmount,
+            slippageBps
           )
         : await sendJupiterBuyTx(
             connection,
             wallet,
             creator.tokenMint,
-            solAmount
+            solAmount,
+            slippageBps
           );
       setAmmSig(sig);
       setAmmBuyAmount("");
@@ -122,13 +125,15 @@ export default function CreatorTradingPage({
             wallet,
             creator.tokenMint,
             creator.raydiumPoolId,
-            numShares
+            numShares,
+            slippageBps
           )
         : await sendJupiterSellTx(
             connection,
             wallet,
             creator.tokenMint,
-            numShares
+            numShares,
+            slippageBps
           );
       setAmmSig(sig);
       setAmmSellAmount("");
@@ -294,6 +299,8 @@ export default function CreatorTradingPage({
           onAmmSell={handleAmmSell}
           onMaxSell={handleMaxSell}
           ammErrorRef={ammErrorRef}
+          slippageBps={slippageBps}
+          onSlippageChange={setSlippageBps}
         />
       </div>
 

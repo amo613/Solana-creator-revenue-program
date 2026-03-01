@@ -49,6 +49,9 @@ model Creator {
 
   createdAt                   DateTime       @default(now())
   updatedAt                   DateTime       @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
 }
 
 enum CreatorStatus {
@@ -119,6 +122,10 @@ model DividendRound {
 
   claims              DividendClaim[]
   createdAt           DateTime       @default(now())
+
+  @@index([creatorId])
+  @@index([status])
+  @@index([creatorId, quarter, year])
 }
 
 enum DividendStatus {
@@ -144,6 +151,7 @@ model DividendClaim {
   txSignature     String?
 
   @@unique([roundId, holderWallet])
+  @@index([roundId])
 }
 
 model TradeEvent {
@@ -160,6 +168,7 @@ model TradeEvent {
   timestamp     DateTime
 
   @@index([creatorMint, timestamp])
+  @@index([traderWallet])
 }
 
 enum TradePhase {

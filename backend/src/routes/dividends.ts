@@ -1,5 +1,6 @@
 import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
+import redis from "../config/redis";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection, programIds } from "../config/solana";
 import { buildClaimInstruction, buildFundDistributorInstruction } from "../services/solanaService";
@@ -137,7 +138,35 @@ export async function dividendRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "Round is already prepared or funded" });
       }
 
-      await triggerSnapshot(roundId);
+      // Check if another SNAPSHOT_DONE round already exists for the same creator/quarter/year
+      // (the on-chain PDA is derived from mint+quarter+year, so only one can exist)
+      const existingDoneRound = await prisma.dividendRound.findFirst({
+        where: {
+          creatorId: round.creatorId,
+          quarter: round.quarter,
+          year: round.year,
+          status: { in: ["SNAPSHOT_DONE", "FUNDED"] },
+          id: { not: roundId },
+        },
+      });
+      if (existingDoneRound) {
+        return reply.code(409).send({
+          error: `A completed round for Q${round.quarter} ${round.year} already exists. Use that round instead.`,
+        });
+      }
+
+      const lockKey = `snapshot_lock:${roundId}`;
+      const acquired = await redis.set(lockKey, "1", "EX", 300, "NX");
+      if (!acquired) {
+        return reply.code(409).send({ error: "Snapshot is already in progress for this round. Please wait a few minutes and try again." });
+      }
+
+      try {
+        await triggerSnapshot(roundId);
+      } catch (err) {
+        await redis.del(lockKey);
+        throw err;
+      }
       return { success: true, message: "Snapshot job queued. Round will move to SNAPSHOT_DONE when ready." };
     }
   );
@@ -285,14 +314,28 @@ export async function dividendRoutes(app: FastifyInstance) {
             .code(400)
             .send({ error: "Transaction failed on-chain" });
         }
+
+        const distributorProgramId = programIds.dividendDistributor.toBase58();
+        const message: any = tx.transaction.message;
+        const accountKeys: any[] =
+          message.staticAccountKeys ?? message.accountKeys ?? [];
+        const invokesDistributor = accountKeys.some((k: any) => {
+          const pk = typeof k === "string" ? k : k?.toBase58?.();
+          return pk === distributorProgramId;
+        });
+        if (!invokesDistributor) {
+          return reply.code(400).send({
+            error: "Transaction does not invoke the dividend distributor program",
+          });
+        }
       } catch {
         return reply
           .code(400)
           .send({ error: "Could not verify transaction" });
       }
 
-      const updated = await prisma.dividendClaim.update({
-        where: { id: claim.id },
+      const updated = await prisma.dividendClaim.updateMany({
+        where: { id: claim.id, claimed: false },
         data: {
           claimed: true,
           claimedAt: new Date(),
@@ -300,7 +343,12 @@ export async function dividendRoutes(app: FastifyInstance) {
         },
       });
 
-      return { success: true, claim: updated };
+      if (updated.count === 0) {
+        return reply.code(409).send({ error: "Already claimed (concurrent request)" });
+      }
+
+      const result = await prisma.dividendClaim.findUnique({ where: { id: claim.id } });
+      return { success: true, claim: result };
     }
   );
 
@@ -453,8 +501,8 @@ export async function dividendRoutes(app: FastifyInstance) {
       const claimStartAt = now;
       const claimEndAt = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
 
-      const updated = await prisma.dividendRound.update({
-        where: { id: roundId },
+      const fundResult = await prisma.dividendRound.updateMany({
+        where: { id: roundId, status: "SNAPSHOT_DONE" },
         data: {
           status: "FUNDED",
           fundedAt: now,
@@ -463,6 +511,11 @@ export async function dividendRoutes(app: FastifyInstance) {
         },
       });
 
+      if (fundResult.count === 0) {
+        return reply.code(409).send({ error: "Round was already funded (concurrent request)" });
+      }
+
+      const updated = await prisma.dividendRound.findUnique({ where: { id: roundId } });
       return { success: true, round: updated };
     }
   );

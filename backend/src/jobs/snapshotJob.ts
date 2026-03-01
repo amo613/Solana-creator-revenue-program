@@ -2,6 +2,7 @@ import { Queue, Worker } from "bullmq";
 import { PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import { redisConnectionOpts } from "../config/redis";
+import redis from "../config/redis";
 import prisma from "../config/database";
 import { takeHolderSnapshot } from "../services/snapshotService";
 import {
@@ -19,121 +20,135 @@ export const snapshotWorker = new Worker(
   QUEUE_NAME,
   async (job) => {
     const { roundId } = job.data;
+    const lockKey = `snapshot_lock:${roundId}`;
+
     console.log(`[SnapshotJob] Processing round ${roundId}`);
 
-    const round = await prisma.dividendRound.findUnique({
-      where: { id: roundId },
-      include: { creator: true },
-    });
+    try {
+      const round = await prisma.dividendRound.findUnique({
+        where: { id: roundId },
+        include: { creator: true },
+      });
 
-    if (!round || !round.creator.tokenMint) {
-      throw new Error("Round or creator token not found");
-    }
-    if (!round.totalPayoutUsdc || round.totalPayoutUsdc <= 0n) {
-      throw new Error("Payout amount not set or invalid");
-    }
-    if (round.verifiedRevenueUsdc == null || round.verifiedRevenueUsdc < 0n) {
-      throw new Error("Verified revenue not set for this round");
-    }
-    const payoutPct = round.payoutPct;
-    if (payoutPct == null || payoutPct < 0 || payoutPct > 100) {
-      throw new Error("Invalid payoutPct for this round");
-    }
-    if (round.quarter < 1 || round.quarter > 4) {
-      throw new Error("Invalid quarter (must be 1-4)");
-    }
+      if (!round || !round.creator.tokenMint) {
+        throw new Error("Round or creator token not found");
+      }
 
-    const creatorMint = new PublicKey(round.creator.tokenMint);
+      if (round.status !== "PENDING") {
+        console.log(`[SnapshotJob] Round ${roundId} is already ${round.status}, skipping`);
+        return;
+      }
 
-    // Creator treasury ATA should be excluded from dividends
-    const excludeWallets = [new PublicKey(round.creator.walletAddress)];
+      if (!round.totalPayoutUsdc || round.totalPayoutUsdc <= 0n) {
+        throw new Error("Payout amount not set or invalid");
+      }
+      if (round.verifiedRevenueUsdc == null || round.verifiedRevenueUsdc < 0n) {
+        throw new Error("Verified revenue not set for this round");
+      }
+      const payoutPct = round.payoutPct;
+      if (payoutPct == null || payoutPct < 0 || payoutPct > 100) {
+        throw new Error("Invalid payoutPct for this round");
+      }
+      if (round.quarter < 1 || round.quarter > 4) {
+        throw new Error("Invalid quarter (must be 1-4)");
+      }
 
-    const holders = await takeHolderSnapshot(creatorMint, excludeWallets);
+      const creatorMint = new PublicKey(round.creator.tokenMint);
+      const excludeWallets = [new PublicKey(round.creator.walletAddress)];
 
-    console.log(
-      `[SnapshotJob] Found ${holders.length} holders for ${round.creator.handle}`
-    );
+      console.log(`[SnapshotJob] Taking holder snapshot for ${round.creator.handle}...`);
+      const holders = await takeHolderSnapshot(creatorMint, excludeWallets);
 
-    const totalPayoutUsdc = new BN(round.totalPayoutUsdc.toString());
-    const allocations = calculateAllocations(
-      holders,
-      totalPayoutUsdc,
-      new Set(excludeWallets.map((w) => w.toBase58()))
-    );
-
-    const { root, proofs } = buildMerkleTree(allocations);
-
-    // Store allocations + proofs in DB
-    for (const alloc of allocations) {
-      const walletStr = alloc.wallet.toBase58();
-      const proof = proofs.get(walletStr) || [];
-      const holder = holders.find(
-        (h) => h.wallet.toBase58() === walletStr
+      console.log(
+        `[SnapshotJob] Found ${holders.length} holders for ${round.creator.handle}`
       );
 
-      await prisma.dividendClaim.upsert({
-        where: {
-          roundId_holderWallet: {
-            roundId,
-            holderWallet: walletStr,
-          },
-        },
-        update: {
-          sharesHeld: BigInt(holder?.balance.toString() || "0"),
-          claimAmountUsdc: BigInt(alloc.amount.toString()),
-          merkleProof: proof.map((p) => p.toString("hex")),
-        },
-        create: {
-          roundId,
-          holderWallet: walletStr,
-          sharesHeld: BigInt(holder?.balance.toString() || "0"),
-          claimAmountUsdc: BigInt(alloc.amount.toString()),
-          merkleProof: proof.map((p) => p.toString("hex")),
-        },
-      });
-    }
+      if (holders.length === 0) {
+        throw new Error("No token holders found — cannot create dividend distribution");
+      }
 
-    // Upload Merkle tree data to IPFS via Pinata
-    let ipfsCid: string | null = null;
-    const pinataKey = process.env.PINATA_API_KEY;
-    const pinataSecret = process.env.PINATA_API_SECRET;
+      const totalPayoutUsdc = new BN(round.totalPayoutUsdc.toString());
+      const allocations = calculateAllocations(
+        holders,
+        totalPayoutUsdc,
+        new Set(excludeWallets.map((w) => w.toBase58()))
+      );
 
-    if (pinataKey && pinataSecret && pinataKey !== "your-pinata-api-key") {
-      try {
-        const treeData = {
-          root: root.toString("hex"),
-          allocations: allocations.map((a) => ({
-            wallet: a.wallet.toBase58(),
-            amount: a.amount.toString(),
-          })),
-        };
+      if (allocations.length === 0) {
+        throw new Error("No eligible allocations after excluding creator wallet");
+      }
 
-        const res = await axios.post(
-          "https://api.pinata.cloud/pinning/pinJSONToIPFS",
-          {
-            pinataContent: treeData,
-            pinataMetadata: {
-              name: `dividend-${round.creator.handle}-Q${round.quarter}-${round.year}`,
-            },
-          },
-          {
-            headers: {
-              pinata_api_key: pinataKey,
-              pinata_secret_api_key: pinataSecret,
-            },
-          }
+      console.log(`[SnapshotJob] ${allocations.length} allocations calculated, building Merkle tree...`);
+      const { root, proofs } = buildMerkleTree(allocations);
+
+      for (const alloc of allocations) {
+        const walletStr = alloc.wallet.toBase58();
+        const proof = proofs.get(walletStr) || [];
+        const holder = holders.find(
+          (h) => h.wallet.toBase58() === walletStr
         );
 
-        ipfsCid = res.data.IpfsHash;
-        console.log(`[SnapshotJob] Uploaded to IPFS: ${ipfsCid}`);
-      } catch (err: any) {
-        console.error("[SnapshotJob] IPFS upload failed:", err.message);
+        await prisma.dividendClaim.upsert({
+          where: {
+            roundId_holderWallet: {
+              roundId,
+              holderWallet: walletStr,
+            },
+          },
+          update: {
+            sharesHeld: BigInt(holder?.balance.toString() || "0"),
+            claimAmountUsdc: BigInt(alloc.amount.toString()),
+            merkleProof: proof.map((p) => p.toString("hex")),
+          },
+          create: {
+            roundId,
+            holderWallet: walletStr,
+            sharesHeld: BigInt(holder?.balance.toString() || "0"),
+            claimAmountUsdc: BigInt(alloc.amount.toString()),
+            merkleProof: proof.map((p) => p.toString("hex")),
+          },
+        });
       }
-    }
 
-    let distributorResult: { distributorPda: string; tx: string };
-    try {
-      distributorResult = await createDividendDistributor({
+      let ipfsCid: string | null = null;
+      const pinataKey = process.env.PINATA_API_KEY;
+      const pinataSecret = process.env.PINATA_API_SECRET;
+
+      if (pinataKey && pinataSecret && pinataKey !== "your-pinata-api-key") {
+        try {
+          const treeData = {
+            root: root.toString("hex"),
+            allocations: allocations.map((a) => ({
+              wallet: a.wallet.toBase58(),
+              amount: a.amount.toString(),
+            })),
+          };
+
+          const res = await axios.post(
+            "https://api.pinata.cloud/pinning/pinJSONToIPFS",
+            {
+              pinataContent: treeData,
+              pinataMetadata: {
+                name: `dividend-${round.creator.handle}-Q${round.quarter}-${round.year}`,
+              },
+            },
+            {
+              headers: {
+                pinata_api_key: pinataKey,
+                pinata_secret_api_key: pinataSecret,
+              },
+            }
+          );
+
+          ipfsCid = res.data.IpfsHash;
+          console.log(`[SnapshotJob] Uploaded to IPFS: ${ipfsCid}`);
+        } catch (err: any) {
+          console.error("[SnapshotJob] IPFS upload failed (non-fatal):", err.message);
+        }
+      }
+
+      console.log(`[SnapshotJob] Creating on-chain distributor for Q${round.quarter} ${round.year}...`);
+      const distributorResult = await createDividendDistributor({
         creatorMint: round.creator.tokenMint,
         creatorWallet: round.creator.walletAddress,
         round: round.quarter,
@@ -146,28 +161,46 @@ export const snapshotWorker = new Worker(
         maxNumNodes: allocations.length,
         merkleRootHex: root.toString("hex"),
       });
+
+      await prisma.dividendRound.update({
+        where: { id: roundId },
+        data: {
+          merkleRoot: root.toString("hex"),
+          merkleTreeIpfsCid: ipfsCid,
+          snapshotAt: new Date(),
+          distributorPda: distributorResult.distributorPda,
+          status: "SNAPSHOT_DONE",
+        },
+      });
+
+      console.log(
+        `[SnapshotJob] Done. ${allocations.length} allocations, root: ${root.toString("hex").slice(0, 16)}..., PDA: ${distributorResult.distributorPda}`
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error("[SnapshotJob] On-chain createDividendDistributor failed:", msg);
-      throw new Error(`Failed to create dividend distributor on-chain: ${msg}`);
+      console.error(`[SnapshotJob] FAILED for round ${roundId}: ${msg}`);
+
+      // Release the lock so user can retry
+      try {
+        await redis.del(lockKey);
+      } catch {
+        // ignore Redis cleanup errors
+      }
+
+      throw err;
+    } finally {
+      // Always release the lock when the job finishes (success or failure)
+      try {
+        await redis.del(lockKey);
+      } catch {
+        // ignore
+      }
     }
-
-    await prisma.dividendRound.update({
-      where: { id: roundId },
-      data: {
-        merkleRoot: root.toString("hex"),
-        merkleTreeIpfsCid: ipfsCid,
-        snapshotAt: new Date(),
-        distributorPda: distributorResult.distributorPda,
-        status: "SNAPSHOT_DONE",
-      },
-    });
-
-    console.log(
-      `[SnapshotJob] Done. ${allocations.length} allocations, root: ${root.toString("hex").slice(0, 16)}...`
-    );
   },
-  { connection: redisConnectionOpts }
+  {
+    connection: redisConnectionOpts,
+    concurrency: 1,
+  }
 );
 
 // Quarterly: 1st of Jan, Apr, Jul, Oct at 09:00 UTC

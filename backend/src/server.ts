@@ -24,17 +24,29 @@ async function main() {
 
   const port = parsePort(process.env.PORT);
 
+  const shutdown = async (signal: string) => {
+    app.log.info(`Received ${signal}, shutting down gracefully…`);
+    try {
+      await app.close();
+      app.log.info("Server closed");
+    } catch (err) {
+      app.log.error(err, "Error during shutdown");
+    }
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+
   try {
     startTradeSubscriptions();
     await app.listen({ port, host: "0.0.0.0" });
     app.log.info(`Server running on http://0.0.0.0:${port}`);
-    // Start IPO monitor after server is up so first HTTP requests get DB connections first
     setImmediate(() => {
       Promise.resolve(startIpoMonitorJob()).catch((err) => {
         app.log.error("Failed to start IPO monitor job:", err);
       });
     });
-    // Register or update Helius webhook (program IDs + creator mints)
     setImmediate(() => {
       ensureWebhook()
         .then((r) => {

@@ -1,5 +1,6 @@
 import { Connection, VersionedTransaction } from "@solana/web3.js";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
+import { confirmTransaction } from "./confirmTx";
 
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
 // Jupiter: use public lite API (quote-api.jup.ag no longer resolves)
@@ -58,11 +59,15 @@ export async function getJupiterSwapTx(
  * Buy creator token with SOL (Jupiter swap: SOL → creator mint).
  * solAmount: SOL amount as number (e.g. 0.1).
  */
+/**
+ * @param slippageBps — slippage in basis points. Pass null for "max" (49%).
+ */
 export async function sendJupiterBuyTx(
   connection: Connection,
   wallet: WalletContextState,
   creatorMint: string,
-  solAmount: number
+  solAmount: number,
+  slippageBps: number | null = SLIPPAGE_BPS
 ): Promise<string> {
   if (!wallet.publicKey || !wallet.sendTransaction) {
     throw new Error("Wallet not connected or cannot send");
@@ -70,7 +75,8 @@ export async function sendJupiterBuyTx(
   const lamports = Math.floor(solAmount * 1e9);
   if (lamports <= 0) throw new Error("Amount must be greater than zero");
 
-  const quote = await getJupiterQuote(WSOL_MINT, creatorMint, String(lamports));
+  const effectiveSlippage = slippageBps === null ? 4900 : slippageBps;
+  const quote = await getJupiterQuote(WSOL_MINT, creatorMint, String(lamports), effectiveSlippage);
   if (!quote) {
     throw new Error(
       "No route for this token (e.g. on Devnet). Use the “Trade on Raydium” button below."
@@ -89,6 +95,7 @@ export async function sendJupiterBuyTx(
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  await confirmTransaction(connection, sig);
   return sig;
 }
 
@@ -98,11 +105,15 @@ const TOKEN_DECIMALS = 6;
  * Sell creator token for SOL (Jupiter swap: creator mint → SOL).
  * sharesAmount: number of shares (human form, e.g. 1000).
  */
+/**
+ * @param slippageBps — slippage in basis points. Pass null for "max" (49%).
+ */
 export async function sendJupiterSellTx(
   connection: Connection,
   wallet: WalletContextState,
   creatorMint: string,
-  sharesAmount: number
+  sharesAmount: number,
+  slippageBps: number | null = SLIPPAGE_BPS
 ): Promise<string> {
   if (!wallet.publicKey || !wallet.sendTransaction) {
     throw new Error("Wallet not connected or cannot send");
@@ -110,7 +121,8 @@ export async function sendJupiterSellTx(
   const amountRaw = Math.floor(sharesAmount * 10 ** TOKEN_DECIMALS);
   if (amountRaw <= 0) throw new Error("Amount must be greater than zero");
 
-  const quote = await getJupiterQuote(creatorMint, WSOL_MINT, String(amountRaw));
+  const effectiveSlippage = slippageBps === null ? 4900 : slippageBps;
+  const quote = await getJupiterQuote(creatorMint, WSOL_MINT, String(amountRaw), effectiveSlippage);
   if (!quote) {
     throw new Error(
       "No route for this token (e.g. on Devnet). Use the “Trade on Raydium” button below."
@@ -129,5 +141,6 @@ export async function sendJupiterSellTx(
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  await confirmTransaction(connection, sig);
   return sig;
 }

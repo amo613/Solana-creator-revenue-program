@@ -1,26 +1,31 @@
+FROM node:20-slim AS builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+
+COPY package*.json ./
+COPY prisma ./prisma/
+
+RUN npm ci && npx prisma generate
+
+COPY . .
+RUN npm run build
+
 FROM node:20-slim
 
 WORKDIR /app
 
-# Install openssl for Prisma (Debian/Ubuntu version of the package)
 RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 
-# Copy package files
-COPY package*.json ./
-COPY prisma ./prisma/
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/prisma ./prisma
 
-# Install dependencies and generate Prisma Client
-RUN npm install && npm cache clean --force
-RUN npx prisma generate
+USER appuser
 
-# Copy the rest of the application code
-COPY . .
-
-# Build TypeScript
-RUN npm run build
-
-# Expose the port the app runs on
 EXPOSE 8080
 
-# Start the application
-CMD ["npm", "start"]
+CMD ["sh", "-c", "npx prisma migrate deploy && npm start"]

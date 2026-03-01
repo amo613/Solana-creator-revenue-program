@@ -243,28 +243,42 @@ export async function createDividendDistributor(params: {
   const periodStartSec = Math.floor(params.periodStart.getTime() / 1000);
   const periodEndSec = Math.floor(params.periodEnd.getTime() / 1000);
 
-  const txSig = await program.methods
-    .newDistributor(
-      Array.from(merkleRootBuf),
-      new BN(params.totalPayoutUsdc.toString()),
-      new BN(params.maxNumNodes),
-      params.round,
-      params.year,
-      new BN(periodStartSec),
-      new BN(periodEndSec),
-      new BN(params.verifiedRevenueUsdc.toString()),
-      params.payoutPct
-    )
-    .accounts({
-      admin: admin.publicKey,
-      creatorWallet: creatorWalletPk,
-      creatorMint: creatorMintPk,
-      usdcMint: usdcMintPk,
-      distributor: distributorPda,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
+  // Check if the PDA already exists on-chain (from a previous failed attempt)
+  const existingAccount = await provider.connection.getAccountInfo(distributorPda);
 
+  let txSig: string;
+  if (existingAccount) {
+    console.log(
+      `[Solana] Distributor PDA ${distributorPda.toBase58()} already exists on-chain, reusing it`
+    );
+    txSig = "reused-existing-pda";
+  } else {
+    txSig = await program.methods
+      .newDistributor(
+        Array.from(merkleRootBuf),
+        new BN(params.totalPayoutUsdc.toString()),
+        new BN(params.maxNumNodes),
+        params.round,
+        params.year,
+        new BN(periodStartSec),
+        new BN(periodEndSec),
+        new BN(params.verifiedRevenueUsdc.toString()),
+        params.payoutPct
+      )
+      .accounts({
+        admin: admin.publicKey,
+        creatorWallet: creatorWalletPk,
+        creatorMint: creatorMintPk,
+        usdcMint: usdcMintPk,
+        distributor: distributorPda,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+
+    console.log(`[Solana] new_distributor TX: ${txSig}`);
+  }
+
+  // Ensure the USDC vault ATA exists (idempotent — skip if already created)
   const vaultUsdcAta = getAssociatedTokenAddressSync(
     usdcMintPk,
     distributorPda,
@@ -272,19 +286,24 @@ export async function createDividendDistributor(params: {
     TOKEN_PROGRAM_ID
   );
 
-  const vaultIx = createAssociatedTokenAccountInstruction(
-    admin.publicKey,
-    vaultUsdcAta,
-    distributorPda,
-    usdcMintPk,
-    TOKEN_PROGRAM_ID
-  );
-
-  const tx = new Transaction().add(vaultIx);
-  await provider.sendAndConfirm(tx);
+  const vaultAccount = await provider.connection.getAccountInfo(vaultUsdcAta);
+  if (!vaultAccount) {
+    const vaultIx = createAssociatedTokenAccountInstruction(
+      admin.publicKey,
+      vaultUsdcAta,
+      distributorPda,
+      usdcMintPk,
+      TOKEN_PROGRAM_ID
+    );
+    const tx = new Transaction().add(vaultIx);
+    await provider.sendAndConfirm(tx);
+    console.log(`[Solana] Created vault ATA for distributor`);
+  } else {
+    console.log(`[Solana] Vault ATA already exists, skipping creation`);
+  }
 
   console.log(
-    `[Solana] new_distributor TX: ${txSig}, distributor PDA: ${distributorPda.toBase58()}`
+    `[Solana] Distributor ready: PDA ${distributorPda.toBase58()}`
   );
 
   return {

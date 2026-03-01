@@ -1,8 +1,161 @@
 "use client";
 
+import { useState, useRef, useEffect } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { formatSOL, formatShares } from "@/lib/format";
 import type { Creator } from "@/lib/api";
+
+const SLIPPAGE_PRESETS = [50, 100, 300, 500] as const; // 0.5%, 1%, 3%, 5%
+
+function SlippageSettings({
+  slippageBps,
+  onChange,
+}: {
+  slippageBps: number | null;
+  onChange: (bps: number | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [customValue, setCustomValue] = useState("");
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const isMax = slippageBps === null;
+  const displayLabel = isMax
+    ? "Max"
+    : `${(slippageBps / 100).toFixed(slippageBps % 100 === 0 ? 0 : 1)}%`;
+
+  const isCustom =
+    !isMax && !SLIPPAGE_PRESETS.includes(slippageBps as any);
+
+  function applyCustom() {
+    const parsed = parseFloat(customValue);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 50) return;
+    onChange(Math.round(parsed * 100));
+    setOpen(false);
+  }
+
+  return (
+    <div className="relative" ref={panelRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1.5 text-xs text-white/50 hover:text-white/80 transition px-2 py-1 rounded bg-white/5 hover:bg-white/10"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 20 20"
+          fill="currentColor"
+          className="w-3.5 h-3.5"
+        >
+          <path
+            fillRule="evenodd"
+            d="M7.84 1.804A1 1 0 018.82 1h2.36a1 1 0 01.98.804l.331 1.652a6.993 6.993 0 011.929 1.115l1.598-.54a1 1 0 011.186.447l1.18 2.044a1 1 0 01-.205 1.251l-1.267 1.113a7.047 7.047 0 010 2.228l1.267 1.113a1 1 0 01.206 1.25l-1.18 2.045a1 1 0 01-1.187.447l-1.598-.54a6.993 6.993 0 01-1.929 1.115l-.33 1.652a1 1 0 01-.98.804H8.82a1 1 0 01-.98-.804l-.331-1.652a6.993 6.993 0 01-1.929-1.115l-1.598.54a1 1 0 01-1.186-.447l-1.18-2.044a1 1 0 01.205-1.251l1.267-1.114a7.05 7.05 0 010-2.227L1.821 7.773a1 1 0 01-.206-1.25l1.18-2.045a1 1 0 011.187-.447l1.598.54A6.993 6.993 0 017.51 3.456l.33-1.652zM10 13a3 3 0 100-6 3 3 0 000 6z"
+            clipRule="evenodd"
+          />
+        </svg>
+        Slippage: {displayLabel}
+        {isMax && (
+          <span className="text-yellow-400 text-[10px]">!</span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-gray-900 border border-white/10 rounded-lg shadow-xl p-3 space-y-3">
+          <div className="text-xs text-white/60 font-medium">
+            Slippage Tolerance
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {SLIPPAGE_PRESETS.map((bps) => (
+              <button
+                key={bps}
+                type="button"
+                onClick={() => {
+                  onChange(bps);
+                  setCustomValue("");
+                  setOpen(false);
+                }}
+                className={`text-xs py-1.5 rounded transition font-medium ${
+                  slippageBps === bps
+                    ? "bg-primary-500 text-white"
+                    : "bg-white/10 text-white/70 hover:bg-white/20"
+                }`}
+              >
+                {(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-1.5">
+            <div className="relative flex-1">
+              <input
+                type="number"
+                value={customValue}
+                onChange={(e) => setCustomValue(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && applyCustom()}
+                placeholder="Custom"
+                step="0.1"
+                min="0.1"
+                max="50"
+                className={`w-full text-xs px-2 py-1.5 rounded bg-white/10 border text-white placeholder:text-white/30 outline-none focus:border-primary-500 ${
+                  isCustom
+                    ? "border-primary-500"
+                    : "border-white/10"
+                }`}
+              />
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-white/40">
+                %
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={applyCustom}
+              disabled={
+                !customValue ||
+                !(parseFloat(customValue) > 0 && parseFloat(customValue) <= 50)
+              }
+              className="text-xs px-2 py-1.5 rounded bg-white/10 text-white/70 hover:bg-white/20 disabled:opacity-30 disabled:cursor-not-allowed transition"
+            >
+              Set
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onChange(null);
+              setCustomValue("");
+              setOpen(false);
+            }}
+            className={`w-full text-xs py-1.5 rounded font-medium transition ${
+              isMax
+                ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
+                : "bg-white/10 text-white/70 hover:bg-white/20"
+            }`}
+          >
+            Max (no limit)
+          </button>
+
+          {isMax && (
+            <p className="text-[10px] text-yellow-400/70 leading-tight">
+              No slippage protection. The transaction will use whatever price is
+              available, regardless of price impact.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface TradingPanelProps {
   creator: Creator;
@@ -25,6 +178,8 @@ export interface TradingPanelProps {
   onAmmSell: () => void;
   onMaxSell: () => void;
   ammErrorRef: React.RefObject<HTMLDivElement>;
+  slippageBps: number | null;
+  onSlippageChange: (bps: number | null) => void;
 }
 
 export default function TradingPanel({
@@ -48,6 +203,8 @@ export default function TradingPanel({
   onAmmSell,
   onMaxSell,
   ammErrorRef,
+  slippageBps,
+  onSlippageChange,
 }: TradingPanelProps) {
   const wallet = useWallet();
 
@@ -161,10 +318,16 @@ export default function TradingPanel({
               Trade on Raydium (recommended for Devnet)
             </a>
           )}
-          <div className="bg-white/5 rounded-lg p-3 text-sm text-white/70">
-            {creator.raydiumPoolId
-              ? "Buy and sell directly via the Raydium pool (same as IPO: on this page)."
-              : "Swap via Jupiter when the pool is linked. Or use the Raydium button above."}
+          <div className="flex items-center justify-between">
+            <div className="bg-white/5 rounded-lg p-3 text-sm text-white/70 flex-1 mr-2">
+              {creator.raydiumPoolId
+                ? "Buy and sell directly via the Raydium pool."
+                : "Swap via Jupiter when the pool is linked."}
+            </div>
+            <SlippageSettings
+              slippageBps={slippageBps}
+              onChange={onSlippageChange}
+            />
           </div>
           {!wallet.connected ? (
             <div className="text-center py-8">

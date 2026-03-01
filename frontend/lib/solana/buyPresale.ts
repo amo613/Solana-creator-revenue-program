@@ -2,6 +2,7 @@ import { Connection, PublicKey, Transaction, TransactionInstruction } from "@sol
 import { AnchorProvider, Program, BN } from "@coral-xyz/anchor";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { CREATOR_MARKET_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getPlatformTreasuryPubkey } from "./constants";
+import { confirmTransaction } from "./confirmTx";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import creatorMarketIdl from "@/lib/idl/creator_market.json";
 
@@ -76,15 +77,20 @@ export async function sendBuyPresaleTx(
   const ix = await buildBuyPresaleInstruction(connection, wallet, mintAddress, tokensToBuy);
   const tx = new Transaction().add(ix);
   const sig = await wallet.sendTransaction!(tx, connection, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 });
+  await confirmTransaction(connection, sig);
   return sig;
 }
 
+/**
+ * @param slippageBps — slippage in basis points (e.g. 100 = 1%). Pass null for "max" (no protection).
+ */
 export async function sendBuyAmmTx(
   connection: Connection,
   wallet: WalletContextState,
   mintAddress: string,
   creatorWalletAddress: string,
-  sharesToBuy: number
+  sharesToBuy: number,
+  slippageBps: number | null = 500
 ): Promise<string> {
   if (!wallet.publicKey) throw new Error("Wallet not connected");
   if (sharesToBuy <= 0) throw new Error("Amount must be greater than zero");
@@ -117,8 +123,24 @@ export async function sendBuyAmmTx(
 
   const program = getCreatorMarketProgram(connection, wallet) as any;
   const amount = new BN(sharesToBuy);
-  // For now, use a very large max_sol_cost to avoid slippage rejections in dev.
-  const maxSolCost = new BN("18446744073709551615"); // u64::MAX
+
+  let maxSolCost: BN;
+  if (slippageBps === null) {
+    // "Max" mode — no slippage protection
+    maxSolCost = new BN("18446744073709551615"); // u64::MAX
+  } else {
+    try {
+      const poolStateAccount = await (program.account as any).poolState.fetch(poolStatePda);
+      const virtualSolReserves = new BN(poolStateAccount.virtualSolReserves.toString());
+      const virtualTokenReserves = new BN(poolStateAccount.virtualTokenReserves.toString());
+      const denominator = virtualTokenReserves.sub(amount);
+      if (denominator.lten(0)) throw new Error("Insufficient pool liquidity");
+      const estimatedCost = amount.mul(virtualSolReserves).div(denominator);
+      maxSolCost = estimatedCost.muln(10000 + slippageBps).divn(10000);
+    } catch {
+      maxSolCost = new BN(2_000_000_000);
+    }
+  }
   const feeRecipient = getPlatformTreasuryPubkey();
 
   const ix = await program.methods
@@ -143,15 +165,20 @@ export async function sendBuyAmmTx(
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  await confirmTransaction(connection, sig);
   return sig;
 }
 
+/**
+ * @param slippageBps — slippage in basis points (e.g. 100 = 1%). Pass null for "max" (no protection).
+ */
 export async function sendSellAmmTx(
   connection: Connection,
   wallet: WalletContextState,
   mintAddress: string,
   creatorWalletAddress: string,
-  sharesToSell: number
+  sharesToSell: number,
+  slippageBps: number | null = 500
 ): Promise<string> {
   if (!wallet.publicKey) throw new Error("Wallet not connected");
   if (sharesToSell <= 0) throw new Error("Amount must be greater than zero");
@@ -184,7 +211,22 @@ export async function sendSellAmmTx(
 
   const program = getCreatorMarketProgram(connection, wallet) as any;
   const amount = new BN(sharesToSell);
-  const minSolOutput = new BN(0); // accept any SOL output for now (no min slippage guard)
+
+  let minSolOutput: BN;
+  if (slippageBps === null) {
+    minSolOutput = new BN(0);
+  } else {
+    try {
+      const poolStateAccount = await (program.account as any).poolState.fetch(poolStatePda);
+      const virtualSolReserves = new BN(poolStateAccount.virtualSolReserves.toString());
+      const virtualTokenReserves = new BN(poolStateAccount.virtualTokenReserves.toString());
+      const denominator = virtualTokenReserves.add(amount);
+      const estimatedOutput = amount.mul(virtualSolReserves).div(denominator);
+      minSolOutput = estimatedOutput.muln(10000 - slippageBps).divn(10000);
+    } catch {
+      minSolOutput = new BN(0);
+    }
+  }
   const feeRecipient = getPlatformTreasuryPubkey();
 
   const ix = await program.methods
@@ -209,5 +251,6 @@ export async function sendSellAmmTx(
     preflightCommitment: "confirmed",
     maxRetries: 3,
   });
+  await confirmTransaction(connection, sig);
   return sig;
 }

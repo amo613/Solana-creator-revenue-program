@@ -15,13 +15,20 @@ import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
 export async function buildApp(): Promise<FastifyInstance> {
+  const isProduction = process.env.NODE_ENV === "production";
+
+  if (isProduction) {
+    if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET must be set in production");
+    if (!process.env.COOKIE_SECRET) throw new Error("COOKIE_SECRET must be set in production");
+    if (!process.env.FRONTEND_URL) throw new Error("FRONTEND_URL must be set in production");
+  }
+
   const app = Fastify({
     logger: {
-      level: process.env.NODE_ENV === "production" ? "info" : "debug",
+      level: isProduction ? "info" : "debug",
     },
   });
 
-  // BigInt can't be serialized by default JSON.stringify — Prisma returns BigInt fields
   app.addHook("preSerialization", async (_request, _reply, payload) => {
     if (payload === undefined) return undefined;
     return JSON.parse(
@@ -29,12 +36,12 @@ export async function buildApp(): Promise<FastifyInstance> {
         typeof value === "bigint" ? value.toString() : value
       )
     );
-  })
+  });
 
   await app.register(helmet, { contentSecurityPolicy: false });
 
-  const corsOrigin = process.env.FRONTEND_URL;
-  const origins = corsOrigin!.split(",").map((s) => s.trim()).filter(Boolean);
+  const corsOrigin = process.env.FRONTEND_URL || "http://localhost:3000";
+  const origins = corsOrigin.split(",").map((s) => s.trim()).filter(Boolean);
   await app.register(cors, {
     origin: origins.length > 1 ? origins : origins[0],
     credentials: true,
@@ -42,12 +49,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
   });
 
+  const cookieSecret = process.env.COOKIE_SECRET;
+  if (!cookieSecret && isProduction) throw new Error("COOKIE_SECRET required");
   await app.register(cookie, {
-    secret: process.env.COOKIE_SECRET || "dev-cookie-secret",
+    secret: cookieSecret || "dev-cookie-secret-not-for-production",
   });
 
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret && isProduction) throw new Error("JWT_SECRET required");
   await app.register(jwt, {
-    secret: process.env.JWT_SECRET || "dev-jwt-secret",
+    secret: jwtSecret || "dev-jwt-secret-not-for-production",
     cookie: {
       cookieName: "access_token",
       signed: false,
@@ -63,6 +74,23 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.addHook("onRequest", arcjetProtection);
   app.addHook("onRequest", csrfProtection);
+
+  app.setErrorHandler((error, request, reply) => {
+    request.log.error(error);
+    const statusCode = error.statusCode ?? 500;
+    if (statusCode >= 500) {
+      return reply.status(statusCode).send({
+        error: "Internal Server Error",
+        message: isProduction
+          ? "An unexpected error occurred"
+          : error.message,
+      });
+    }
+    return reply.status(statusCode).send({
+      error: error.name || "Error",
+      message: error.message,
+    });
+  });
 
   app.get("/health", async () => ({
     status: "ok",

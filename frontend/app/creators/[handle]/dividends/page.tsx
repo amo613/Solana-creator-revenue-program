@@ -18,6 +18,7 @@ import { formatUSDC, countdown } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 import { USDC_MINT } from "@/lib/solana/constants";
+import { confirmTransaction } from "@/lib/solana/confirmTx";
 
 const USDC_DECIMALS = 6;
 
@@ -48,6 +49,7 @@ export default function DividendsPage({
     declaredRevenueUsdc: "",
   });
   const [starting, setStarting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loading = creatorLoading || divLoading;
   const isCreator =
@@ -59,10 +61,18 @@ export default function DividendsPage({
       const proof = await api.getMerkleProof(roundId, publicKey.toBase58());
       setProofData((prev) => ({ ...prev, [roundId]: proof }));
     } catch (err: any) {
-      console.error("Failed to load Merkle proof:", err?.message ?? err);
+      const msg = err?.message ?? String(err);
+      const isNotFound =
+        msg.includes("404") ||
+        msg.toLowerCase().includes("no allocation") ||
+        msg.toLowerCase().includes("not found");
       setProofData((prev) => ({
         ...prev,
-        [roundId]: { error: "Failed to load claim proof. Please try again." },
+        [roundId]: {
+          error: isNotFound
+            ? "No claim available — you did not hold shares at the time of the snapshot."
+            : `Failed to load claim data: ${msg}`,
+        },
       }));
     }
   }
@@ -71,6 +81,7 @@ export default function DividendsPage({
     if (!publicKey || !wallet.sendTransaction) return;
     const roundId = round.id as string;
     setClaiming(roundId);
+    setActionError(null);
     try {
       if (!proofData[roundId]) {
         await loadProof(roundId);
@@ -118,6 +129,7 @@ export default function DividendsPage({
         maxRetries: 3,
       });
 
+      await confirmTransaction(connection, sig);
       await api.registerClaim(roundId, sig);
 
       setProofData((prev) => ({
@@ -126,7 +138,9 @@ export default function DividendsPage({
       }));
       mutateDividends?.();
     } catch (err: any) {
-      console.error("Claim failed:", err?.message ?? err);
+      const msg = err?.message ?? String(err);
+      console.error("Claim failed:", msg);
+      setActionError(`Claim failed: ${msg}`);
     } finally {
       setClaiming(null);
     }
@@ -134,19 +148,28 @@ export default function DividendsPage({
 
   async function handlePrepare(roundId: string) {
     setPreparing(roundId);
+    setActionError(null);
     try {
       await api.prepareDividendRound(roundId);
-      // Job runs async; poll by refetching so we read fresh data
       if (!creator?.id) return;
+      let completed = false;
       for (let i = 0; i < 12; i++) {
         await new Promise((r) => setTimeout(r, 2500));
         const fresh = await api.getDividendRounds(creator.id);
         await mutateDividends?.();
         const round = (fresh?.rounds || []).find((r: any) => r.id === roundId);
-        if (round?.status === "SNAPSHOT_DONE") break;
+        if (round?.status === "SNAPSHOT_DONE") {
+          completed = true;
+          break;
+        }
+      }
+      if (!completed) {
+        setActionError("Snapshot is still processing. Please refresh the page in a moment.");
       }
     } catch (err: any) {
-      console.error("Prepare failed:", err?.message ?? err);
+      const msg = err?.message ?? String(err);
+      console.error("Prepare failed:", msg);
+      setActionError(`Prepare failed: ${msg}`);
     } finally {
       setPreparing(null);
     }
@@ -156,6 +179,7 @@ export default function DividendsPage({
     if (!publicKey || !wallet.sendTransaction || !creator) return;
     const roundId = round.id as string;
     setFunding(roundId);
+    setActionError(null);
     try {
       const { instruction } = await api.getFundInstruction(roundId);
       if (!instruction) throw new Error("Failed to get fund instruction");
@@ -200,10 +224,13 @@ export default function DividendsPage({
         maxRetries: 3,
       });
 
+      await confirmTransaction(connection, sig);
       await api.fundDividendRound(roundId, sig);
       mutateDividends?.();
     } catch (err: any) {
-      console.error("Fund failed:", err?.message ?? err);
+      const msg = err?.message ?? String(err);
+      console.error("Fund failed:", msg);
+      setActionError(`Funding failed: ${msg}`);
     } finally {
       setFunding(null);
     }
@@ -219,6 +246,7 @@ export default function DividendsPage({
     if (!Number.isFinite(amount) || amount <= 0) return;
 
     setStarting(true);
+    setActionError(null);
     try {
       await api.startDividendRound({
         creatorId: creator.id,
@@ -240,7 +268,9 @@ export default function DividendsPage({
       });
       mutateDividends?.();
     } catch (err: any) {
-      console.error("Start round failed:", err?.message ?? err);
+      const msg = err?.message ?? String(err);
+      console.error("Start round failed:", msg);
+      setActionError(`Failed to start round: ${msg}`);
     } finally {
       setStarting(false);
     }
@@ -272,6 +302,21 @@ export default function DividendsPage({
         <span className="text-white/20">/</span>
         <h1 className="text-2xl font-bold">Dividends</h1>
       </div>
+
+      {actionError && (
+        <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-start gap-2">
+          <span className="shrink-0 mt-0.5">&#9888;</span>
+          <div className="flex-1">
+            <p>{actionError}</p>
+            <button
+              onClick={() => setActionError(null)}
+              className="text-red-300 hover:text-white text-xs mt-1 underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {isCreator && (
         <section className="card mb-8">
