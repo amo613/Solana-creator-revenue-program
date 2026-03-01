@@ -27,9 +27,9 @@ export default function TradeHistoryList({
       <h2 className="font-semibold text-lg mb-4">Recent Transactions</h2>
       {historyLoading ? (
         <p className="text-white/40 text-sm">Loading trades…</p>
-      ) : historyData?.trades?.length > 0 ? (
+      ) : (historyData?.trades?.length ?? 0) > 0 ? (
         <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-          {historyData.trades
+          {(historyData?.trades ?? [])
             .slice()
             .sort(
               (a, b) =>

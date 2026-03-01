@@ -24,7 +24,7 @@ export interface TradingPanelProps {
   onAmmBuy: () => void;
   onAmmSell: () => void;
   onMaxSell: () => void;
-  ammErrorRef: React.RefObject<HTMLDivElement | null>;
+  ammErrorRef: React.RefObject<HTMLDivElement>;
 }
 
 export default function TradingPanel({

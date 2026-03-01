@@ -7,7 +7,7 @@ import { formatSOL } from "@/lib/format";
 const LAMPORTS_PER_SOL = 1e9;
 
 interface PriceChartProps {
-  chartRef: React.RefObject<HTMLDivElement | null>;
+  chartRef: React.RefObject<HTMLDivElement>;
   creator: {
     tokenMint?: string | null;
     status?: string;
