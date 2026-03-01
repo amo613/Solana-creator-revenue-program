@@ -47,7 +47,7 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
               <div className="grid grid-cols-2 gap-4">
                 <div className="bg-white/5 rounded-lg p-3">
                   <div className="text-xs text-white/40 mb-1">Subscribers</div>
-                  <div className="text-lg font-semibold">{formatNumber(m.subscribers)}</div>
+                  <div className="text-lg font-semibold">{formatNumber(m.subscribers ?? 0)}</div>
                 </div>
                 <div className="bg-white/5 rounded-lg p-3">
                   <div className="text-xs text-white/40 mb-1">Est. Revenue (30d)</div>
@@ -57,7 +57,7 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
                 </div>
                 <div className="bg-white/5 rounded-lg p-3">
                   <div className="text-xs text-white/40 mb-1">Avg Views (30d)</div>
-                  <div className="text-lg font-semibold">{formatNumber(m.avgViews)}</div>
+                  <div className="text-lg font-semibold">{formatNumber(m.avgViews ?? 0)}</div>
                 </div>
                 <div className="bg-white/5 rounded-lg p-3">
                   <div className="text-xs text-white/40 mb-1">Engagement Rate</div>
@@ -69,7 +69,7 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
                 </div>
                 <div className="bg-white/5 rounded-lg p-3">
                   <div className="text-xs text-white/40 mb-1">Watchtime (Hours)</div>
-                  <div className="text-lg font-semibold">{m.watchTimeHours ? formatNumber(m.watchTimeHours) : "0"}</div>
+                  <div className="text-lg font-semibold">{formatNumber(m.watchTimeHours ?? 0)}</div>
                 </div>
               </div>
             </div>
