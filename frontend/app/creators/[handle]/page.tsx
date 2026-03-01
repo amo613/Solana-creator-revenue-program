@@ -270,6 +270,7 @@ export default function CreatorTradingPage({
             creator={creator}
             price={price}
             historyData={historyData}
+            historyLoading={historyLoading}
           />
         </div>
         <TradingPanel

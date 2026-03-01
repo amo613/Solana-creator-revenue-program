@@ -11,6 +11,7 @@ import { dividendRoutes } from "./routes/dividends";
 import { adminRoutes } from "./routes/admin";
 import { authRoutes } from "./routes/auth";
 import { webhookRoutes } from "./routes/webhooks";
+import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -60,6 +61,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     },
   });
 
+  app.addHook("onRequest", arcjetProtection);
   app.addHook("onRequest", csrfProtection);
 
   app.get("/health", async () => ({
