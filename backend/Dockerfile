@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 COPY prisma ./prisma/
 
-RUN npm install && npx prisma generate
+RUN npm ci && npx prisma generate
 
 COPY . .
 RUN npm run build
