@@ -7,14 +7,21 @@ pub mod errors;
 pub mod state;
 pub mod instructions;
 
+pub use instructions::initialize_config::*;
 pub use instructions::create_creator_token::*;
 pub use instructions::set_ipo_price::*;
 pub use instructions::mint_offered_shares::*;
 pub use instructions::finalize_token::*;
+pub use instructions::update_creator_status::*;
+pub use state::CreatorStatus;
 
 #[program]
 pub mod token_factory {
     use super::*;
+
+    pub fn initialize_config(ctx: Context<InitializeConfig>) -> Result<()> {
+        instructions::initialize_config::handler(ctx)
+    }
 
     pub fn create_creator_token(
         ctx: Context<CreateCreatorToken>,
@@ -39,5 +46,12 @@ pub mod token_factory {
 
     pub fn finalize_token(ctx: Context<FinalizeToken>) -> Result<()> {
         instructions::finalize_token::handler(ctx)
+    }
+
+    pub fn update_creator_status(
+        ctx: Context<UpdateCreatorStatus>,
+        new_status: CreatorStatus,
+    ) -> Result<()> {
+        instructions::update_creator_status::handler(ctx, new_status)
     }
 }

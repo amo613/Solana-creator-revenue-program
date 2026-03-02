@@ -54,6 +54,8 @@ pub struct PoolState {
     // Misc
     pub creator_wallet: Pubkey,
     pub bump: u8,
+    /// Deprecated: vault is now an ATA derived from pool_state PDA.
+    /// Retained for backwards-compatible account layout; do not use.
     pub vault_bump: u8,
 }
 

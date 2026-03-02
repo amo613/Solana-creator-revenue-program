@@ -24,12 +24,16 @@ pub fn handler(
     migration_fee_lamports: Option<u64>,
     paused: Option<bool>,
 ) -> Result<()> {
+    use super::initialize_global::{MAX_FEE_BPS, MAX_MIGRATION_FEE};
+
     let config = &mut ctx.accounts.global_config;
 
     if let Some(fee) = fee_basis_points {
+        require!(fee <= MAX_FEE_BPS, MarketError::FeeTooHigh);
         config.fee_basis_points = fee;
     }
     if let Some(mig_fee) = migration_fee_lamports {
+        require!(mig_fee <= MAX_MIGRATION_FEE, MarketError::FeeTooHigh);
         config.migration_fee_lamports = mig_fee;
     }
     if let Some(p) = paused {

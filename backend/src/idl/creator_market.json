@@ -932,6 +932,11 @@
       "code": 6024,
       "name": "InvalidTokenAccount",
       "msg": "Invalid token account"
+    },
+    {
+      "code": 6025,
+      "name": "FeeTooHigh",
+      "msg": "Fee exceeds the allowed maximum"
     }
   ],
   "types": [

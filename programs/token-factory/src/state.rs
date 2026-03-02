@@ -1,6 +1,18 @@
 use anchor_lang::prelude::*;
 
 #[account]
+pub struct TokenFactoryConfig {
+    pub admin: Pubkey,
+    pub bump: u8,
+}
+
+impl TokenFactoryConfig {
+    pub const LEN: usize = 8 + 32 + 1 + 32; // discriminator + admin + bump + padding
+}
+
+pub const TF_CONFIG_SEED: &[u8] = b"tf_config";
+
+#[account]
 pub struct CreatorProfile {
     pub creator_wallet: Pubkey,
     pub mint: Pubkey,

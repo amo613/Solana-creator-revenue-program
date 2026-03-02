@@ -4,7 +4,7 @@ pub const POOL_VAULT_SEED: &[u8] = b"pool_vault";
 
 pub const INITIAL_VIRTUAL_TOKEN_RESERVES: u64 = 1_073_000_000;
 pub const INITIAL_VIRTUAL_SOL_RESERVES: u64 = 30_000_000_000; // 30 SOL in lamports
-pub const TOKEN_DECIMAL: u8 = 6;
+pub const TOKEN_DECIMAL: u8 = 0;
 
 pub const PRESALE_CREATOR_SHARE_BPS: u64 = 9750; // 97.5% to creator
 pub const PRESALE_PLATFORM_SHARE_BPS: u64 = 250;  // 2.5% to platform

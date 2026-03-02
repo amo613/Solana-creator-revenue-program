@@ -35,7 +35,8 @@ export function buildMerkleTree(
   }
 
   const leaves = allocations.map((a) => createLeaf(a.wallet, a.amount));
-  const tree = new MerkleTree(leaves, keccak256, { sortPairs: true });
+  const hashFn = (data: Buffer): Buffer => Buffer.from(keccak256(data), "hex");
+  const tree = new MerkleTree(leaves, hashFn, { sortPairs: true });
   const root = tree.getRoot();
 
   const proofs = new Map<string, Buffer[]>();

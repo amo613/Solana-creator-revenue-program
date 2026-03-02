@@ -30,6 +30,22 @@ function getDividendDistributorProgram(provider: AnchorProvider): Program {
   return new Program(idl, provider);
 }
 
+function getTfConfigPda(programId: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("tf_config")],
+    programId
+  );
+  return pda;
+}
+
+function getDdConfigPda(programId: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("dd_config")],
+    programId
+  );
+  return pda;
+}
+
 export async function createCreatorToken(
   creatorWalletAddress: string,
   handle: string,
@@ -61,7 +77,6 @@ export async function createCreatorToken(
     TOKEN_2022_PROGRAM_ID
   );
 
-  // Instruction args per IDL: handle, symbol, uri, offered_pct (u8)
   const tx = await program.methods
     .createCreatorToken(
       handle,
@@ -71,6 +86,7 @@ export async function createCreatorToken(
     )
     .accounts({
       admin: admin.publicKey,
+      config: getTfConfigPda(program.programId),
       creatorWallet,
       mint: mintPda,
       platformTreasury,
@@ -108,6 +124,7 @@ export async function setIpoPrice(
     .setIpoPrice(new BN(priceLamports.toString()))
     .accounts({
       admin: admin.publicKey,
+      config: getTfConfigPda(program.programId),
       creatorProfile: creatorProfilePda,
     })
     .rpc();
@@ -174,6 +191,7 @@ export async function launchIpo(
     .mintOfferedShares()
     .accounts({
       admin: admin.publicKey,
+      config: getTfConfigPda(tokenProgram.programId),
       creatorProfile: creatorProfilePda,
       mint: mintPda,
       destination: poolVault,
@@ -268,6 +286,7 @@ export async function createDividendDistributor(params: {
       )
       .accounts({
         admin: admin.publicKey,
+        config: getDdConfigPda(program.programId),
         creatorWallet: creatorWalletPk,
         creatorMint: creatorMintPk,
         usdcMint: usdcMintPk,

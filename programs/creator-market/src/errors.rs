@@ -76,4 +76,7 @@ pub enum MarketError {
 
     #[msg("Invalid token account — does not match expected ATA")]
     InvalidTokenAccount,
+
+    #[msg("Fee exceeds the allowed maximum")]
+    FeeTooHigh,
 }

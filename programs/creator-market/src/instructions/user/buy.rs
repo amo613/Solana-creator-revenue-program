@@ -40,15 +40,32 @@ pub struct Buy<'info> {
     )]
     pub pool_state: Box<Account<'info, PoolState>>,
 
-    /// CHECK: The SPL Token-2022 mint
+    /// CHECK: The SPL Token-2022 mint, validated against pool_state
+    #[account(
+        constraint = mint.key() == pool_state.mint @ MarketError::InvalidMint,
+    )]
     pub mint: UncheckedAccount<'info>,
 
-    /// CHECK: Pool vault holding curve tokens
-    #[account(mut)]
+    /// CHECK: Pool vault — must be the ATA of pool_state PDA for this mint
+    #[account(
+        mut,
+        constraint = pool_vault.key() == anchor_spl::associated_token::get_associated_token_address_with_program_id(
+            &pool_state.key(),
+            &pool_state.mint,
+            &spl_token_2022::ID,
+        ) @ MarketError::InvalidTokenAccount,
+    )]
     pub pool_vault: UncheckedAccount<'info>,
 
-    /// CHECK: User's token account
-    #[account(mut)]
+    /// CHECK: User's ATA for the creator token, validated
+    #[account(
+        mut,
+        constraint = user_token_account.key() == anchor_spl::associated_token::get_associated_token_address_with_program_id(
+            &user.key(),
+            &pool_state.mint,
+            &spl_token_2022::ID,
+        ) @ MarketError::InvalidTokenAccount,
+    )]
     pub user_token_account: UncheckedAccount<'info>,
 
     /// CHECK: Token-2022 program
@@ -82,7 +99,8 @@ pub fn handler<'info>(
     require!(curve_active, MarketError::CurveNotActive);
     require!(!migrated, MarketError::CurveAlreadyCompleted);
 
-    // Constant product AMM: user sends SOL, receives tokens
+    // Buy: fee deducted from SOL input before AMM swap (fee-on-input).
+    // Sell uses fee-on-output instead — intentional asymmetry.
     let (tokens_out, total_fee) = calc_amount_out(amount, v_sol, v_tok, fee_bps)?;
     require!(tokens_out > 0, MarketError::ReturnAmountTooSmall);
     require!(amount <= max_sol_cost, MarketError::MaxSolCostExceeded);

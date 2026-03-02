@@ -8,6 +8,7 @@ pub mod state;
 pub mod instructions;
 pub mod merkle_proof;
 
+pub use instructions::initialize_config::*;
 pub use instructions::new_distributor::*;
 pub use instructions::fund_distributor::*;
 pub use instructions::claim::*;
@@ -16,6 +17,10 @@ pub use instructions::reclaim_expired::*;
 #[program]
 pub mod dividend_distributor {
     use super::*;
+
+    pub fn initialize_config(ctx: Context<InitializeDdConfig>) -> Result<()> {
+        instructions::initialize_config::handler(ctx)
+    }
 
     pub fn new_distributor(
         ctx: Context<NewDistributor>,

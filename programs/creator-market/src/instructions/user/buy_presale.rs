@@ -29,15 +29,32 @@ pub struct BuyPresale<'info> {
     )]
     pub pool_state: Account<'info, PoolState>,
 
-    /// CHECK: The SPL Token-2022 mint
+    /// CHECK: The SPL Token-2022 mint, validated against pool_state
+    #[account(
+        constraint = mint.key() == pool_state.mint @ MarketError::InvalidMint,
+    )]
     pub mint: UncheckedAccount<'info>,
 
-    /// CHECK: Pool vault holding presale tokens (ATA of pool_state PDA)
-    #[account(mut)]
+    /// CHECK: Pool vault — must be the ATA of pool_state PDA for this mint
+    #[account(
+        mut,
+        constraint = pool_vault.key() == anchor_spl::associated_token::get_associated_token_address_with_program_id(
+            &pool_state.key(),
+            &pool_state.mint,
+            &spl_token_2022::ID,
+        ) @ MarketError::InvalidTokenAccount,
+    )]
     pub pool_vault: UncheckedAccount<'info>,
 
-    /// CHECK: Buyer's ATA for the creator token
-    #[account(mut)]
+    /// CHECK: Buyer's ATA for the creator token, validated
+    #[account(
+        mut,
+        constraint = buyer_token_account.key() == anchor_spl::associated_token::get_associated_token_address_with_program_id(
+            &buyer.key(),
+            &pool_state.mint,
+            &spl_token_2022::ID,
+        ) @ MarketError::InvalidTokenAccount,
+    )]
     pub buyer_token_account: UncheckedAccount<'info>,
 
     /// CHECK: Token-2022 program
@@ -72,7 +89,10 @@ pub fn handler(ctx: Context<BuyPresale>, tokens_to_buy: u64) -> Result<()> {
     let remaining = presale_total.checked_sub(presale_sold).ok_or(MarketError::MathOverflow)?;
     require!(tokens_to_buy <= remaining, MarketError::ExceedsPresaleAllocation);
 
-    let cost = tokens_to_buy.checked_mul(presale_price).ok_or(MarketError::MathOverflow)?;
+    let cost = (tokens_to_buy as u128)
+        .checked_mul(presale_price as u128)
+        .ok_or(MarketError::MathOverflow)?;
+    let cost: u64 = cost.try_into().map_err(|_| MarketError::MathOverflow)?;
 
     // Create buyer ATA if it doesn't exist (idempotent)
     let create_ata_ix = Instruction {

@@ -1,7 +1,11 @@
 use anchor_lang::prelude::*;
 
 use crate::constants::*;
+use crate::errors::MarketError;
 use crate::state::GlobalConfig;
+
+pub const MAX_FEE_BPS: u64 = 1_000; // 10%
+pub const MAX_MIGRATION_FEE: u64 = 1_000_000_000; // 1 SOL
 
 #[derive(Accounts)]
 pub struct InitializeGlobal<'info> {
@@ -28,6 +32,9 @@ pub fn handler(
     fee_basis_points: u64,
     migration_fee_lamports: u64,
 ) -> Result<()> {
+    require!(fee_basis_points <= MAX_FEE_BPS, MarketError::FeeTooHigh);
+    require!(migration_fee_lamports <= MAX_MIGRATION_FEE, MarketError::FeeTooHigh);
+
     let config = &mut ctx.accounts.global_config;
     config.admin = ctx.accounts.admin.key();
     config.platform_treasury = ctx.accounts.platform_treasury.key();

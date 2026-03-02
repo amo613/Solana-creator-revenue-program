@@ -1,6 +1,18 @@
 use anchor_lang::prelude::*;
 
 #[account]
+pub struct DividendConfig {
+    pub admin: Pubkey,
+    pub bump: u8,
+}
+
+impl DividendConfig {
+    pub const LEN: usize = 8 + 32 + 1 + 32; // discriminator + admin + bump + padding
+}
+
+pub const DD_CONFIG_SEED: &[u8] = b"dd_config";
+
+#[account]
 pub struct DividendDistributor {
     // From saber base
     pub mint: Pubkey,              // USDC mint

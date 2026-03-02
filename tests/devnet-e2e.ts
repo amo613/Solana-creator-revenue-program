@@ -1,5 +1,5 @@
 import * as anchor from "@coral-xyz/anchor";
-import { Program } from "@coral-xyz/anchor";
+import { Program, MethodsBuilder } from "@coral-xyz/anchor";
 import {
   PublicKey,
   Keypair,
@@ -8,6 +8,9 @@ import {
   SYSVAR_RENT_PUBKEY,
   Connection,
   ComputeBudgetProgram,
+  Transaction,
+  sendAndConfirmTransaction,
+  TransactionSignature,
 } from "@solana/web3.js";
 import {
   TOKEN_2022_PROGRAM_ID,
@@ -70,8 +73,73 @@ function deriveRaydiumPdas(ammConfig: PublicKey, token0Mint: PublicKey, token1Mi
   return { authority, poolState, lpMint, token0Vault, token1Vault, observationState };
 }
 
+const PRIORITY_FEE_IX = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 });
+
+async function confirmWithRetry(
+  connection: Connection,
+  signature: string,
+  maxRetries = 90,
+  intervalMs = 3000,
+): Promise<void> {
+  for (let i = 0; i < maxRetries; i++) {
+    const status = await connection.getSignatureStatus(signature);
+    const value = status?.value;
+    if (value?.err) throw new Error(`Transaction failed: ${JSON.stringify(value.err)}`);
+    if (value?.confirmationStatus === "processed" || value?.confirmationStatus === "confirmed" || value?.confirmationStatus === "finalized") return;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error(`Transaction ${signature} not confirmed after ${maxRetries * intervalMs / 1000}s`);
+}
+
+async function sendRpc(
+  builder: any,
+  connection: Connection,
+  label: string,
+  signers?: Keypair[],
+): Promise<string> {
+  try {
+    const withPriority = builder.preInstructions([PRIORITY_FEE_IX]);
+    const opts: any = { commitment: "confirmed" };
+    if (signers?.length) opts.signers = signers;
+    const sig = await withPriority.rpc(opts);
+    console.log(`  TX: ${sig}`);
+    console.log(`  https://explorer.solana.com/tx/${sig}?cluster=devnet`);
+    return sig;
+  } catch (err: any) {
+    if (err?.signature && err.message?.includes("not confirmed")) {
+      console.log(`  ${label}: timeout, polling...`);
+      await confirmWithRetry(connection, err.signature);
+      console.log(`  ${label} confirmed: ${err.signature}`);
+      return err.signature;
+    }
+    throw err;
+  }
+}
+
+async function sendTxWithRetry(
+  provider: anchor.AnchorProvider,
+  connection: Connection,
+  tx: Transaction,
+  signers: Keypair[],
+  label: string,
+): Promise<string> {
+  try {
+    const sig = await provider.sendAndConfirm(tx, signers);
+    console.log(`  ${label} TX: ${sig}`);
+    return sig;
+  } catch (err: any) {
+    if (err?.signature && err.message?.includes("not confirmed")) {
+      console.log(`  ${label}: timeout, polling...`);
+      await confirmWithRetry(connection, err.signature);
+      console.log(`  ${label} confirmed: ${err.signature}`);
+      return err.signature;
+    }
+    throw err;
+  }
+}
+
 async function main() {
-  const connection = new Connection("https://api.devnet.solana.com", "confirmed");
+  const connection = new Connection("https://solana-devnet.g.alchemy.com/v2/1dIpSNlkZhseMZozhg6xe", "confirmed");
   const wallet = anchor.Wallet.local();
   const provider = new anchor.AnchorProvider(connection, wallet, { commitment: "confirmed" });
   anchor.setProvider(provider);
@@ -92,13 +160,19 @@ async function main() {
   console.log(`Dividend Distributor: ${dividendProgramId.toString()}`);
   console.log("");
 
-  // --- Generate keypairs ---
+  // --- Generate fresh keypairs for each run ---
   const creatorWallet = Keypair.generate();
   const platformTreasury = Keypair.generate();
   const buyer1 = Keypair.generate();
 
+  console.log(`Creator wallet: ${creatorWallet.publicKey.toString()}`);
+  console.log(`Buyer1 wallet:  ${buyer1.publicKey.toString()}`);
+  console.log("");
+
   // --- Derive PDAs ---
   const [globalConfigPda] = PublicKey.findProgramAddressSync([GLOBAL_SEED], marketProgram.programId);
+  const [tfConfigPda] = PublicKey.findProgramAddressSync([Buffer.from("tf_config")], tokenProgram.programId);
+  const [ddConfigPda] = PublicKey.findProgramAddressSync([Buffer.from("dd_config")], dividendProgramId);
   const [creatorProfilePda] = PublicKey.findProgramAddressSync(
     [CREATOR_PROFILE_SEED, creatorWallet.publicKey.toBuffer()], tokenProgram.programId);
   const [mintPda] = PublicKey.findProgramAddressSync(
@@ -113,151 +187,165 @@ async function main() {
     .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: buyer1.publicKey, lamports: 0.5 * LAMPORTS_PER_SOL }))
     .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: platformTreasury.publicKey, lamports: 0.01 * LAMPORTS_PER_SOL }))
     .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: creatorWallet.publicKey, lamports: 0.05 * LAMPORTS_PER_SOL }));
-  const fundSig = await provider.sendAndConfirm(fundTx);
-  console.log(`  Funded. TX: ${fundSig}`);
+  await sendTxWithRetry(provider, connection, fundTx, [], "fund");
 
   // --- Step 1: Initialize Global Config ---
   console.log("\nStep 1: Initialize Global Config...");
   let actualPlatformTreasury = platformTreasury.publicKey;
-  try {
-    const tx = await marketProgram.methods
-      .initializeGlobal(new BN(100), new BN(500_000_000))
-      .accounts({
-        admin: admin.publicKey,
-        platformTreasury: actualPlatformTreasury,
-        globalConfig: globalConfigPda,
-        systemProgram: SystemProgram.programId,
-      })
-      .rpc();
-    console.log(`  TX: ${tx}`);
-    console.log(`  https://explorer.solana.com/tx/${tx}?cluster=devnet`);
-  } catch (err: any) {
-    if (err.toString().includes("already in use")) {
-      console.log("  GlobalConfig already initialized (reading platform_treasury from config)");
-      const globalConfig = await marketProgram.account.globalConfig.fetch(globalConfigPda);
-      actualPlatformTreasury = globalConfig.platformTreasury;
-      console.log(`  Using platform_treasury from config: ${actualPlatformTreasury.toString()}`);
-    } else {
-      throw err;
-    }
+  const existingGlobal = await connection.getAccountInfo(globalConfigPda);
+  if (existingGlobal) {
+    console.log("  GlobalConfig already exists, reading...");
+    const globalConfig = await marketProgram.account.globalConfig.fetch(globalConfigPda);
+    actualPlatformTreasury = globalConfig.platformTreasury;
+    console.log(`  platform_treasury: ${actualPlatformTreasury.toString()}`);
+  } else {
+    await sendRpc(
+      marketProgram.methods
+        .initializeGlobal(new BN(100), new BN(500_000_000))
+        .accounts({
+          admin: admin.publicKey,
+          platformTreasury: actualPlatformTreasury,
+          globalConfig: globalConfigPda,
+          systemProgram: SystemProgram.programId,
+        }),
+      connection,
+      "initializeGlobal",
+    );
   }
 
   // --- Step 2: Create Creator Token ---
   console.log("\nStep 2: Create Creator Token (SPL Token-2022 with extensions)...");
   const creatorTreasuryAta = getAssociatedTokenAddressSync(
     mintPda, creatorWallet.publicKey, true, TOKEN_2022_PROGRAM_ID);
-  const tx2 = await tokenProgram.methods
-    .createCreatorToken("devnetcreator", "DVNT", "https://example.com/meta", 5)
-    .accounts({
-      admin: admin.publicKey,
-      creatorWallet: creatorWallet.publicKey,
-      platformTreasury: actualPlatformTreasury,
-      mint: mintPda,
-      creatorTreasury: creatorTreasuryAta,
-      creatorProfile: creatorProfilePda,
-      systemProgram: SystemProgram.programId,
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-    })
-    .rpc();
-  console.log(`  TX: ${tx2}`);
+  await sendRpc(
+    tokenProgram.methods
+      .createCreatorToken("devnetcreator", "DVNT", "https://example.com/meta", 5)
+      .accounts({
+        admin: admin.publicKey,
+        config: tfConfigPda,
+        creatorWallet: creatorWallet.publicKey,
+        platformTreasury: actualPlatformTreasury,
+        mint: mintPda,
+        creatorTreasury: creatorTreasuryAta,
+        creatorProfile: creatorProfilePda,
+        systemProgram: SystemProgram.programId,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      }),
+    connection,
+    "createCreatorToken",
+  );
   console.log(`  Token Mint: ${mintPda.toString()}`);
-  console.log(`  https://explorer.solana.com/tx/${tx2}?cluster=devnet`);
 
   // --- Step 3: Set IPO Price ---
   console.log("\nStep 3: Set IPO Price (1 lamport/share for testing)...");
-  const tx3 = await tokenProgram.methods
-    .setIpoPrice(new BN(1))
-    .accounts({ admin: admin.publicKey, creatorProfile: creatorProfilePda })
-    .rpc();
-  console.log(`  TX: ${tx3}`);
-  console.log(`  https://explorer.solana.com/tx/${tx3}?cluster=devnet`);
+  await sendRpc(
+    tokenProgram.methods
+      .setIpoPrice(new BN(1))
+      .accounts({ admin: admin.publicKey, config: tfConfigPda, creatorProfile: creatorProfilePda }),
+    connection,
+    "setIpoPrice",
+  );
 
   // --- Step 4: Initialize Creator Market (IPO) ---
-  console.log("\nStep 4: Initialize Creator Market (Presale window: 10s)...");
+  console.log("\nStep 4: Initialize Creator Market (Presale window: 30s)...");
   const slot = await connection.getSlot();
   const clusterTime = await connection.getBlockTime(slot);
   if (!clusterTime) throw new Error("Could not fetch cluster block time");
   const now = clusterTime;
-  const tx4 = await marketProgram.methods
-    .initializeCreator(new BN(now - 60), new BN(now + 10))
-    .accounts({
-      admin: admin.publicKey,
-      globalConfig: globalConfigPda,
-      creatorProfile: creatorProfilePda,
-      mint: mintPda,
-      poolState: poolStatePda,
-      poolVault: poolVaultAta,
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
-  console.log(`  TX: ${tx4}`);
+  await sendRpc(
+    marketProgram.methods
+      .initializeCreator(new BN(now - 60), new BN(now + 30))
+      .accounts({
+        admin: admin.publicKey,
+        globalConfig: globalConfigPda,
+        creatorProfile: creatorProfilePda,
+        mint: mintPda,
+        poolState: poolStatePda,
+        poolVault: poolVaultAta,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      }),
+    connection,
+    "initializeCreator",
+  );
   console.log(`  Pool State PDA: ${poolStatePda.toString()}`);
-  console.log(`  https://explorer.solana.com/tx/${tx4}?cluster=devnet`);
 
   // --- Step 5: Mint shares into pool vault ---
   console.log("\nStep 5: Mint offered shares into pool vault...");
-  const tx5 = await tokenProgram.methods
-    .mintOfferedShares()
-    .accounts({
-      admin: admin.publicKey,
-      creatorProfile: creatorProfilePda,
-      mint: mintPda,
-      destination: poolVaultAta,
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-    })
-    .rpc();
+  await sendRpc(
+    tokenProgram.methods
+      .mintOfferedShares()
+      .accounts({
+        admin: admin.publicKey,
+        config: tfConfigPda,
+        creatorProfile: creatorProfilePda,
+        mint: mintPda,
+        destination: poolVaultAta,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+      }),
+    connection,
+    "mintOfferedShares",
+  );
   const vault = await getAccount(connection, poolVaultAta, undefined, TOKEN_2022_PROGRAM_ID);
-  console.log(`  TX: ${tx5}`);
   console.log(`  Pool Vault Balance: ${vault.amount} shares`);
-  console.log(`  https://explorer.solana.com/tx/${tx5}?cluster=devnet`);
 
   // --- Step 6: Buyer purchases shares ---
   console.log("\nStep 6: Buyer1 purchases 25M shares (partial buy)...");
   const buyer1TokenAta = getAssociatedTokenAddressSync(mintPda, buyer1.publicKey, false, TOKEN_2022_PROGRAM_ID);
-  const tx6 = await marketProgram.methods
-    .buyPresale(new BN(25_000_000))
-    .accounts({
-      buyer: buyer1.publicKey,
-      globalConfig: globalConfigPda,
-      poolState: poolStatePda,
-      mint: mintPda,
-      poolVault: poolVaultAta,
-      buyerTokenAccount: buyer1TokenAta,
-      tokenProgram: TOKEN_2022_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .signers([buyer1])
-    .rpc();
-  console.log(`  TX: ${tx6}`);
+  await sendRpc(
+    marketProgram.methods
+      .buyPresale(new BN(25_000_000))
+      .accounts({
+        buyer: buyer1.publicKey,
+        globalConfig: globalConfigPda,
+        poolState: poolStatePda,
+        mint: mintPda,
+        poolVault: poolVaultAta,
+        buyerTokenAccount: buyer1TokenAta,
+        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([buyer1]),
+    connection,
+    "buyPresale",
+    [buyer1],
+  );
   console.log(`  Buyer1: ${buyer1.publicKey.toString()}`);
-  console.log(`  https://explorer.solana.com/tx/${tx6}?cluster=devnet`);
 
   // --- Step 7: Wait for presale expiry + end presale ---
-  const secondsUntilExpiry = (now + 10) - Math.floor(Date.now() / 1000) + 5;
-  const waitMs = Math.max(secondsUntilExpiry * 1000, 5000);
-  console.log(`\nStep 7: Waiting for presale to expire (~${Math.ceil(waitMs / 1000)}s)...`);
-  await new Promise(resolve => setTimeout(resolve, waitMs));
+  const presaleEndTs = now + 30;
+  console.log(`\nStep 7: Waiting for cluster time to pass presale_end_ts (${presaleEndTs})...`);
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const currentSlot = await connection.getSlot();
+    const currentClusterTime = await connection.getBlockTime(currentSlot);
+    if (currentClusterTime && currentClusterTime > presaleEndTs) {
+      console.log(`  Cluster time ${currentClusterTime} > presale_end ${presaleEndTs}. OK`);
+      break;
+    }
+    if (attempt % 5 === 0) console.log(`  [${attempt}] cluster=${currentClusterTime}, end=${presaleEndTs}`);
+    await new Promise(r => setTimeout(r, 5000));
+  }
 
   const creatorBalBefore = await connection.getBalance(creatorWallet.publicKey);
-  const tx7 = await marketProgram.methods
-    .endPresale()
-    .accounts({
-      caller: admin.publicKey,
-      globalConfig: globalConfigPda,
-      platformTreasury: actualPlatformTreasury,
-      creatorWallet: creatorWallet.publicKey,
-      poolState: poolStatePda,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc();
+  const tx7 = await sendRpc(
+    marketProgram.methods
+      .endPresale()
+      .accounts({
+        caller: admin.publicKey,
+        globalConfig: globalConfigPda,
+        platformTreasury: actualPlatformTreasury,
+        creatorWallet: creatorWallet.publicKey,
+        poolState: poolStatePda,
+        systemProgram: SystemProgram.programId,
+      }),
+    connection,
+    "endPresale",
+  );
   const creatorBalAfter = await connection.getBalance(creatorWallet.publicKey);
-  console.log(`  TX: ${tx7}`);
   console.log(`  Creator received: ${creatorBalAfter - creatorBalBefore} lamports`);
-  console.log(`  https://explorer.solana.com/tx/${tx7}?cluster=devnet`);
 
   const pool = await marketProgram.account.poolState.fetch(poolStatePda);
   console.log(`  Presale complete: ${pool.presaleComplete}`);
@@ -283,40 +371,49 @@ async function main() {
   console.log(`  Token order: token_0=${creatorIsToken0 ? 'CREATOR' : 'WSOL'}, token_1=${creatorIsToken0 ? 'WSOL' : 'CREATOR'}`);
   console.log(`  Raydium Pool State: ${raydiumPdas.poolState.toString()}`);
 
-  const tx8 = await marketProgram.methods
-    .migrateToRaydium(new BN(0.1 * LAMPORTS_PER_SOL), new BN(0))
-    .preInstructions([ComputeBudgetProgram.setComputeUnitLimit({ units: 500_000 })])
-    .accounts({
-      payer: admin.publicKey,
-      globalConfig: globalConfigPda,
-      poolState: poolStatePda,
-      creatorMint: creatorMintKey,
-      wsolMint: NATIVE_MINT,
-      poolTokenAccount: poolVaultAta,
-      payerCreatorToken,
-      payerWsolAccount,
-      raydiumProgram: RAYDIUM_CPMM_PROGRAM_ID,
-      ammConfig: RAYDIUM_AMM_CONFIG,
-      raydiumAuthority: raydiumPdas.authority,
-      raydiumPoolState: raydiumPdas.poolState,
-      token0Mint, token1Mint,
-      lpMint: raydiumPdas.lpMint,
-      creatorToken0, creatorToken1, creatorLpToken,
-      token0Vault: raydiumPdas.token0Vault,
-      token1Vault: raydiumPdas.token1Vault,
-      createPoolFee: RAYDIUM_FEE_RECEIVER,
-      observationState: raydiumPdas.observationState,
-      tokenProgram: TOKEN_PROGRAM_ID,
-      token0Program, token1Program,
-      token2022Program: TOKEN_2022_PROGRAM_ID,
-      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-      rent: SYSVAR_RENT_PUBKEY,
-    })
-    .rpc({ commitment: "confirmed" });
-
-  console.log(`  TX: ${tx8}`);
-  console.log(`  https://explorer.solana.com/tx/${tx8}?cluster=devnet`);
+  try {
+    const migrateSig = await marketProgram.methods
+      .migrateToRaydium(new BN(0.1 * LAMPORTS_PER_SOL), new BN(0))
+      .preInstructions([PRIORITY_FEE_IX, ComputeBudgetProgram.setComputeUnitLimit({ units: 500_000 })])
+      .accounts({
+        payer: admin.publicKey,
+        globalConfig: globalConfigPda,
+        poolState: poolStatePda,
+        creatorMint: creatorMintKey,
+        wsolMint: NATIVE_MINT,
+        poolTokenAccount: poolVaultAta,
+        payerCreatorToken,
+        payerWsolAccount,
+        raydiumProgram: RAYDIUM_CPMM_PROGRAM_ID,
+        ammConfig: RAYDIUM_AMM_CONFIG,
+        raydiumAuthority: raydiumPdas.authority,
+        raydiumPoolState: raydiumPdas.poolState,
+        token0Mint, token1Mint,
+        lpMint: raydiumPdas.lpMint,
+        creatorToken0, creatorToken1, creatorLpToken,
+        token0Vault: raydiumPdas.token0Vault,
+        token1Vault: raydiumPdas.token1Vault,
+        createPoolFee: RAYDIUM_FEE_RECEIVER,
+        observationState: raydiumPdas.observationState,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        token0Program, token1Program,
+        token2022Program: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        rent: SYSVAR_RENT_PUBKEY,
+      })
+      .rpc({ commitment: "confirmed" });
+    console.log(`  TX: ${migrateSig}`);
+    console.log(`  https://explorer.solana.com/tx/${migrateSig}?cluster=devnet`);
+  } catch (err: any) {
+    if (err?.signature && err.message?.includes("not confirmed")) {
+      console.log(`  migrateToRaydium: timeout, polling...`);
+      await confirmWithRetry(connection, err.signature);
+      console.log(`  confirmed: ${err.signature}`);
+    } else {
+      throw err;
+    }
+  }
 
   const poolAfter = await marketProgram.account.poolState.fetch(poolStatePda);
   console.log(`  Migrated to Raydium: ${poolAfter.migratedToRaydium}`);
@@ -351,7 +448,7 @@ async function main() {
       }),
       createInitializeMint2Instruction(testUsdcMint, 6, admin.publicKey, null, TOKEN_PROGRAM_ID),
     );
-  await provider.sendAndConfirm(createMintTx, [testUsdcMintKeypair]);
+  await sendTxWithRetry(provider, connection, createMintTx, [testUsdcMintKeypair], "createUsdcMint");
 
   const creatorUsdcAta = getAssociatedTokenAddressSync(testUsdcMint, creatorWallet.publicKey, false, TOKEN_PROGRAM_ID);
   const createCreatorUsdcAtaTx = new anchor.web3.Transaction().add(
@@ -362,7 +459,7 @@ async function main() {
       testUsdcMint,
     ),
   );
-  await provider.sendAndConfirm(createCreatorUsdcAtaTx);
+  await sendTxWithRetry(provider, connection, createCreatorUsdcAtaTx, [], "createCreatorUsdcAta");
   const mintToCreatorTx = new anchor.web3.Transaction().add(
     createMintToInstruction(
       testUsdcMint,
@@ -373,22 +470,23 @@ async function main() {
       TOKEN_PROGRAM_ID,
     ),
   );
-  await provider.sendAndConfirm(mintToCreatorTx);
+  await sendTxWithRetry(provider, connection, mintToCreatorTx, [], "mintUsdcToCreator");
   console.log(`  Test USDC Mint: ${testUsdcMint.toString()}`);
   console.log(`  Creator USDC ATA: ${creatorUsdcAta.toString()}`);
 
   // --- Build Merkle tree (must match on-chain leaf: keccak256(wallet || amount_le)) ---
+  const hashFn = (data: Buffer): Buffer => Buffer.from(keccak256(data), "hex");
   function createLeaf(wallet: PublicKey, amount: number): Buffer {
     const walletBuf = wallet.toBuffer();
     const amountBuf = Buffer.alloc(8);
     amountBuf.writeBigUInt64LE(BigInt(amount));
     const combined = Buffer.concat([walletBuf, amountBuf]);
-    return Buffer.from(keccak256.update(combined).array());
+    return hashFn(combined);
   }
   const leaves = [createLeaf(buyer1.publicKey, payoutAmountAtomic)];
   const merkleTree = new MerkleTree(
     leaves,
-    (data: Buffer) => Buffer.from(keccak256.update(data).array()),
+    hashFn,
     { sortPairs: true },
   );
   const merkleRoot = Buffer.from(merkleTree.getRoot());
@@ -404,29 +502,31 @@ async function main() {
   );
   const vaultUsdcAta = getAssociatedTokenAddressSync(testUsdcMint, distributorPda, true, TOKEN_PROGRAM_ID);
 
-  const tx9 = await dividendProgram.methods
-    .newDistributor(
-      Array.from(merkleRoot),
-      new BN(payoutAmountAtomic),
-      new BN(1),
-      round,
-      year,
-      new BN(now - 86400 * 90),
-      new BN(now),
-      new BN(10000),
-      10,
-    )
-    .accounts({
-      admin: admin.publicKey,
-      creatorWallet: creatorWallet.publicKey,
-      creatorMint: mintPda,
-      usdcMint: testUsdcMint,
-      distributor: distributorPda,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc({ commitment: "confirmed" });
-  console.log(`  TX: ${tx9}`);
-  console.log(`  https://explorer.solana.com/tx/${tx9}?cluster=devnet`);
+  await sendRpc(
+    dividendProgram.methods
+      .newDistributor(
+        Array.from(merkleRoot),
+        new BN(payoutAmountAtomic),
+        new BN(1),
+        round,
+        year,
+        new BN(now - 86400 * 90),
+        new BN(now),
+        new BN(10000),
+        10,
+      )
+      .accounts({
+        admin: admin.publicKey,
+        config: ddConfigPda,
+        creatorWallet: creatorWallet.publicKey,
+        creatorMint: mintPda,
+        usdcMint: testUsdcMint,
+        distributor: distributorPda,
+        systemProgram: SystemProgram.programId,
+      }),
+    connection,
+    "newDistributor",
+  );
   console.log(`  Distributor PDA: ${distributorPda.toString()}`);
 
   // Create vault ATA (owner = distributor PDA) so creator can fund it
@@ -438,24 +538,26 @@ async function main() {
       testUsdcMint,
     ),
   );
-  await provider.sendAndConfirm(createVaultTx);
+  await sendTxWithRetry(provider, connection, createVaultTx, [], "createVaultAta");
   console.log(`  Vault USDC ATA created: ${vaultUsdcAta.toString()}`);
 
   // --- Step 11: Creator funds distributor ---
   console.log("\nStep 11: Creator funds distributor...");
-  const tx10 = await dividendProgram.methods
-    .fundDistributor()
-    .accounts({
-      creator: creatorWallet.publicKey,
-      distributor: distributorPda,
-      creatorUsdcAta,
-      vaultUsdcAta,
-      tokenProgram: TOKEN_PROGRAM_ID,
-    })
-    .signers([creatorWallet])
-    .rpc({ commitment: "confirmed" });
-  console.log(`  TX: ${tx10}`);
-  console.log(`  https://explorer.solana.com/tx/${tx10}?cluster=devnet`);
+  await sendRpc(
+    dividendProgram.methods
+      .fundDistributor()
+      .accounts({
+        creator: creatorWallet.publicKey,
+        distributor: distributorPda,
+        creatorUsdcAta,
+        vaultUsdcAta,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([creatorWallet]),
+    connection,
+    "fundDistributor",
+    [creatorWallet],
+  );
 
   // --- Step 12: Buyer1 claims dividend ---
   console.log("\nStep 12: Buyer1 claims dividend...");
@@ -467,24 +569,26 @@ async function main() {
     false,
     "confirmed",
   );
-  const tx11 = await dividendProgram.methods
-    .claim(new BN(payoutAmountAtomic), proofForBuyer1.map((p) => Array.from(p)))
-    .accounts({
-      claimant: buyer1.publicKey,
-      distributor: distributorPda,
-      claimStatus: PublicKey.findProgramAddressSync(
-        [Buffer.from("claim_status"), distributorPda.toBuffer(), buyer1.publicKey.toBuffer()],
-        dividendProgramId,
-      )[0],
-      from: vaultUsdcAta,
-      to: buyer1UsdcAta.address,
-      tokenProgram: TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .signers([buyer1])
-    .rpc({ commitment: "confirmed" });
-  console.log(`  TX: ${tx11}`);
-  console.log(`  https://explorer.solana.com/tx/${tx11}?cluster=devnet`);
+  await sendRpc(
+    dividendProgram.methods
+      .claim(new BN(payoutAmountAtomic), proofForBuyer1.map((p) => Array.from(p)))
+      .accounts({
+        claimant: buyer1.publicKey,
+        distributor: distributorPda,
+        claimStatus: PublicKey.findProgramAddressSync(
+          [Buffer.from("claim_status"), distributorPda.toBuffer(), buyer1.publicKey.toBuffer()],
+          dividendProgramId,
+        )[0],
+        from: vaultUsdcAta,
+        to: buyer1UsdcAta.address,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([buyer1]),
+    connection,
+    "claimDividend",
+    [buyer1],
+  );
 
   const claimStatusAccount = await dividendProgram.account.claimStatus.fetch(
     PublicKey.findProgramAddressSync(

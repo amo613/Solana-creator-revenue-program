@@ -2,13 +2,21 @@ use anchor_lang::prelude::*;
 use anchor_spl::token::Mint;
 
 use crate::constants::*;
-use crate::state::DividendDistributor;
+use crate::errors::DividendError;
+use crate::state::{DividendConfig, DividendDistributor, DD_CONFIG_SEED};
 
 #[derive(Accounts)]
 #[instruction(root: [u8; 32], max_total_claim: u64, max_num_nodes: u64, round: u8, year: u16)]
 pub struct NewDistributor<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
+
+    #[account(
+        seeds = [DD_CONFIG_SEED],
+        bump = config.bump,
+        constraint = config.admin == admin.key() @ DividendError::Unauthorized,
+    )]
+    pub config: Account<'info, DividendConfig>,
 
     /// CHECK: Creator wallet stored for reclaim
     pub creator_wallet: UncheckedAccount<'info>,

@@ -39,6 +39,11 @@ pub struct EndPresale<'info> {
     pub system_program: Program<'info, System>,
 }
 
+/// NOTE: This instruction does NOT update CreatorProfile.status in token-factory.
+/// The backend's IpoMonitorJob handles the full flow:
+///   end_presale → migrate_to_raydium → DB status = LISTED
+/// A CPI to token-factory would add cross-program complexity for V1;
+/// revisit if on-chain status queries become critical.
 pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
     let clock = Clock::get()?;
 

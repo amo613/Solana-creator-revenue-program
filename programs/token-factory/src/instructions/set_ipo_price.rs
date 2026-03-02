@@ -2,12 +2,19 @@ use anchor_lang::prelude::*;
 
 use crate::constants::*;
 use crate::errors::TokenFactoryError;
-use crate::state::{CreatorProfile, CreatorStatus};
+use crate::state::{CreatorProfile, CreatorStatus, TokenFactoryConfig, TF_CONFIG_SEED};
 
 #[derive(Accounts)]
 pub struct SetIpoPrice<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
+
+    #[account(
+        seeds = [TF_CONFIG_SEED],
+        bump = config.bump,
+        constraint = config.admin == admin.key() @ TokenFactoryError::NotAuthorized,
+    )]
+    pub config: Account<'info, TokenFactoryConfig>,
 
     #[account(
         mut,
