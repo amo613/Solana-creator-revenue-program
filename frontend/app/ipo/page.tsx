@@ -2,9 +2,15 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { formatSOL, formatNumber, countdown } from "@/lib/format";
+import { formatSOL, formatNumber } from "@/lib/format";
+import { useCountdown } from "@/lib/hooks";
 import * as api from "@/lib/api";
 import StatusBadge from "@/components/StatusBadge";
+
+function CountdownLabel({ date }: { date: string | null }) {
+  const text = useCountdown(date);
+  return <>{text}</>;
+}
 
 export default function IpoPage() {
   const [creators, setCreators] = useState<any[]>([]);
@@ -14,14 +20,16 @@ export default function IpoPage() {
 
   useEffect(() => {
     setError(null);
-    api
-      .getCreators(1, 100)
-      .then((data) => {
-        const ipoCreators = (data.creators ?? []).filter(
-          (c: any) =>
-            c.status === "IPO_ACTIVE" || c.status === "VERIFIED_READY_FOR_IPO"
-        );
-        setCreators(ipoCreators);
+    Promise.all([
+      api.getCreators(1, 50, "IPO_ACTIVE"),
+      api.getCreators(1, 50, "VERIFIED_READY_FOR_IPO"),
+    ])
+      .then(([activeData, upcomingData]) => {
+        const combined = [
+          ...(activeData.creators ?? []),
+          ...(upcomingData.creators ?? []),
+        ];
+        setCreators(combined);
       })
       .catch((err) => {
         console.error(err);
@@ -118,7 +126,7 @@ export default function IpoPage() {
                     </div>
                     <div>
                       <div className="font-semibold">
-                        {creator.ipoEndAt ? countdown(creator.ipoEndAt) : "—"}
+                        <CountdownLabel date={creator.ipoEndAt} />
                       </div>
                       <div className="text-white/40">Remaining</div>
                     </div>

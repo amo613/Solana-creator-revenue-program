@@ -5,6 +5,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import { fetchAPI, type Creator } from "@/lib/api";
+import { solscanTokenUrl } from "@/lib/explorer";
 
 export default function AdminPage() {
   const { connected } = useWallet();
@@ -225,7 +226,7 @@ export default function AdminPage() {
                     <div className="font-medium">
                       {creator.tokenMint ? (
                         <a
-                          href={`https://solscan.io/token/${creator.tokenMint}?cluster=devnet`}
+                          href={solscanTokenUrl(creator.tokenMint!)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-primary-400 hover:underline"

@@ -6,6 +6,7 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { formatNumber, formatShares, shortenAddress } from "@/lib/format";
 import { getCreatorsByMints } from "@/lib/api";
+import { solscanTokenUrl } from "@/lib/explorer";
 
 interface TokenHolding {
   mint: string;
@@ -136,7 +137,7 @@ export default function PortfolioPage() {
                   ) : (
                     <>
                       <a
-                        href={`https://solscan.io/token/${token.mint}?cluster=devnet`}
+                        href={solscanTokenUrl(token.mint)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-mono text-sm hover:text-primary-400 transition"

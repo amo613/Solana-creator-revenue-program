@@ -24,8 +24,7 @@ backend/.env
 .DS_Store
 Thumbs.db
 
-# Prisma
-backend/prisma/migrations/
+# Prisma (migrations tracked in git for reproducible deployments)
 
 # Build artifacts
 *.js.map

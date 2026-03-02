@@ -14,6 +14,19 @@ import { webhookRoutes } from "./routes/webhooks";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
+function convertBigInts(obj: unknown): unknown {
+  if (obj === null || obj === undefined) return obj;
+  if (typeof obj === "bigint") return obj.toString();
+  if (typeof obj !== "object") return obj;
+  if (obj instanceof Date) return obj;
+  if (Array.isArray(obj)) return obj.map(convertBigInts);
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(obj as Record<string, unknown>)) {
+    result[key] = convertBigInts((obj as Record<string, unknown>)[key]);
+  }
+  return result;
+}
+
 export async function buildApp(): Promise<FastifyInstance> {
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -30,12 +43,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   app.addHook("preSerialization", async (_request, _reply, payload) => {
-    if (payload === undefined) return undefined;
-    return JSON.parse(
-      JSON.stringify(payload, (_key, value) =>
-        typeof value === "bigint" ? value.toString() : value
-      )
-    );
+    if (payload === undefined || payload === null) return payload;
+    return convertBigInts(payload);
   });
 
   await app.register(helmet, { contentSecurityPolicy: false });

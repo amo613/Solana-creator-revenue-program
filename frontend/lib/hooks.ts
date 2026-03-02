@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import * as api from "./api";
+import { countdown } from "./format";
 
 export function useAuth() {
   const { publicKey, signMessage, connected } = useWallet();
@@ -347,4 +348,31 @@ export function useDividends(creatorId: string | null) {
   }, [fetchRounds]);
 
   return { data, loading, error, mutate: fetchRounds };
+}
+
+/** Live countdown that re-renders every second. Returns "—" for invalid dates, "Ended" when past. */
+export function useCountdown(targetDate: string | Date | null | undefined): string {
+  const [text, setText] = useState(() =>
+    targetDate ? countdown(targetDate) : "—"
+  );
+  const targetRef = useRef(targetDate);
+  targetRef.current = targetDate;
+
+  useEffect(() => {
+    if (!targetDate) {
+      setText("—");
+      return;
+    }
+    setText(countdown(targetDate));
+    const id = setInterval(() => {
+      const t = targetRef.current;
+      if (!t) return;
+      const val = countdown(t);
+      setText(val);
+      if (val === "Ended") clearInterval(id);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [targetDate]);
+
+  return text;
 }

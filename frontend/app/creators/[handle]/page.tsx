@@ -10,6 +10,7 @@ import {
   useTradeHistory,
 } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
+import { solscanTokenUrl } from "@/lib/explorer";
 import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
 import { sendJupiterBuyTx, sendJupiterSellTx } from "@/lib/solana/jupiterSwap";
 import { sendRaydiumBuyTx, sendRaydiumSellTx } from "@/lib/solana/raydiumSwap";
@@ -267,7 +268,7 @@ export default function CreatorTradingPage({
           </Link>
           {creator.tokenMint && (
             <a
-              href={`https://solscan.io/token/${creator.tokenMint}?cluster=devnet`}
+              href={solscanTokenUrl(creator.tokenMint)}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-secondary text-sm"

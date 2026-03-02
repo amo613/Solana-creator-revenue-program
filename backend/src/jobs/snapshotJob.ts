@@ -20,7 +20,44 @@ export const snapshotQueue = new Queue(QUEUE_NAME, { connection: redisConnection
 export const snapshotWorker = new Worker(
   QUEUE_NAME,
   async (job) => {
-    const { roundId } = job.data;
+    const { roundId, autoCreate } = job.data;
+
+    if (autoCreate && !roundId) {
+      logger.info("[SnapshotJob] Quarterly auto-create: checking for LISTED creators needing rounds");
+      const now = new Date();
+      const quarter = Math.ceil((now.getMonth() + 1) / 3);
+      const year = now.getFullYear();
+      const periodStart = new Date(year, (quarter - 1) * 3, 1);
+      const periodEnd = new Date(year, quarter * 3, 0, 23, 59, 59);
+
+      const creators = await prisma.creator.findMany({
+        where: { status: "LISTED", tokenMint: { not: null } },
+        select: { id: true, handle: true },
+      });
+
+      for (const c of creators) {
+        const existing = await prisma.dividendRound.findFirst({
+          where: { creatorId: c.id, quarter, year },
+        });
+        if (existing) {
+          logger.info("[SnapshotJob] Round already exists for %s Q%d %d, skipping", c.handle, quarter, year);
+          continue;
+        }
+        const round = await prisma.dividendRound.create({
+          data: {
+            creatorId: c.id,
+            quarter,
+            year,
+            periodStart,
+            periodEnd,
+            status: "PENDING",
+          },
+        });
+        logger.info("[SnapshotJob] Created round %s for %s Q%d %d — needs admin to set revenue + payout before prepare", round.id, c.handle, quarter, year);
+      }
+      return;
+    }
+
     const lockKey = `snapshot_lock:${roundId}`;
 
     logger.info(`[SnapshotJob] Processing round ${roundId}`);
@@ -206,7 +243,7 @@ export const snapshotWorker = new Worker(
 
 // Quarterly: 1st of Jan, Apr, Jul, Oct at 09:00 UTC
 export async function scheduleSnapshotJob() {
-  await snapshotQueue.add("quarterly-snapshot", {}, {
+  await snapshotQueue.add("quarterly-snapshot", { autoCreate: true }, {
     repeat: { pattern: "0 9 1 1,4,7,10 *" },
   });
   logger.info("[SnapshotJob] Scheduled quarterly");

@@ -2,6 +2,7 @@
 
 import { Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import OnboardingProgressBar from "@/components/OnboardingProgressBar";
 
 function Step2Content() {
   const router = useRouter();
@@ -10,7 +11,7 @@ function Step2Content() {
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    const stored = sessionStorage.getItem("onboarding");
+    const stored = localStorage.getItem("onboarding");
     if (!stored) {
       router.push("/creator-onboarding/step-1");
       return;
@@ -34,23 +35,7 @@ function Step2Content() {
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Progress */}
-      <div className="flex items-center gap-2 mb-8">
-        {[1, 2, 3, 4].map((s) => (
-          <div key={s} className="flex items-center gap-2 flex-1">
-            <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
-                s <= 2
-                  ? "bg-primary-600 text-white"
-                  : "bg-white/10 text-white/40"
-              }`}
-            >
-              {s}
-            </div>
-            {s < 4 && <div className="flex-1 h-px bg-white/10" />}
-          </div>
-        ))}
-      </div>
+      <OnboardingProgressBar currentStep={2} />
 
       <h1 className="text-2xl font-bold mb-2">Connect Socials</h1>
       <p className="text-white/50 mb-8">

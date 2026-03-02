@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import prisma from "../config/database";
+import { encryptSafe, decryptSafe } from "../utils/crypto";
 
 // Benötigt die folgenden Umgebungsvariablen in Railway und .env:
 // GOOGLE_CLIENT_ID
@@ -75,13 +76,13 @@ export async function handleYouTubeCallback(code: string, creatorId: string) {
     throw new Error("Could not find YouTube channel for this user.");
   }
 
-  // 2. Save tokens and channel ID to Creator
+  // 2. Save tokens (encrypted) and channel ID to Creator
   await prisma.creator.update({
     where: { id: creatorId },
     data: {
       youtubeChannelId: channelId,
-      youtubeAccessToken: tokens.access_token,
-      youtubeRefreshToken: tokens.refresh_token,
+      youtubeAccessToken: encryptSafe(tokens.access_token),
+      youtubeRefreshToken: encryptSafe(tokens.refresh_token),
       youtubeTokenExpiry: tokens.expiry_date ? new Date(tokens.expiry_date) : null,
     },
   });
@@ -101,8 +102,8 @@ export async function fetchYouTubeAnalytics(creatorId: string) {
 
   const oauth2Client = getOAuth2Client();
   oauth2Client.setCredentials({
-    access_token: creator.youtubeAccessToken,
-    refresh_token: creator.youtubeRefreshToken,
+    access_token: decryptSafe(creator.youtubeAccessToken),
+    refresh_token: decryptSafe(creator.youtubeRefreshToken),
     expiry_date: creator.youtubeTokenExpiry?.getTime(),
   });
 
@@ -111,8 +112,8 @@ export async function fetchYouTubeAnalytics(creatorId: string) {
     await prisma.creator.update({
       where: { id: creatorId },
       data: {
-        youtubeAccessToken: tokens.access_token,
-        ...(tokens.refresh_token && { youtubeRefreshToken: tokens.refresh_token }),
+        youtubeAccessToken: encryptSafe(tokens.access_token),
+        ...(tokens.refresh_token && { youtubeRefreshToken: encryptSafe(tokens.refresh_token) }),
         ...(tokens.expiry_date && { youtubeTokenExpiry: new Date(tokens.expiry_date) }),
       },
     });

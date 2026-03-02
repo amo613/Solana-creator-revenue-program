@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
-import { useCreator, useTradingStats } from "@/lib/hooks";
+import { useCreator, useTradingStats, useCountdown } from "@/lib/hooks";
 import { useAuth } from "@/lib/hooks";
-import { formatSOL, formatNumber, countdown } from "@/lib/format";
+import { formatSOL, formatNumber } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
+import { solscanTxUrl } from "@/lib/explorer";
 import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
 
 export default function IpoParticipationPage({
@@ -24,6 +25,7 @@ export default function IpoParticipationPage({
   const [buying, setBuying] = useState(false);
   const [txError, setTxError] = useState<string | null>(null);
   const [txSig, setTxSig] = useState<string | null>(null);
+  const countdownText = useCountdown(creator?.ipoEndAt);
 
   async function handleBuy() {
     if (!creator?.tokenMint || !connected || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -124,7 +126,7 @@ export default function IpoParticipationPage({
           </div>
           <div className="bg-white/5 rounded-lg p-3">
             <div className="text-lg font-bold">
-              {creator.ipoEndAt ? countdown(creator.ipoEndAt) : "—"}
+              {countdownText}
             </div>
             <div className="text-xs text-white/40">Remaining</div>
           </div>
@@ -231,7 +233,7 @@ export default function IpoParticipationPage({
               <div className="p-3 rounded-lg bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
                 Transaction sent!{" "}
                 <a
-                  href={`https://solscan.io/tx/${txSig}?cluster=devnet`}
+                  href={solscanTxUrl(txSig)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline"

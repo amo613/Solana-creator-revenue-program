@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { formatNumber } from "@/lib/format";
 import * as api from "@/lib/api";
+import OnboardingProgressBar from "@/components/OnboardingProgressBar";
 
 export default function OnboardingStep4() {
   const router = useRouter();
@@ -15,7 +16,7 @@ export default function OnboardingStep4() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const stored = sessionStorage.getItem("onboarding");
+    const stored = localStorage.getItem("onboarding");
     if (!stored) {
       router.push("/creator-onboarding/step-1");
       return;
@@ -31,7 +32,7 @@ export default function OnboardingStep4() {
     try {
       await api.setOfferedPct(onboarding.creatorId, onboarding.offeredPct);
 
-      sessionStorage.removeItem("onboarding");
+      localStorage.removeItem("onboarding");
       setSuccess(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -86,19 +87,7 @@ export default function OnboardingStep4() {
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Progress */}
-      <div className="flex items-center gap-2 mb-8">
-        {[1, 2, 3, 4].map((s) => (
-          <div key={s} className="flex items-center gap-2 flex-1">
-            <div
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold bg-primary-600 text-white`}
-            >
-              {s}
-            </div>
-            {s < 4 && <div className="flex-1 h-px bg-primary-500/30" />}
-          </div>
-        ))}
-      </div>
+      <OnboardingProgressBar currentStep={4} />
 
       <h1 className="text-2xl font-bold mb-2">Review & Submit</h1>
       <p className="text-white/50 mb-8">

@@ -137,10 +137,8 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
 
           if (solAmountRaw === 0) continue;
 
-          const postTokenBalancesSafe = tx.meta.postTokenBalances || [];
-          const isBuy = postTokenBalancesSafe.some(
-            (b) => b.mint === mint && b.owner === bestOwner
-          );
+          const change = tokenBalanceChanges.get(bestOwner)!;
+          const isBuy = change.post > change.pre;
 
           const solAmount = BigInt(solAmountRaw);
           const tokenAmountRaw = bestDiff;

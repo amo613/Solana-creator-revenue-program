@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { formatSOL, formatShares } from "@/lib/format";
+import { solscanTxUrl } from "@/lib/explorer";
 import type { Creator } from "@/lib/api";
 
 const SLIPPAGE_PRESETS = [50, 100, 300, 500] as const; // 0.5%, 1%, 3%, 5%
@@ -281,7 +282,7 @@ export default function TradingPanel({
                 <div className="p-2 rounded bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
                   Sent!{" "}
                   <a
-                    href={`https://solscan.io/tx/${ipoSuccessSig}?cluster=devnet`}
+                    href={solscanTxUrl(ipoSuccessSig)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="underline"
@@ -412,7 +413,7 @@ export default function TradingPanel({
                 <div className="p-2 rounded bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
                   Trade sent!{" "}
                   <a
-                    href={`https://solscan.io/tx/${ammSig}?cluster=devnet`}
+                    href={solscanTxUrl(ammSig)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="underline"

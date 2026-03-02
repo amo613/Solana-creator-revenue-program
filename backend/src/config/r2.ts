@@ -53,15 +53,28 @@ export async function getPresignedDownloadUrl(
   return getSignedUrl(r2Client, command, { expiresIn: expiresInSeconds });
 }
 
+const ALLOWED_UPLOAD_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+const MAX_UPLOAD_SIZE = 10 * 1024 * 1024; // 10 MB
+
 export async function getPresignedUploadUrl(
   key: string,
   contentType: string,
   expiresInSeconds = 600
 ): Promise<string> {
+  if (!ALLOWED_UPLOAD_TYPES.has(contentType)) {
+    throw new Error(`Content type "${contentType}" not allowed. Allowed: ${[...ALLOWED_UPLOAD_TYPES].join(", ")}`);
+  }
   const command = new PutObjectCommand({
     Bucket: R2_BUCKET_NAME,
     Key: key,
     ContentType: contentType,
+    ContentLength: MAX_UPLOAD_SIZE,
   });
   return getSignedUrl(r2Client, command, { expiresIn: expiresInSeconds });
 }

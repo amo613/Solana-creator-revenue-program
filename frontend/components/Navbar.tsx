@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
 
 const WalletMultiButton = dynamic(
   () =>
@@ -13,18 +14,29 @@ const WalletMultiButton = dynamic(
   { ssr: false }
 );
 
-const navLinks = [
+const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
+
+const baseNavLinks = [
   { href: "/creators", label: "Creators" },
   { href: "/ipo", label: "IPOs" },
   { href: "/portfolio", label: "Portfolio" },
   { href: "/creator", label: "My Creator" },
   { href: "/creator-onboarding/step-1", label: "List Yourself" },
-  { href: "/admin", label: "Admin" },
 ];
 
 export default function Navbar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { publicKey } = useWallet();
+
+  const navLinks = useMemo(() => {
+    const links = [...baseNavLinks];
+    const walletStr = publicKey?.toBase58();
+    if (walletStr && ADMIN_WALLET && walletStr === ADMIN_WALLET) {
+      links.push({ href: "/admin", label: "Admin" });
+    }
+    return links;
+  }, [publicKey]);
 
   return (
     <nav className="sticky top-0 z-50 bg-[#080812]/80 backdrop-blur-xl border-b border-white/10">

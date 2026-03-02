@@ -25,6 +25,12 @@ module.exports = {
           600: "#7c3aed",
         },
       },
+      keyframes: {
+        dotPulse: {
+          "0%, 100%": { transform: "scale(1)" },
+          "50%": { transform: "scale(1.5)" },
+        },
+      },
     },
   },
   plugins: [],

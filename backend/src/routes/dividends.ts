@@ -54,7 +54,24 @@ export async function dividendRoutes(app: FastifyInstance) {
     };
   }>(
     "/start",
-    { preHandler: [requireWalletAuth] },
+    {
+      preHandler: [requireWalletAuth],
+      schema: {
+        body: {
+          type: "object",
+          required: ["creatorId", "quarter", "year", "periodStart", "periodEnd", "payoutPct", "declaredRevenueUsdc"],
+          properties: {
+            creatorId: { type: "string", minLength: 1 },
+            quarter: { type: "number", minimum: 1, maximum: 4 },
+            year: { type: "number", minimum: 2020, maximum: 2100 },
+            periodStart: { type: "string", minLength: 1 },
+            periodEnd: { type: "string", minLength: 1 },
+            payoutPct: { type: "number", minimum: 0, maximum: 100 },
+            declaredRevenueUsdc: { type: "string", minLength: 1 },
+          },
+        },
+      },
+    },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const wallet = req.wallet!;

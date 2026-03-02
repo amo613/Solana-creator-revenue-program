@@ -196,7 +196,19 @@ export async function creatorRoutes(app: FastifyInstance) {
       handle: string;
       displayName: string;
     };
-  }>("/init", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+  }>("/init", {
+    preHandler: [requireWalletAuth],
+    schema: {
+      body: {
+        type: "object",
+        required: ["handle", "displayName"],
+        properties: {
+          handle: { type: "string", minLength: 1, maxLength: 50, pattern: "^[a-zA-Z0-9_]+$" },
+          displayName: { type: "string", minLength: 1, maxLength: 100 },
+        },
+      },
+    },
+  }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
     const wallet = req.wallet!;
     const { handle, displayName } = request.body;
@@ -232,7 +244,20 @@ export async function creatorRoutes(app: FastifyInstance) {
       displayName: string;
       offeredPct: number;
     };
-  }>("/register", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+  }>("/register", {
+    preHandler: [requireWalletAuth],
+    schema: {
+      body: {
+        type: "object",
+        required: ["handle", "displayName", "offeredPct"],
+        properties: {
+          handle: { type: "string", minLength: 1, maxLength: 50, pattern: "^[a-zA-Z0-9_]+$" },
+          displayName: { type: "string", minLength: 1, maxLength: 100 },
+          offeredPct: { type: "number", minimum: 5, maximum: 50 },
+        },
+      },
+    },
+  }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
     const wallet = req.wallet!;
     const { handle, displayName, offeredPct } = request.body;
@@ -281,11 +306,15 @@ export async function creatorRoutes(app: FastifyInstance) {
     Params: { id: string };
   }>(
     "/:id/connect-youtube",
-    // auth should ideally be checked here, but since it's a redirect it might be easier via frontend setting state
+    { preHandler: [requireWalletAuth] },
     async (request, reply) => {
+      const req = request as AuthenticatedRequest;
       const { id } = request.params;
       const creator = await prisma.creator.findUnique({ where: { id } });
       if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) {
+        return reply.code(403).send({ error: "Not your creator profile" });
+      }
 
       const url = getYouTubeAuthUrl(id);
       return reply.redirect(url);
@@ -384,12 +413,13 @@ export async function creatorRoutes(app: FastifyInstance) {
     }
   );
 
-  app.get<{ Params: { id: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { contentType?: string } }>(
     "/:id/upload-url",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const { id } = request.params;
+      const contentType = request.query.contentType || "application/pdf";
 
       const creator = await prisma.creator.findUnique({ where: { id } });
       if (!creator) {
@@ -399,10 +429,15 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: "Not your creator profile" });
       }
 
-      const key = `revenue-proofs/${id}/${Date.now()}.pdf`;
-      const uploadUrl = await getPresignedUploadUrl(key, "application/pdf");
-
-      return { uploadUrl, key };
+      const ext = contentType.split("/").pop() || "pdf";
+      const key = `revenue-proofs/${id}/${Date.now()}.${ext}`;
+      try {
+        const uploadUrl = await getPresignedUploadUrl(key, contentType);
+        return { uploadUrl, key };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return reply.code(400).send({ error: msg });
+      }
     }
   );
 
@@ -411,7 +446,18 @@ export async function creatorRoutes(app: FastifyInstance) {
     Body: { offeredPct: number };
   }>(
     "/:id/set-offered-pct",
-    { preHandler: [requireWalletAuth] },
+    {
+      preHandler: [requireWalletAuth],
+      schema: {
+        body: {
+          type: "object",
+          required: ["offeredPct"],
+          properties: {
+            offeredPct: { type: "number", minimum: 5, maximum: 50 },
+          },
+        },
+      },
+    },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const { id } = request.params;

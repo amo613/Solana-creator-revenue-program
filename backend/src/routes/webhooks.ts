@@ -68,7 +68,7 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
   const [creators, existingTrades] = await Promise.all([
     prisma.creator.findMany({
       where: { tokenMint: { in: [...allMints] } },
-      select: { tokenMint: true, walletAddress: true, status: true },
+      select: { tokenMint: true, walletAddress: true, status: true, poolStatePda: true, raydiumPoolId: true },
     }),
     prisma.tradeEvent.findMany({
       where: { txSignature: { in: [...allSignatures] } },
@@ -89,16 +89,22 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
       const creator = creatorByMint.get(transfer.mint);
       if (!creator) continue;
 
-      const isBuy = transfer.toUserAccount !== creator.walletAddress;
+      const internalAddrs = new Set([creator.walletAddress]);
+      if (creator.poolStatePda) internalAddrs.add(creator.poolStatePda);
+      if (creator.raydiumPoolId) internalAddrs.add(creator.raydiumPoolId);
+
+      const isBuy = !internalAddrs.has(transfer.toUserAccount);
+      const traderWallet = isBuy ? transfer.toUserAccount : transfer.fromUserAccount;
+
       const solTransfer = event.nativeTransfers?.find(
         (nt) =>
-          nt.fromUserAccount === transfer.fromUserAccount ||
-          nt.toUserAccount === transfer.fromUserAccount
+          nt.fromUserAccount === traderWallet ||
+          nt.toUserAccount === traderWallet
       );
 
       toCreate.push({
         creatorMint: transfer.mint,
-        traderWallet: isBuy ? transfer.toUserAccount : transfer.fromUserAccount,
+        traderWallet,
         isBuy,
         tokenAmount: BigInt(Math.floor(transfer.tokenAmount)),
         solAmount: BigInt(solTransfer?.amount || 0),
