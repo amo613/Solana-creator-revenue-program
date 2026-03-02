@@ -54,7 +54,12 @@ export function useAuth() {
 }
 
 export function useCreators(page = 1) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<{
+    creators: api.CreatorSummary[];
+    total: number;
+    page: number;
+    pages: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,8 +147,15 @@ export function useCreatorMe() {
   return { data, loading, error, refetch };
 }
 
+export interface PriceData {
+  mint: string;
+  pricePerToken: string;
+  phase: string | null;
+  timestamp: string | null;
+}
+
 export function usePrice(mint: string | null) {
-  const [price, setPrice] = useState<any>(null);
+  const [price, setPrice] = useState<PriceData | null>(null);
 
   useEffect(() => {
     if (!mint) {
@@ -151,13 +163,14 @@ export function usePrice(mint: string | null) {
       return;
     }
     let cancelled = false;
-    const apply = (p: any) => {
+    const apply = (p: PriceData) => {
       if (!cancelled) setPrice(p);
     };
-    api.getPrice(mint).then(apply).catch((e) => { if (!cancelled) console.error(e); });
+    api.getPrice(mint).then(apply).catch((e: unknown) => { if (!cancelled) console.error(e); });
 
     const interval = setInterval(() => {
-      api.getPrice(mint).then(apply).catch((e) => { if (!cancelled) console.error(e); });
+      if (document.hidden) return;
+      api.getPrice(mint).then(apply).catch((e: unknown) => { if (!cancelled) console.error(e); });
     }, 5000);
 
     return () => {
@@ -169,8 +182,14 @@ export function usePrice(mint: string | null) {
   return price;
 }
 
+export interface HoldersData {
+  mint: string;
+  holders: { wallet: string; balanceRaw: string; label: string | null }[];
+  totalHolders: number;
+}
+
 export function useHolders(mint: string | null) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<HoldersData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -197,8 +216,22 @@ export function useHolders(mint: string | null) {
 
 const TRADE_HISTORY_POLL_MS = 5000;
 
+export interface TradeHistoryData {
+  mint: string;
+  trades: {
+    pricePerToken: string;
+    tokenAmount: string;
+    solAmount: string;
+    isBuy: boolean;
+    timestamp: string;
+    phase: string;
+    txSignature: string;
+  }[];
+  count: number;
+}
+
 export function useTradeHistory(mint: string | null) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<TradeHistoryData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -211,6 +244,7 @@ export function useTradeHistory(mint: string | null) {
     let cancelled = false;
 
     const fetchHistory = () => {
+      if (document.hidden) return;
       api
         .getTradeHistory(mint)
         .then((res) => {
@@ -237,8 +271,17 @@ export function useTradeHistory(mint: string | null) {
   return { data, loading };
 }
 
+export interface TradingStatsData {
+  mint: string;
+  totalTrades: number;
+  volume24hLamports: string;
+  recentBuys: number;
+  recentSells: number;
+  presaleSharesSold: number;
+}
+
 export function useTradingStats(mint: string | null) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<TradingStatsData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -258,8 +301,26 @@ export function useTradingStats(mint: string | null) {
   return { data, loading };
 }
 
+export interface DividendRoundData {
+  id: string;
+  quarter: number;
+  year: number;
+  periodStart: string;
+  periodEnd: string;
+  verifiedRevenueUsdc: string | null;
+  payoutPct: number | null;
+  totalPayoutUsdc: string | null;
+  status: string;
+  snapshotAt: string | null;
+  fundedAt: string | null;
+  claimStartAt: string | null;
+  claimEndAt: string | null;
+  distributorPda: string | null;
+  createdAt: string;
+}
+
 export function useDividends(creatorId: string | null) {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<{ creatorId: string; rounds: DividendRoundData[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

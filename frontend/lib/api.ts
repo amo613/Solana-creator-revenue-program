@@ -113,18 +113,27 @@ export async function getCreator(handle: string) {
   return fetchAPI<Creator>(`/api/creators/${encodeURIComponent(handle)}`);
 }
 
+export interface CreatorByMint {
+  id: string;
+  handle: string;
+  displayName: string;
+  tokenMint: string;
+  status: string;
+  raydiumPoolId: string | null;
+}
+
 export async function getCreatorByMint(mint: string) {
-  return fetchAPI<{
-    id: string;
-    handle: string;
-    displayName: string;
-    tokenMint: string;
-    status: string;
-    raydiumPoolId: string | null;
-  }>(`/api/creators/by-mint/${encodeURIComponent(mint)}`).catch((e) => {
-    console.error("[API] getCreatorByMint failed:", e);
+  return fetchAPI<CreatorByMint>(`/api/creators/by-mint/${encodeURIComponent(mint)}`).catch(() => {
     return null;
   });
+}
+
+export async function getCreatorsByMints(mints: string[]) {
+  if (mints.length === 0) return {};
+  return fetchAPI<{ creators: Record<string, CreatorByMint> }>(
+    "/api/creators/by-mints",
+    { method: "POST", body: JSON.stringify({ mints }) }
+  ).then((r) => r.creators).catch(() => ({}));
 }
 
 export async function initCreator(data: {

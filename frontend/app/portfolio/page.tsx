@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { formatNumber, formatShares, shortenAddress } from "@/lib/format";
-import { getCreatorByMint } from "@/lib/api";
+import { getCreatorsByMints } from "@/lib/api";
 
 interface TokenHolding {
   mint: string;
@@ -48,12 +48,11 @@ export default function PortfolioPage() {
           })
           .filter((t) => t.balance !== "0" && parseFloat(t.balance) > 0);
 
-        const withCreators = await Promise.all(
-          tokens.map(async (t) => {
-            const creator = await getCreatorByMint(t.mint);
-            return { ...t, creator: creator ?? undefined };
-          })
-        );
+        const creatorsByMint = await getCreatorsByMints(tokens.map((t) => t.mint));
+        const withCreators = tokens.map((t) => ({
+          ...t,
+          creator: creatorsByMint[t.mint] ?? undefined,
+        }));
         setHoldings(withCreators);
       })
       .catch((e) => {

@@ -12,6 +12,7 @@ import {
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountInstruction,
 } from "@solana/spl-token";
+import logger from "../config/logger";
 import { getAdminKeypair, getProvider } from "../config/solana";
 
 function getTokenFactoryProgram(provider: AnchorProvider): Program {
@@ -81,7 +82,7 @@ export async function createCreatorToken(
     })
     .rpc();
 
-  console.log(`[Solana] createCreatorToken TX: ${tx}`);
+  logger.info(`[Solana] createCreatorToken TX: ${tx}`);
 
   return {
     mint: mintPda.toBase58(),
@@ -111,7 +112,7 @@ export async function setIpoPrice(
     })
     .rpc();
 
-  console.log(`[Solana] setIpoPrice TX: ${tx}`);
+  logger.info(`[Solana] setIpoPrice TX: ${tx}`);
   return tx;
 }
 
@@ -183,7 +184,7 @@ export async function launchIpo(
   const tx = new Transaction().add(ix1, ix2);
   const sig = await provider.sendAndConfirm(tx);
 
-  console.log(`[Solana] launchIpo TX: ${sig}`);
+  logger.info(`[Solana] launchIpo TX: ${sig}`);
 
   return {
     poolStatePda: poolStatePda.toBase58(),
@@ -248,7 +249,7 @@ export async function createDividendDistributor(params: {
 
   let txSig: string;
   if (existingAccount) {
-    console.log(
+    logger.info(
       `[Solana] Distributor PDA ${distributorPda.toBase58()} already exists on-chain, reusing it`
     );
     txSig = "reused-existing-pda";
@@ -275,7 +276,7 @@ export async function createDividendDistributor(params: {
       })
       .rpc();
 
-    console.log(`[Solana] new_distributor TX: ${txSig}`);
+    logger.info(`[Solana] new_distributor TX: ${txSig}`);
   }
 
   // Ensure the USDC vault ATA exists (idempotent — skip if already created)
@@ -297,12 +298,12 @@ export async function createDividendDistributor(params: {
     );
     const tx = new Transaction().add(vaultIx);
     await provider.sendAndConfirm(tx);
-    console.log(`[Solana] Created vault ATA for distributor`);
+    logger.info("[Solana] Created vault ATA for distributor");
   } else {
-    console.log(`[Solana] Vault ATA already exists, skipping creation`);
+    logger.info("[Solana] Vault ATA already exists, skipping creation");
   }
 
-  console.log(
+  logger.info(
     `[Solana] Distributor ready: PDA ${distributorPda.toBase58()}`
   );
 

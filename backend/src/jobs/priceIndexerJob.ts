@@ -1,4 +1,5 @@
 import { Queue, Worker } from "bullmq";
+import logger from "../config/logger";
 import redis from "../config/redis";
 import { redisConnectionOpts } from "../config/redis";
 import prisma from "../config/database";
@@ -46,7 +47,7 @@ export const priceIndexerWorker = new Worker(
           60
         );
       } catch (err: any) {
-        console.error("[PriceIndexer] Failed:", err.message);
+        logger.error({ err }, "[PriceIndexer] Failed");
       }
     }
   },

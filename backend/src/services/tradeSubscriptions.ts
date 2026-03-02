@@ -1,4 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
+import logger from "../config/logger";
 import prisma from "../config/database";
 import { connection, programIds } from "../config/solana";
 import { TOKEN_DECIMALS } from "../constants";
@@ -170,17 +171,17 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
                 ? new Date(tx.blockTime * 1000)
                 : new Date(),
             },
-            update: {}, // idempotent: bereits verarbeitete TX ignorieren (Reconnect/Replay)
+            update: {},
           });
 
-          // One trade per txSignature reicht – danach raus
+          // One trade per txSignature is enough
           break;
         }
       } catch (err) {
-        console.error(
-          "[TradeSubscriptions] Failed to process logs for signature",
-          logs.signature,
-          err
+        logger.error(
+          { err },
+          "[TradeSubscriptions] Failed to process logs for signature %s",
+          logs.signature
         );
       }
     },
@@ -190,9 +191,9 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
   if (resubscribeTimer) clearInterval(resubscribeTimer);
   resubscribeTimer = setInterval(() => {
     subscribeCreatorMarketLogs().catch((err) => {
-      console.error(
-        "[TradeSubscriptions] Failed to resubscribe logs:",
-        err?.message ?? err
+      logger.error(
+        { err },
+        "[TradeSubscriptions] Failed to resubscribe logs"
       );
     });
   }, RESUBSCRIBE_INTERVAL_MS);
@@ -201,9 +202,9 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
 /** Start Solana WebSocket-based subscriptions for trades (with periodic re-subscribe). */
 export function startTradeSubscriptions() {
   subscribeCreatorMarketLogs().catch((err) => {
-    console.error(
-      "[TradeSubscriptions] Failed to start logs subscription:",
-      err?.message ?? err
+    logger.error(
+      { err },
+      "[TradeSubscriptions] Failed to start logs subscription"
     );
   });
 }

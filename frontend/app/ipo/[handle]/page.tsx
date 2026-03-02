@@ -28,7 +28,14 @@ export default function IpoParticipationPage({
   async function handleBuy() {
     if (!creator?.tokenMint || !connected || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
     const numShares = parseInt(amount, 10) || 0;
-    if (numShares <= 0) return;
+    if (numShares <= 0) {
+      setTxError("Enter a valid number of shares (minimum 1)");
+      return;
+    }
+    if (creator.offeredShares && numShares > Number(creator.offeredShares)) {
+      setTxError(`Cannot buy more than ${Number(creator.offeredShares).toLocaleString()} offered shares`);
+      return;
+    }
     setTxError(null);
     setTxSig(null);
     setBuying(true);
@@ -123,7 +130,7 @@ export default function IpoParticipationPage({
           </div>
         </div>
 
-        {/* Progress bar: echte Verkaufsdaten (Anteil der angebotenen Shares verkauft) */}
+        {/* Progress bar: real sales data (share of offered shares sold) */}
         <div className="mt-6">
           <div className="flex justify-between text-sm text-white/40 mb-1">
             <span>IPO Progress</span>

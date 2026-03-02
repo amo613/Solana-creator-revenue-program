@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import logger from "../config/logger";
 import prisma from "../config/database";
 import { requireAdmin, AuthenticatedRequest } from "../middleware/auth";
 import { getCreatorValuation } from "../services/valuationService";
@@ -90,12 +91,10 @@ export async function adminRoutes(app: FastifyInstance) {
     }
 
     try {
-      console.log(
-        "[Admin] Creating token for creator:",
+      logger.info(
+        "[Admin] Creating token for creator: %s handle: %s symbol: %s",
         id,
-        "handle:",
         handle,
-        "symbol:",
         symbol
       );
       const result = await createCreatorToken(
@@ -104,7 +103,7 @@ export async function adminRoutes(app: FastifyInstance) {
         symbol,
         creator.offeredPct!
       );
-      console.log("[Admin] Token created, mint:", result.mint);
+      logger.info("[Admin] Token created, mint: %s", result.mint);
 
       const updated = await prisma.creator.update({
         where: { id },
@@ -115,15 +114,15 @@ export async function adminRoutes(app: FastifyInstance) {
 
       const { addMintToWebhook } = await import("../services/heliusWebhookService");
       addMintToWebhook(result.mint).catch((e) =>
-        console.warn("[Admin] Helius webhook add mint failed:", e?.message || e)
+        logger.warn({ err: e }, "[Admin] Helius webhook add mint failed")
       );
 
       return { success: true, mint: result.mint, creator: updated };
     } catch (err: any) {
       const details = err.message || String(err);
       const logs = err.logs ?? (Array.isArray(err.logs) ? err.logs : undefined);
-      if (logs?.length) console.error("[Admin] Create token logs:", logs);
-      console.error("[Admin] Token creation failed:", err);
+      if (logs?.length) logger.error({ logs }, "[Admin] Create token logs");
+      logger.error({ err }, "[Admin] Token creation failed");
       return reply.code(500).send({
         error: "Token creation failed",
         details,
@@ -180,7 +179,7 @@ export async function adminRoutes(app: FastifyInstance) {
       const e = err as { message?: string; logs?: unknown };
       const details = e.message || String(err);
       const logs = Array.isArray(e.logs) ? e.logs : undefined;
-      if (logs?.length) console.error("[Admin] Set price logs:", logs);
+      if (logs?.length) logger.error({ logs }, "[Admin] Set price logs");
       return reply.code(500).send({
         error: "Set IPO price failed",
         details,
@@ -229,7 +228,7 @@ export async function adminRoutes(app: FastifyInstance) {
     } catch (err: any) {
       const details = err.message || String(err);
       const logs = err.logs ?? (Array.isArray(err.logs) ? err.logs : undefined);
-      if (logs?.length) console.error("[Admin] Launch IPO logs:", logs);
+      if (logs?.length) logger.error({ logs }, "[Admin] Launch IPO logs");
       return reply.code(500).send({
         error: "IPO launch failed",
         details,

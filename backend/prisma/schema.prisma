@@ -123,9 +123,9 @@ model DividendRound {
   claims              DividendClaim[]
   createdAt           DateTime       @default(now())
 
+  @@unique([creatorId, quarter, year])
   @@index([creatorId])
   @@index([status])
-  @@index([creatorId, quarter, year])
 }
 
 enum DividendStatus {

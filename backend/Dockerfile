@@ -26,6 +26,6 @@ COPY --from=builder /app/prisma ./prisma
 
 USER appuser
 
-EXPOSE 8080
+EXPOSE 3001
 
 CMD ["sh", "-c", "npx prisma migrate deploy && npm start"]

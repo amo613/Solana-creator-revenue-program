@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import logger from "../config/logger";
 import prisma from "../config/database";
 import redis from "../config/redis";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
@@ -204,7 +205,7 @@ export async function dividendRoutes(app: FastifyInstance) {
         });
         return { instruction };
       } catch (err: any) {
-        console.error("[Dividends] buildFundDistributorInstruction failed:", err);
+        logger.error({ err }, "[Dividends] buildFundDistributorInstruction failed");
         return reply.code(500).send({ error: "Failed to build fund instruction" });
       }
     }
@@ -411,7 +412,7 @@ export async function dividendRoutes(app: FastifyInstance) {
         });
         return { instruction: ix };
       } catch (err: any) {
-        console.error("[Dividends] Failed to build claim instruction:", err);
+        logger.error({ err }, "[Dividends] Failed to build claim instruction");
         return reply
           .code(500)
           .send({ error: "Failed to build claim instruction" });

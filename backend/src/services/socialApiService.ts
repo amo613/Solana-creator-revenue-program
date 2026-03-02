@@ -1,4 +1,5 @@
 import axios from "axios";
+import logger from "../config/logger";
 
 export interface SocialMetrics {
   subscribers: number;
@@ -100,7 +101,7 @@ export async function fetchYouTubeMetrics(
       subscriberGrowthPctLastMonth: 0, // requires historical data comparison
     };
   } catch (err: any) {
-    console.error("[YouTube API]", err.message);
+    logger.error({ err }, "[YouTube API] Failed to fetch metrics");
     return null;
   }
 }
@@ -158,7 +159,7 @@ export async function fetchTwitchMetrics(
       subscriberGrowthPctLastMonth: 0,
     };
   } catch (err: any) {
-    console.error("[Twitch API]", err.message);
+    logger.error({ err }, "[Twitch API] Failed to fetch metrics");
     return null;
   }
 }
@@ -171,7 +172,7 @@ export async function fetchTikTokMetrics(
 
   // TikTok Display API requires OAuth user access token
   // Placeholder until OAuth flow is implemented
-  console.warn("[TikTok] API integration requires OAuth flow");
+  logger.warn("[TikTok] API integration requires OAuth flow");
   return null;
 }
 
@@ -183,6 +184,6 @@ export async function fetchInstagramMetrics(
 
   // Instagram Graph API requires user access token
   // Placeholder until OAuth flow is implemented
-  console.warn("[Instagram] API integration requires OAuth flow");
+  logger.warn("[Instagram] API integration requires OAuth flow");
   return null;
 }

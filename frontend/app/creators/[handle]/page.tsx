@@ -53,7 +53,14 @@ export default function CreatorTradingPage({
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
     const numShares = parseInt(ipoAmount, 10) || 0;
-    if (numShares <= 0) return;
+    if (numShares <= 0) {
+      setIpoError("Enter a valid number of shares (minimum 1)");
+      return;
+    }
+    if (creator.offeredShares && numShares > Number(creator.offeredShares)) {
+      setIpoError(`Cannot buy more than ${Number(creator.offeredShares).toLocaleString()} offered shares`);
+      return;
+    }
     setIpoError(null);
     setIpoSuccessSig(null);
     setIpoBuying(true);
@@ -163,8 +170,11 @@ export default function CreatorTradingPage({
       const raw = info.value.amount;
       const shares = Number(raw) / 1e6;
       if (shares > 0) {
+        // Account for 1% transfer fee: selling "max" means the on-chain
+        // transfer deducts 1%, so we reduce by 1% to avoid "insufficient balance" errors
+        const sellable = Math.floor(shares * 0.99 * 100) / 100;
         setUserSellBalanceShares(shares);
-        setAmmSellAmount(String(Math.floor(shares * 100) / 100));
+        setAmmSellAmount(String(sellable));
       } else {
         setAmmError("You have no shares to sell.");
       }

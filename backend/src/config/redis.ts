@@ -1,4 +1,5 @@
 import IORedis from "ioredis";
+import logger from "./logger";
 
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
 
@@ -11,11 +12,11 @@ const redis = new IORedis(redisUrl, {
 });
 
 redis.on("error", (err) => {
-  console.error("[Redis] Connection error:", err.message);
+  logger.error({ err }, "[Redis] Connection error");
 });
 
 redis.on("connect", () => {
-  console.log("[Redis] Connected");
+  logger.info("[Redis] Connected");
 });
 
 const parsedUrl = new URL(redisUrl);

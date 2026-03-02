@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import logger from "../config/logger";
 import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
@@ -110,6 +111,37 @@ export async function creatorRoutes(app: FastifyInstance) {
       }
 
       return creator;
+    }
+  );
+
+  app.post<{ Body: { mints: string[] } }>(
+    "/by-mints",
+    async (request, reply) => {
+      const { mints } = request.body || {};
+      if (!Array.isArray(mints) || mints.length === 0) {
+        return reply.code(400).send({ error: "mints must be a non-empty array" });
+      }
+      if (mints.length > 50) {
+        return reply.code(400).send({ error: "Max 50 mints per request" });
+      }
+
+      const creators = await prisma.creator.findMany({
+        where: { tokenMint: { in: mints } },
+        select: {
+          id: true,
+          handle: true,
+          displayName: true,
+          tokenMint: true,
+          status: true,
+          raydiumPoolId: true,
+        },
+      });
+
+      const byMint: Record<string, typeof creators[number]> = {};
+      for (const c of creators) {
+        if (c.tokenMint) byMint[c.tokenMint] = c;
+      }
+      return { creators: byMint };
     }
   );
 
@@ -283,7 +315,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error("YouTube Callback Error:", msg);
+        logger.error("[YouTube Callback] Error: %s", msg);
         return reply.code(500).send({ error: "Failed to authenticate YouTube" });
       }
     }
@@ -437,14 +469,14 @@ export async function creatorRoutes(app: FastifyInstance) {
         });
         const { addMintToWebhook } = await import("../services/heliusWebhookService");
         addMintToWebhook(result.mint).catch((e) =>
-          console.warn("[Creators] Helius webhook add mint failed:", e?.message || e)
+          logger.warn({ err: e }, "[Creators] Helius webhook add mint failed")
         );
         return { success: true, mint: result.mint, creator: updated };
       } catch (err: unknown) {
         const e = err as { message?: string; logs?: unknown };
         const details = e.message || String(err);
         const logs = Array.isArray(e.logs) ? e.logs : undefined;
-        if (logs?.length) console.error("[Creator] Create token logs:", logs);
+        if (logs?.length) logger.error({ logs }, "[Creator] Create token logs");
         return reply.code(500).send({
           error: "Token creation failed",
           details,

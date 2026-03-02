@@ -1,4 +1,5 @@
 import { PublicKey, SystemProgram } from "@solana/web3.js";
+import logger from "../config/logger";
 import prisma from "../config/database";
 import { getProvider } from "../config/solana";
 import { getCreatorMarketProgram } from "../services/solanaService";
@@ -100,12 +101,12 @@ async function runPendingMigrationsOnce(): Promise<void> {
             : null,
         },
       });
-      console.log("[IpoMonitor] Catch-up migration done for creator", creator.id);
+      logger.info("[IpoMonitor] Catch-up migration done for creator %s", creator.id);
     } catch (err: any) {
-      console.error(
-        "[IpoMonitor] Catch-up migration failed for",
-        creator.id,
-        err?.message ?? err
+      logger.error(
+        { err },
+        "[IpoMonitor] Catch-up migration failed for %s",
+        creator.id
       );
     }
   }
@@ -143,7 +144,7 @@ async function checkAndEndIposOnce(): Promise<void> {
     const ptRaw =
       globalConfig.platformTreasury ?? globalConfig.platform_treasury;
     if (!ptRaw) {
-      console.error(
+      logger.error(
         "[IpoMonitor] global_config has no platform_treasury configured"
       );
       return;
@@ -156,9 +157,9 @@ async function checkAndEndIposOnce(): Promise<void> {
       platformTreasury = new PublicKey(String(ptRaw));
     }
   } catch (err: any) {
-    console.error(
-      "[IpoMonitor] Failed to load GlobalConfig:",
-      err?.message ?? err
+    logger.error(
+      { err },
+      "[IpoMonitor] Failed to load GlobalConfig"
     );
     return;
   }
@@ -199,14 +200,11 @@ async function checkAndEndIposOnce(): Promise<void> {
 
       const creatorWalletPk = new PublicKey(creator.walletAddress);
 
-      console.log(
-        "[IpoMonitor] Ending presale for creator",
+      logger.info(
+        "[IpoMonitor] Ending presale for creator %s mint %s poolState %s reason %s",
         creator.id,
-        "mint",
         creator.tokenMint,
-        "poolState",
         creator.poolStatePda,
-        "reason",
         shouldEndBySoldOut ? "sold_out" : "time_elapsed"
       );
 
@@ -224,7 +222,7 @@ async function checkAndEndIposOnce(): Promise<void> {
 
       // Run Raydium migration immediately after presale ends (same flow as devnet-e2e Step 8).
       if (!creator.tokenMint) {
-        console.error("[IpoMonitor] Creator has no tokenMint, skipping migration", creator.id);
+        logger.error("[IpoMonitor] Creator has no tokenMint, skipping migration %s", creator.id);
       } else {
         try {
           const creatorMintPk = new PublicKey(creator.tokenMint);
@@ -234,18 +232,16 @@ async function checkAndEndIposOnce(): Promise<void> {
             marketProgram,
             provider
           );
-          console.log(
-            "[IpoMonitor] Raydium migration tx for creator",
+          logger.info(
+            "[IpoMonitor] Raydium migration tx for creator %s: %s",
             creator.id,
-            ":",
             migrateTx
           );
         } catch (migErr: any) {
-          console.error(
-            "[IpoMonitor] Raydium migration failed for creator",
-            creator.id,
-            "-",
-            migErr?.message ?? migErr
+          logger.error(
+            { err: migErr },
+            "[IpoMonitor] Raydium migration failed for creator %s",
+            creator.id
           );
           // Do not set LISTED if migration failed; next run will retry.
           continue;
@@ -289,12 +285,10 @@ async function checkAndEndIposOnce(): Promise<void> {
       }
 
       if (!migrated || !raydiumPoolId) {
-        console.warn(
-          "[IpoMonitor] Migration tx sent but PoolState not yet migrated for creator",
+        logger.warn(
+          "[IpoMonitor] Migration tx sent but PoolState not yet migrated for creator %s migratedToRaydium: %s raydiumPoolId: %s",
           creator.id,
-          "migratedToRaydium:",
           migrated,
-          "raydiumPoolId:",
           raydiumPoolId
         );
         // Do not flip status to LISTED yet; next job run (or the
@@ -310,20 +304,17 @@ async function checkAndEndIposOnce(): Promise<void> {
         },
       });
 
-      console.log(
-        "[IpoMonitor] Presale ended, migration done, DB updated for creator",
+      logger.info(
+        "[IpoMonitor] Presale ended, migration done, DB updated for creator %s migratedToRaydium: %s raydiumPoolId: %s",
         creator.id,
-        "migratedToRaydium:",
         migrated,
-        "raydiumPoolId:",
         raydiumPoolId
       );
     } catch (err: any) {
-      console.error(
-        "[IpoMonitor] Failed to process creator",
-        creator.id,
-        "-",
-        err?.message ?? err
+      logger.error(
+        { err },
+        "[IpoMonitor] Failed to process creator %s",
+        creator.id
       );
     }
   }
@@ -336,15 +327,15 @@ export function startIpoMonitorJob() {
 
   // Run once on startup to catch already-ended IPOs
   checkAndEndIposOnce().catch((err) => {
-    console.error(
-      "[IpoMonitor] Initial IPO scan failed:",
-      err?.message ?? err
+    logger.error(
+      { err },
+      "[IpoMonitor] Initial IPO scan failed"
     );
   });
 
   ipoMonitorTimer = setInterval(() => {
     checkAndEndIposOnce().catch((err) => {
-      console.error("[IpoMonitor] Periodic IPO scan failed:", err?.message ?? err);
+      logger.error({ err }, "[IpoMonitor] Periodic IPO scan failed");
     });
   }, IPO_MONITOR_INTERVAL_MS);
 }

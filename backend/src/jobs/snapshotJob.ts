@@ -1,6 +1,7 @@
 import { Queue, Worker } from "bullmq";
 import { PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
+import logger from "../config/logger";
 import { redisConnectionOpts } from "../config/redis";
 import redis from "../config/redis";
 import prisma from "../config/database";
@@ -22,7 +23,7 @@ export const snapshotWorker = new Worker(
     const { roundId } = job.data;
     const lockKey = `snapshot_lock:${roundId}`;
 
-    console.log(`[SnapshotJob] Processing round ${roundId}`);
+    logger.info(`[SnapshotJob] Processing round ${roundId}`);
 
     try {
       const round = await prisma.dividendRound.findUnique({
@@ -35,7 +36,7 @@ export const snapshotWorker = new Worker(
       }
 
       if (round.status !== "PENDING") {
-        console.log(`[SnapshotJob] Round ${roundId} is already ${round.status}, skipping`);
+        logger.info(`[SnapshotJob] Round ${roundId} is already ${round.status}, skipping`);
         return;
       }
 
@@ -56,10 +57,10 @@ export const snapshotWorker = new Worker(
       const creatorMint = new PublicKey(round.creator.tokenMint);
       const excludeWallets = [new PublicKey(round.creator.walletAddress)];
 
-      console.log(`[SnapshotJob] Taking holder snapshot for ${round.creator.handle}...`);
+      logger.info(`[SnapshotJob] Taking holder snapshot for ${round.creator.handle}...`);
       const holders = await takeHolderSnapshot(creatorMint, excludeWallets);
 
-      console.log(
+      logger.info(
         `[SnapshotJob] Found ${holders.length} holders for ${round.creator.handle}`
       );
 
@@ -78,7 +79,7 @@ export const snapshotWorker = new Worker(
         throw new Error("No eligible allocations after excluding creator wallet");
       }
 
-      console.log(`[SnapshotJob] ${allocations.length} allocations calculated, building Merkle tree...`);
+      logger.info(`[SnapshotJob] ${allocations.length} allocations calculated, building Merkle tree...`);
       const { root, proofs } = buildMerkleTree(allocations);
 
       for (const alloc of allocations) {
@@ -141,13 +142,13 @@ export const snapshotWorker = new Worker(
           );
 
           ipfsCid = res.data.IpfsHash;
-          console.log(`[SnapshotJob] Uploaded to IPFS: ${ipfsCid}`);
+          logger.info(`[SnapshotJob] Uploaded to IPFS: ${ipfsCid}`);
         } catch (err: any) {
-          console.error("[SnapshotJob] IPFS upload failed (non-fatal):", err.message);
+          logger.error({ err }, "[SnapshotJob] IPFS upload failed (non-fatal)");
         }
       }
 
-      console.log(`[SnapshotJob] Creating on-chain distributor for Q${round.quarter} ${round.year}...`);
+      logger.info(`[SnapshotJob] Creating on-chain distributor for Q${round.quarter} ${round.year}...`);
       const distributorResult = await createDividendDistributor({
         creatorMint: round.creator.tokenMint,
         creatorWallet: round.creator.walletAddress,
@@ -173,12 +174,12 @@ export const snapshotWorker = new Worker(
         },
       });
 
-      console.log(
+      logger.info(
         `[SnapshotJob] Done. ${allocations.length} allocations, root: ${root.toString("hex").slice(0, 16)}..., PDA: ${distributorResult.distributorPda}`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[SnapshotJob] FAILED for round ${roundId}: ${msg}`);
+      logger.error(`[SnapshotJob] FAILED for round ${roundId}: ${msg}`);
 
       // Release the lock so user can retry
       try {
@@ -208,7 +209,7 @@ export async function scheduleSnapshotJob() {
   await snapshotQueue.add("quarterly-snapshot", {}, {
     repeat: { pattern: "0 9 1 1,4,7,10 *" },
   });
-  console.log("[SnapshotJob] Scheduled quarterly");
+  logger.info("[SnapshotJob] Scheduled quarterly");
 }
 
 // Manual trigger for a specific round

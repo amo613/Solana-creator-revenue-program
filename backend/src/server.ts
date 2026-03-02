@@ -1,9 +1,11 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import logger from "./config/logger";
 import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
 import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
+import { scheduleSnapshotJob } from "./jobs/snapshotJob";
 import { ensureWebhook } from "./services/heliusWebhookService";
 import "./jobs/metricsJob";
 import "./jobs/snapshotJob";
@@ -18,7 +20,7 @@ async function main() {
   try {
     app = await buildApp();
   } catch (err) {
-    console.error("Failed to build app:", err);
+    logger.error({ err }, "Failed to build app");
     process.exit(1);
   }
 
@@ -45,6 +47,9 @@ async function main() {
     setImmediate(() => {
       Promise.resolve(startIpoMonitorJob()).catch((err) => {
         app.log.error("Failed to start IPO monitor job:", err);
+      });
+      scheduleSnapshotJob().catch((err) => {
+        app.log.error("Failed to schedule quarterly snapshot job:", err);
       });
     });
     setImmediate(() => {

@@ -1,4 +1,5 @@
 import { Queue, Worker } from "bullmq";
+import logger from "../config/logger";
 import { redisConnectionOpts } from "../config/redis";
 import prisma from "../config/database";
 import {
@@ -15,7 +16,7 @@ export const metricsQueue = new Queue(QUEUE_NAME, { connection: redisConnectionO
 export const metricsWorker = new Worker(
   QUEUE_NAME,
   async (job) => {
-    console.log("[MetricsJob] Starting daily metrics update");
+    logger.info("[MetricsJob] Starting daily metrics update");
 
     const creators = await prisma.creator.findMany({
       where: { status: { in: ["IPO_ACTIVE", "LISTED"] } },
@@ -103,16 +104,16 @@ export const metricsWorker = new Worker(
           }
         }
 
-        console.log(`[MetricsJob] Updated metrics for ${creator.handle}`);
+        logger.info(`[MetricsJob] Updated metrics for ${creator.handle}`);
       } catch (err: any) {
-        console.error(
-          `[MetricsJob] Failed for ${creator.handle}:`,
-          err.message
+        logger.error(
+          { err },
+          `[MetricsJob] Failed for ${creator.handle}`
         );
       }
     }
 
-    console.log(`[MetricsJob] Done. Processed ${creators.length} creators`);
+    logger.info(`[MetricsJob] Done. Processed ${creators.length} creators`);
   },
   { connection: redisConnectionOpts }
 );
@@ -122,5 +123,5 @@ export async function scheduleMetricsJob() {
   await metricsQueue.add("daily-update", {}, {
     repeat: { pattern: "0 3 * * *" },
   });
-  console.log("[MetricsJob] Scheduled daily at 03:00 UTC");
+  logger.info("[MetricsJob] Scheduled daily at 03:00 UTC");
 }

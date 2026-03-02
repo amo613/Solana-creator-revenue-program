@@ -1,5 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { NATIVE_MINT } from "@solana/spl-token";
+import logger from "../config/logger";
 import prisma from "../config/database";
 import { connection } from "../config/solana";
 import { TOKEN_DECIMALS } from "../constants";
@@ -204,6 +205,6 @@ export async function syncRecentTradesFromRpc(mint: string) {
       }
     }
   } catch (err) {
-    console.error(`[RPC Indexer] Error syncing trades for mint ${mint}:`, err);
+    logger.error({ err }, `[RPC Indexer] Error syncing trades for mint ${mint}`);
   }
 }

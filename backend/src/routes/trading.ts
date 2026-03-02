@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import logger from "../config/logger";
 import websocket from "@fastify/websocket";
 import prisma from "../config/database";
 import redis from "../config/redis";
@@ -140,7 +141,7 @@ export async function tradingRoutes(app: FastifyInstance) {
     // Raydium swaps (and late creator-market trades) are reflected in the
     // TradeEvent table. The history result itself is still short-cached.
     await syncRecentTradesFromRpc(mint).catch((e) =>
-      console.error("[History] RPC sync error:", e)
+      logger.error({ err: e }, "[History] RPC sync error")
     );
 
     const trades = await prisma.tradeEvent.findMany({
@@ -161,28 +162,21 @@ export async function tradingRoutes(app: FastifyInstance) {
       },
     });
 
-    // Always output price in lamports per 1 share (for chart and recent transactions).
-    // tokenAmount may be raw (6 decimals) or human (shares); handle both.
     const decimalsMultiplier = 10n ** BigInt(TOKEN_DECIMALS);
-    const RAW_THRESHOLD = 10n ** 9n; // ab ~1000 Shares raw
     const normalizedTrades = trades.map((t) => {
       let pricePerTokenLamports = t.pricePerToken;
       if (t.tokenAmount > 0n) {
-        if (t.tokenAmount >= RAW_THRESHOLD) {
-          // tokenAmount in Raw-Einheiten (6 Decimals): Lamports/Share = (solAmount * 1e6) / tokenAmount
-          pricePerTokenLamports =
-            (t.solAmount * decimalsMultiplier) / t.tokenAmount;
-        } else {
-          // tokenAmount in Human (Shares): Lamports/Share = solAmount / tokenAmount
-          pricePerTokenLamports = t.solAmount / t.tokenAmount;
-        }
+        // tokenAmount is always stored in raw units (6 decimals) by the indexer.
+        // Price per 1 human share = (solAmount * 10^decimals) / tokenAmountRaw
+        pricePerTokenLamports =
+          (t.solAmount * decimalsMultiplier) / t.tokenAmount;
       }
       return { ...t, pricePerToken: pricePerTokenLamports };
     });
 
     const result = { mint, trades: normalizedTrades, count: normalizedTrades.length };
     
-    // Kurzer Cache (3s) damit Live-Polling schnell neue Trades sieht
+    // Short cache (3s) so live-polling picks up new trades quickly
     const cachePayload = JSON.stringify(
       result,
       (_key, value) => (typeof value === "bigint" ? value.toString() : value)
@@ -282,7 +276,7 @@ export async function tradingRoutes(app: FastifyInstance) {
           totalHolders: topHoldersCount,
         };
       } catch (err: any) {
-        console.error("[Trading] Holders fetch error:", err?.message || err);
+        logger.error({ err }, "[Trading] Holders fetch error");
         return { mint, holders: [], totalHolders: 0 };
       }
     }
@@ -325,11 +319,7 @@ export async function tradingRoutes(app: FastifyInstance) {
       const buys = recentTrades.filter((t) => t.isBuy).length;
       const sells = recentTrades.filter((t) => !t.isBuy).length;
       const presaleSharesSoldRaw = presaleAgg._sum.tokenAmount ?? 0n;
-      // tokenAmount can be raw (6 decimals) or human; treat >= 1e9 as raw
-      const presaleSharesSold =
-        presaleSharesSoldRaw >= 1_000_000_000n
-          ? Number(presaleSharesSoldRaw / 1_000_000n)
-          : Number(presaleSharesSoldRaw);
+      const presaleSharesSold = Number(presaleSharesSoldRaw / BigInt(10 ** TOKEN_DECIMALS));
 
       return {
         mint,
@@ -342,42 +332,67 @@ export async function tradingRoutes(app: FastifyInstance) {
     }
   );
 
-  // WebSocket: Live price stream (with ping/pong and clean teardown)
+  // WebSocket: Live price stream
+  // Shared per-mint polling: one Redis read per mint, broadcast to all subscribers
   const WS_PING_INTERVAL_MS = 25_000;
   const WS_PONG_TIMEOUT_MS = 60_000;
+  const PRICE_POLL_INTERVAL_MS = 2000;
+
+  type WebSocketLike = { readyState: number; send: (data: string) => void; ping: () => void; terminate: () => void; on: (event: string, cb: (...args: any[]) => void) => void };
+  const mintSubscribers = new Map<string, { sockets: Set<WebSocketLike>; interval: NodeJS.Timeout }>();
+
+  function joinMintChannel(mint: string, socket: WebSocketLike) {
+    let channel = mintSubscribers.get(mint);
+    if (!channel) {
+      const sockets = new Set<WebSocketLike>();
+      const interval = setInterval(async () => {
+        const ch = mintSubscribers.get(mint);
+        if (!ch || ch.sockets.size === 0) return;
+        try {
+          const cached = await redis.get(`price:${mint}`);
+          if (!cached) return;
+          for (const s of ch.sockets) {
+            if (s.readyState === 1) s.send(cached);
+          }
+        } catch {
+          // ignore Redis errors
+        }
+      }, PRICE_POLL_INTERVAL_MS);
+      channel = { sockets, interval };
+      mintSubscribers.set(mint, channel);
+    }
+    channel.sockets.add(socket);
+  }
+
+  function leaveMintChannel(mint: string, socket: WebSocketLike) {
+    const channel = mintSubscribers.get(mint);
+    if (!channel) return;
+    channel.sockets.delete(socket);
+    if (channel.sockets.size === 0) {
+      clearInterval(channel.interval);
+      mintSubscribers.delete(mint);
+    }
+  }
 
   app.get(
     "/ws/:mint",
     { websocket: true },
     (socket, request) => {
       const { mint } = request.params as { mint: string };
-      let priceInterval: NodeJS.Timeout;
       let pingInterval: NodeJS.Timeout;
       let pongTimeout: NodeJS.Timeout | null = null;
       let lastPongAt = Date.now();
 
+      joinMintChannel(mint, socket as any);
+
       function clearAll() {
-        if (priceInterval) clearInterval(priceInterval);
+        leaveMintChannel(mint, socket as any);
         if (pingInterval) clearInterval(pingInterval);
         if (pongTimeout) clearTimeout(pongTimeout);
       }
 
-      socket.on("message", () => {
-        // Application-level messages are currently ignored; ping/pong is handled by ws frames
-      });
+      socket.on("message", () => {});
 
-      // Price broadcast every 2s
-      priceInterval = setInterval(async () => {
-        if (socket.readyState !== 1) return;
-        try {
-          const cached = await redis.get(`price:${mint}`);
-          if (cached && socket.readyState === 1) socket.send(cached);
-        } catch {
-          // ignore Redis errors in WS
-        }
-      }, 2000);
-
-      // Ping to keep connection alive and detect dead clients
       pingInterval = setInterval(() => {
         if (socket.readyState !== 1) return;
         socket.ping();
