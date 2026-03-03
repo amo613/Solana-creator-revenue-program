@@ -73,6 +73,30 @@ Configuration lives in `backend/src/middleware/arcjet.ts` (one place to adjust r
 
 ---
 
+## Fee structure
+
+All fees are enforced **on-chain** by the `creator-market` Anchor program — no trusted intermediary.
+
+### Presale (fixed-price IPO)
+| Recipient | Share |
+|---|---|
+| Creator wallet | **97.5%** of presale proceeds |
+| Platform treasury | **2.5%** of presale proceeds |
+
+### Secondary market (AMM bonding curve)
+The total trading fee is set in `GlobalConfig.fee_basis_points` (currently **1% = 100 BPS**). That 1% is split:
+
+| Recipient | Share of the 1% fee |
+|---|---|
+| Platform treasury | **0.5%** (50% of fee) |
+| Creator wallet | **0.5%** (50% of fee) — paid instantly on every trade |
+
+Creator fees are transferred **immediately** on every buy and sell transaction — no claim step required. The cumulative amount is also tracked in `PoolState.creator_revenue_accumulated` for analytics.
+
+> The fee split constants live in `programs/creator-market/src/constants.rs` (`TRADING_FEE_PLATFORM_SHARE_BPS`, `TRADING_FEE_CREATOR_SHARE_BPS`). The total fee cap is enforced at `MAX_FEE_BPS = 1000` (10%).
+
+---
+
 ## Future potential
 
 - **Multi-chain / multi-token** — support other chains or quote currencies alongside SOL/USDC.

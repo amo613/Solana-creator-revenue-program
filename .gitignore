@@ -1,38 +1,70 @@
-# Anchor / Solana
+# ─── Secrets & Environment ────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+!.env.*.example
+backend/.env
+frontend/.env.local
+frontend/.env.local.*
+
+# Solana keypairs / wallets  (never commit private keys)
+*.json
+!package.json
+!package-lock.json
+!tsconfig*.json
+!anchor.toml
+!Cargo.toml
+!Cargo.lock
+# Re-include specific IDL and config JSON under programs/
+programs/**/*.json
+!programs/**/Cargo.toml
+
+# ─── Anchor / Solana ──────────────────────────────────────────────────────────
 target/
 .anchor/
 test-ledger/
+.cargo/
 
-# Node
+# ─── Node ─────────────────────────────────────────────────────────────────────
 node_modules/
 dist/
 .next/
+.nuxt/
+out/
+build/
 
-# Environment
-.env
-.env.local
-.env.*.local
-backend/.env
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Prisma (migrations tracked in git for reproducible deployments)
-
-# Build artifacts
-*.js.map
-*.d.ts
-
-# Logs
+# ─── Logs ─────────────────────────────────────────────────────────────────────
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ─── Build artifacts ──────────────────────────────────────────────────────────
+*.js.map
+*.d.ts.map
+
+# ─── IDE ──────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# ─── OS ───────────────────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+
+# ─── Misc ─────────────────────────────────────────────────────────────────────
 EXPLAIN.md
+ROADMAP.md

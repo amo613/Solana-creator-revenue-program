@@ -7,7 +7,7 @@ pub struct DividendConfig {
 }
 
 impl DividendConfig {
-    pub const LEN: usize = 8 + 32 + 1 + 32; // discriminator + admin + bump + padding
+    pub const LEN: usize = 8 + 32 + 1 + 32; // discriminator + admin + bump + reserved (future expansion)
 }
 
 pub const DD_CONFIG_SEED: &[u8] = b"dd_config";

@@ -7,7 +7,7 @@ pub struct TokenFactoryConfig {
 }
 
 impl TokenFactoryConfig {
-    pub const LEN: usize = 8 + 32 + 1 + 32; // discriminator + admin + bump + padding
+    pub const LEN: usize = 8 + 32 + 1 + 32; // discriminator + admin + bump + reserved (future expansion)
 }
 
 pub const TF_CONFIG_SEED: &[u8] = b"tf_config";

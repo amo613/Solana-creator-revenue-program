@@ -4,6 +4,7 @@ import cookie from "@fastify/cookie";
 import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
+import websocket from "@fastify/websocket";
 
 import { creatorRoutes } from "./routes/creators";
 import { tradingRoutes } from "./routes/trading";
@@ -11,6 +12,7 @@ import { dividendRoutes } from "./routes/dividends";
 import { adminRoutes } from "./routes/admin";
 import { authRoutes } from "./routes/auth";
 import { webhookRoutes } from "./routes/webhooks";
+import { activityRoutes } from "./routes/activity";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -84,6 +86,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook("onRequest", arcjetProtection);
   app.addHook("onRequest", csrfProtection);
 
+  // Register websocket support once at root level (shared by trading + activity routes)
+  await app.register(websocket);
+
   app.setErrorHandler((error, request, reply) => {
     request.log.error(error);
     const statusCode = error.statusCode ?? 500;
@@ -112,6 +117,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(dividendRoutes, { prefix: "/api/dividends" });
   await app.register(adminRoutes, { prefix: "/api/admin" });
   await app.register(webhookRoutes, { prefix: "/api/webhooks" });
+  await app.register(activityRoutes, { prefix: "/api/activity" });
 
   return app;
 }

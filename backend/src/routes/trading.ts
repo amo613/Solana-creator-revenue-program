@@ -1,6 +1,5 @@
 import { FastifyInstance } from "fastify";
 import logger from "../config/logger";
-import websocket from "@fastify/websocket";
 import prisma from "../config/database";
 import redis from "../config/redis";
 import { connection } from "../config/solana";
@@ -19,7 +18,6 @@ const RAYDIUM_VAULT_AUTHORITY = PublicKey.findProgramAddressSync(
 )[0];
 
 export async function tradingRoutes(app: FastifyInstance) {
-  await app.register(websocket);
 
   app.get<{ Params: { mint: string } }>(
     "/:mint/price",
@@ -53,18 +51,18 @@ export async function tradingRoutes(app: FastifyInstance) {
 
       const price = latestTrade
         ? {
-            mint,
-            pricePerToken: latestTrade.pricePerToken.toString(),
-            phase: latestTrade.phase,
-            timestamp: latestTrade.timestamp,
-          }
+          mint,
+          pricePerToken: latestTrade.pricePerToken.toString(),
+          phase: latestTrade.phase,
+          timestamp: latestTrade.timestamp,
+        }
         : creator?.ipoPricePerShareLamports != null
           ? {
-              mint,
-              pricePerToken: creator.ipoPricePerShareLamports.toString(),
-              phase: "PRESALE",
-              timestamp: null,
-            }
+            mint,
+            pricePerToken: creator.ipoPricePerShareLamports.toString(),
+            phase: "PRESALE",
+            timestamp: null,
+          }
           : { mint, pricePerToken: "0", phase: null, timestamp: null };
 
       await redis.set(`price:${mint}`, JSON.stringify(price), "EX", 10);
@@ -175,7 +173,7 @@ export async function tradingRoutes(app: FastifyInstance) {
     });
 
     const result = { mint, trades: normalizedTrades, count: normalizedTrades.length };
-    
+
     // Short cache (3s) so live-polling picks up new trades quickly
     const cachePayload = JSON.stringify(
       result,
@@ -391,7 +389,7 @@ export async function tradingRoutes(app: FastifyInstance) {
         if (pongTimeout) clearTimeout(pongTimeout);
       }
 
-      socket.on("message", () => {});
+      socket.on("message", () => { });
 
       pingInterval = setInterval(() => {
         if (socket.readyState !== 1) return;

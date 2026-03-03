@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { WalletProviderWrapper } from "./providers";
 import Navbar from "@/components/Navbar";
+import dynamic from "next/dynamic";
+
+const ActivityTicker = dynamic(() => import("@/components/ActivityTicker"), { ssr: false });
 
 export const metadata: Metadata = {
   title: "Creator Economy — Invest in Creators",
@@ -19,6 +22,7 @@ export default function RootLayout({
       <body className="antialiased">
         <WalletProviderWrapper>
           <Navbar />
+          <ActivityTicker />
           <main className="min-h-[calc(100vh-4rem)]">{children}</main>
           <footer className="border-t border-white/10 py-8 text-center text-white/40 text-sm">
             Creator Economy &copy; {new Date().getFullYear()} &mdash; Powered by

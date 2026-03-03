@@ -64,3 +64,110 @@ body {
 .wallet-adapter-modal-wrapper {
   @apply !bg-[#0c0c1c] !border !border-white/10;
 }
+
+/* ─── Activity Ticker ───────────────────────────────────────────────────────── */
+@keyframes ticker-scroll {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.activity-ticker-bar {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  background: rgba(8, 8, 18, 0.95);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  position: sticky;
+  top: 64px; /* below 4rem navbar */
+  z-index: 40;
+  user-select: none;
+}
+
+.activity-ticker-live {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #4ade80;
+  white-space: nowrap;
+  border-right: 1px solid rgba(255,255,255,0.08);
+  flex-shrink: 0;
+  height: 100%;
+}
+
+.activity-ticker-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.activity-ticker-dot.connected {
+  background: #4ade80;
+  box-shadow: 0 0 6px #4ade80;
+  animation: dot-pulse 2s ease-in-out infinite;
+}
+.activity-ticker-dot.disconnected {
+  background: #f87171;
+}
+@keyframes dot-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+
+.activity-ticker-mask {
+  flex: 1;
+  overflow: hidden;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.activity-ticker-track {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  animation: ticker-scroll 60s linear infinite;
+  will-change: transform;
+}
+.activity-ticker-track:hover {
+  animation-play-state: paused;
+}
+
+.activity-ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.activity-ticker-sep {
+  font-size: 5px;
+  color: rgba(255,255,255,0.2);
+}
+
+.activity-ticker-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.activity-ticker-text {
+  font-size: 11px;
+  color: rgba(255,255,255,0.75);
+  letter-spacing: 0.01em;
+}
+
+.activity-ticker-time {
+  font-size: 10px;
+  color: rgba(255,255,255,0.3);
+  min-width: 20px;
+  text-align: right;
+}

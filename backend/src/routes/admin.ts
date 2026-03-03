@@ -10,6 +10,7 @@ import {
 } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 import { getSolPriceUsd } from "../utils/solPrice";
+import { publishActivity } from "../services/activityFeed";
 
 export async function adminRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
@@ -223,6 +224,15 @@ export async function adminRoutes(app: FastifyInstance) {
           ipoEndAt: new Date(endTs * 1000),
         },
       });
+
+      // Publish IPO launch to activity feed
+      publishActivity({
+        type: "IPO_LAUNCHED",
+        handle: updated.handle,
+        label: `@${updated.handle}`,
+        detail: `${updated.displayName} just launched their IPO`,
+        timestamp: Date.now(),
+      }).catch(() => { });
 
       return { success: true, creator: updated, poolStatePda: result.poolStatePda };
     } catch (err: any) {

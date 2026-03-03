@@ -5,6 +5,7 @@ import prisma from "../config/database";
 import { connection } from "../config/solana";
 import { TOKEN_DECIMALS } from "../constants";
 import redis from "../config/redis";
+import { publishActivity } from "./activityFeed";
 
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey(
   "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
@@ -172,6 +173,13 @@ export async function syncRecentTradesFromRpc(mint: string) {
           (solAmount * BigInt(decimalsMultiplier)) / tokenAmountRaw;
       }
 
+      // Check if this is a genuinely new trade before upserting
+      const existing = await prisma.tradeEvent.findUnique({
+        where: { txSignature: sig },
+        select: { txSignature: true },
+      });
+      const isNew = !existing;
+
       await prisma.tradeEvent.upsert({
         where: { txSignature: sig },
         create: {
@@ -197,6 +205,22 @@ export async function syncRecentTradesFromRpc(mint: string) {
           pricePerToken,
         },
       });
+
+      // Only publish to the activity feed for genuinely new trades
+      if (isNew) {
+        const solAmt = Number(solAmount) / 1e9;
+        const tokens = Number(tokenAmountRaw);
+        const phase = creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM";
+        publishActivity({
+          type: isBuy ? (phase === "PRESALE" ? "PRESALE_BUY" : "BUY") : "SELL",
+          handle: creator.handle,
+          label: `@${creator.handle}`,
+          detail: isBuy
+            ? `+${tokens.toLocaleString()} shares \u00b7 ${solAmt.toFixed(3)} SOL`
+            : `-${tokens.toLocaleString()} shares \u00b7 ${solAmt.toFixed(3)} SOL`,
+          timestamp: Date.now(),
+        }).catch(() => { });
+      }
 
       try {
         await redis.del(`price:${mint}`);

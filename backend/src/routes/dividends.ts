@@ -6,6 +6,7 @@ import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection, programIds } from "../config/solana";
 import { buildClaimInstruction, buildFundDistributorInstruction } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
+import { publishActivity } from "../services/activityFeed";
 
 function isValidDateString(s: string): boolean {
   const d = new Date(s);
@@ -533,7 +534,20 @@ export async function dividendRoutes(app: FastifyInstance) {
         return reply.code(409).send({ error: "Round was already funded (concurrent request)" });
       }
 
-      const updated = await prisma.dividendRound.findUnique({ where: { id: roundId } });
+      const updated = await prisma.dividendRound.findUnique({ where: { id: roundId }, include: { creator: true } });
+
+      // Broadcast to live activity feed
+      if (updated) {
+        const revenueUsdc = Number(updated.verifiedRevenueUsdc ?? 0n) / 1e6;
+        publishActivity({
+          type: "DIVIDEND_FUNDED",
+          handle: updated.creator.handle,
+          label: `@${updated.creator.handle}`,
+          detail: `Q${updated.quarter} ${updated.year} dividend funded · $${revenueUsdc.toLocaleString(undefined, { maximumFractionDigits: 0 })} USDC`,
+          timestamp: Date.now(),
+        }).catch(() => { });
+      }
+
       return { success: true, round: updated };
     }
   );

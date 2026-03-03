@@ -8,6 +8,7 @@ import { setIpoPrice, launchIpo, createCreatorToken } from "../services/solanaSe
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
+import { publishActivity } from "../services/activityFeed";
 
 export async function creatorRoutes(app: FastifyInstance) {
   app.get<{
@@ -220,7 +221,7 @@ export async function creatorRoutes(app: FastifyInstance) {
     const existing = await prisma.creator.findFirst({
       where: { OR: [{ handle }, { walletAddress: wallet }] },
     });
-    
+
     if (existing) {
       // Return existing creator so they can resume onboarding
       return existing;
@@ -337,7 +338,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         await handleYouTubeCallback(code, creatorId);
         // Ziehe direkt nach OAuth initial die Daten und speichere Metriken ab:
         await fetchYouTubeAnalytics(creatorId);
-        
+
         // Nach Erfolg an ein Frontend Success-Fenster oder Page weiterleiten
         // Im V1 geben wir einfach JSON zurück, idealerweise redirectet man zur Frontend-Seite
         const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
@@ -598,7 +599,7 @@ export async function creatorRoutes(app: FastifyInstance) {
       const creator = await prisma.creator.findUnique({ where: { id } });
       if (!creator) return reply.code(404).send({ error: "Creator not found" });
       if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
-      
+
       if (creator.status !== "VERIFIED_READY_FOR_IPO") {
         return reply.code(400).send({ error: "Price not calculated / not ready for IPO" });
       }
@@ -619,6 +620,15 @@ export async function creatorRoutes(app: FastifyInstance) {
             poolStatePda: result.poolStatePda,
           },
         });
+
+        // Publish IPO launch to activity feed
+        publishActivity({
+          type: "IPO_LAUNCHED",
+          handle: updated.handle,
+          label: `@${updated.handle}`,
+          detail: `${updated.displayName} just launched their IPO`,
+          timestamp: Date.now(),
+        }).catch(() => { });
 
         return { success: true, creator: updated, poolStatePda: result.poolStatePda };
       } catch (err: any) {

@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import redis from "../config/redis";
+import { publishActivity } from "../services/activityFeed";
 
 const HELIUS_AUTH_TOKEN = process.env.HELIUS_WEBHOOK_AUTH_TOKEN;
 
@@ -143,6 +144,27 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
         })
       )
     );
+
+    // Publish to live activity feed
+    for (const data of toCreate) {
+      const creator = creatorByMint.get(data.creatorMint as string);
+      const handle = creator?.walletAddress
+        ? data.creatorMint as string
+        : data.creatorMint as string;
+      const solAmt = Number(data.solAmount as bigint) / 1e9;
+      const tokens = Number(data.tokenAmount as bigint);
+      publishActivity({
+        type: data.isBuy
+          ? (data.phase === "PRESALE" ? "PRESALE_BUY" : "BUY")
+          : "SELL",
+        handle: handle.slice(0, 8) + "…",
+        label: handle.slice(0, 8) + "…",
+        detail: data.isBuy
+          ? `+${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`
+          : `-${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`,
+        timestamp: Date.now(),
+      }).catch(() => { });
+    }
   }
 
   const pipeline = redis.pipeline();

@@ -3,207 +3,331 @@ import logger from "../config/logger";
 import prisma from "../config/database";
 import { connection, programIds } from "../config/solana";
 import { TOKEN_DECIMALS } from "../constants";
+import { publishActivity } from "./activityFeed";
 
-const RESUBSCRIBE_INTERVAL_MS = 10 * 60 * 1000; // 10 min – re-subscribe to survive silent RPC drops
+// Raydium CPMM devnet — vault authority PDA is the owner of all pool token vaults
+const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
+const RAYDIUM_VAULT_AUTHORITY = PublicKey.findProgramAddressSync(
+  [Buffer.from("vault_and_lp_mint_auth_seed")],
+  RAYDIUM_CPMM_PROGRAM_ID
+)[0].toBase58();
 
-let logsSubscriptionId: number | null = null;
-let resubscribeTimer: ReturnType<typeof setInterval> | null = null;
+// ─────────────────────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────────────────────
 
-async function subscribeCreatorMarketLogs(): Promise<void> {
-  const creatorMarketProgramId = programIds.creatorMarket;
+interface CreatorInfo {
+  id: string;
+  handle: string;
+  tokenMint: string;
+  walletAddress: string;
+  poolStatePda: string | null;
+  raydiumPoolId: string | null;
+  status: string;
+}
 
-  if (logsSubscriptionId != null) {
-    try {
-      await connection.removeOnLogsListener(logsSubscriptionId);
-    } catch {
-      // ignore if already gone
+// ─────────────────────────────────────────────────────────────────────────────
+// State
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** creator-market program-wide subscription (covers presale/bonding-curve trades) */
+let creatorMarketSubId: number | null = null;
+
+/** Raydium-pool-specific subscriptions: raydiumPoolId → subscriptionId */
+const raydiumPoolSubs = new Map<string, number>();
+
+/** Re-subscribe timers */
+let creatorMarketResubTimer: ReturnType<typeof setInterval> | null = null;
+let poolDiscoveryTimer: ReturnType<typeof setInterval> | null = null;
+
+const RESUBSCRIBE_INTERVAL_MS = 10 * 60 * 1000; // re-subscribe every 10 min (survive silent drops)
+const POOL_DISCOVERY_INTERVAL_MS = 60 * 1000;    // check for newly-listed creators every 60s
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Parsing helpers (shared between both log handlers)
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function processSignatureForCreator(
+  signature: string,
+  creator: CreatorInfo
+): Promise<void> {
+  // Deduplicate
+  const existing = await prisma.tradeEvent.findUnique({
+    where: { txSignature: signature },
+    select: { txSignature: true },
+  });
+  if (existing) return;
+
+  const tx = await connection.getParsedTransaction(signature, {
+    maxSupportedTransactionVersion: 0,
+    commitment: "confirmed",
+  });
+  if (!tx || !tx.meta || tx.meta.err) return;
+
+  const mint = creator.tokenMint;
+  const preTokenBalances = tx.meta.preTokenBalances || [];
+  const postTokenBalances = tx.meta.postTokenBalances || [];
+
+  // Build owner → balance change map for this creator's mint
+  const tokenBalanceChanges = new Map<string, { pre: bigint; post: bigint }>();
+  for (const b of preTokenBalances) {
+    if (b.mint === mint && b.owner) {
+      const cur = tokenBalanceChanges.get(b.owner) ?? { pre: 0n, post: 0n };
+      cur.pre += BigInt(b.uiTokenAmount.amount || "0");
+      tokenBalanceChanges.set(b.owner, cur);
     }
-    logsSubscriptionId = null;
+  }
+  for (const b of postTokenBalances) {
+    if (b.mint === mint && b.owner) {
+      const cur = tokenBalanceChanges.get(b.owner) ?? { pre: 0n, post: 0n };
+      cur.post += BigInt(b.uiTokenAmount.amount || "0");
+      tokenBalanceChanges.set(b.owner, cur);
+    }
+  }
+  if (tokenBalanceChanges.size === 0) return;
+
+  const accountKeys = tx.transaction.message.accountKeys.map((k) =>
+    k.pubkey.toBase58()
+  );
+
+  // Internal addresses to skip (pools, vaults, Raydium vault authority)
+  const internalAddrs = new Set<string>();
+  if (creator.poolStatePda) internalAddrs.add(creator.poolStatePda);
+  if (creator.raydiumPoolId) internalAddrs.add(creator.raydiumPoolId);
+  internalAddrs.add(RAYDIUM_VAULT_AUTHORITY); // owner of all Raydium vault token accounts
+
+  // Pick the candidate with the largest absolute change (that isn't a pool/vault)
+  let bestOwner: string | null = null;
+  let bestDiff = 0n;
+
+  for (const [owner, change] of tokenBalanceChanges) {
+    if (internalAddrs.has(owner)) continue;
+    const diff = change.post - change.pre;
+    const abs = diff > 0n ? diff : -diff;
+    if (abs === 0n) continue;
+    if (abs > bestDiff) { bestDiff = abs; bestOwner = owner; }
+  }
+  if (!bestOwner || bestDiff === 0n) return;
+
+  const change = tokenBalanceChanges.get(bestOwner)!;
+  const isBuy = change.post > change.pre;
+  const tokenAmountRaw = isBuy ? change.post - change.pre : change.pre - change.post;
+
+  // SOL change for this owner
+  const accountIndex = accountKeys.findIndex((k) => k === bestOwner);
+  let solAmountRaw = 0;
+  if (accountIndex !== -1) {
+    const preSol = tx.meta.preBalances[accountIndex];
+    const postSol = tx.meta.postBalances[accountIndex];
+    let diffLamports = Math.abs(preSol - postSol);
+    if (accountIndex === 0) diffLamports = Math.max(0, diffLamports - (tx.meta.fee ?? 0));
+    solAmountRaw = diffLamports;
+  }
+  if (solAmountRaw === 0 && !(!isBuy)) return; // sells can have 0 SOL in simple cases
+
+  const solAmount = BigInt(solAmountRaw);
+  const decimalsMultiplier = 10 ** TOKEN_DECIMALS;
+  let pricePerToken = 0n;
+  if (tokenAmountRaw > 0n) {
+    pricePerToken = (solAmount * BigInt(decimalsMultiplier)) / tokenAmountRaw;
   }
 
-  logsSubscriptionId = connection.onLogs(
-    creatorMarketProgramId,
-    async (logs, context) => {
-      const signature = logs.signature;
+  const phase = creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM";
 
+  await prisma.tradeEvent.upsert({
+    where: { txSignature: signature },
+    create: {
+      creatorMint: mint,
+      traderWallet: bestOwner,
+      isBuy,
+      tokenAmount: tokenAmountRaw,
+      solAmount,
+      pricePerToken,
+      phase,
+      txSignature: signature,
+      slot: BigInt(tx.slot ?? 0),
+      timestamp: tx.blockTime != null ? new Date(tx.blockTime * 1000) : new Date(),
+    },
+    update: {},
+  });
+
+  // Publish to live activity feed
+  const solAmt = Number(solAmount) / 1e9;
+  const tokens = Number(tokenAmountRaw);
+  await publishActivity({
+    type: isBuy ? (phase === "PRESALE" ? "PRESALE_BUY" : "BUY") : "SELL",
+    handle: creator.handle,
+    label: `@${creator.handle}`,
+    detail: isBuy
+      ? `+${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`
+      : `-${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`,
+    timestamp: Date.now(),
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 1. Creator-market program subscription (presale / bonding-curve trades)
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function subscribeCreatorMarketLogs(): Promise<void> {
+  if (creatorMarketSubId != null) {
+    try { await connection.removeOnLogsListener(creatorMarketSubId); } catch { /* ignore */ }
+    creatorMarketSubId = null;
+  }
+
+  creatorMarketSubId = connection.onLogs(
+    programIds.creatorMarket,
+    async (logs) => {
+      if (logs.err) return;
+      const sig = logs.signature;
       try {
-        // Skip if we already have this tx recorded
-        const existing = await prisma.tradeEvent.findUnique({
-          where: { txSignature: signature },
-        });
-        if (existing) return;
-
-        const tx = await connection.getParsedTransaction(signature, {
+        // Fetch the parsed tx to identify which mints were touched
+        const tx = await connection.getParsedTransaction(sig, {
           maxSupportedTransactionVersion: 0,
           commitment: "confirmed",
         });
-
         if (!tx || !tx.meta || tx.meta.err) return;
 
-        const preTokenBalances = tx.meta.preTokenBalances || [];
-        const postTokenBalances = tx.meta.postTokenBalances || [];
-
-        if (
-          preTokenBalances.length === 0 &&
-          postTokenBalances.length === 0
-        ) {
-          return;
-        }
-
-        // Collect all unique mints touched in this transaction
+        // Collect all unique mints from token balance changes
         const mints = new Set<string>();
-        for (const b of preTokenBalances) {
+        for (const b of [...(tx.meta.preTokenBalances || []), ...(tx.meta.postTokenBalances || [])]) {
           if (b.mint) mints.add(b.mint);
         }
-        for (const b of postTokenBalances) {
-          if (b.mint) mints.add(b.mint);
-        }
+        if (mints.size === 0) return;
 
-        // Build a lookup for account index → pubkey
-        const accountKeys =
-          tx.transaction.message.accountKeys.map((k) =>
-            k.pubkey.toBase58()
+        // Only query creators whose token mint was actually touched in this tx
+        const creators = await prisma.creator.findMany({
+          where: {
+            tokenMint: { in: [...mints] },
+            status: { in: ["IPO_ACTIVE", "LISTED"] },
+          },
+          select: {
+            id: true, handle: true, tokenMint: true,
+            walletAddress: true, poolStatePda: true, raydiumPoolId: true, status: true,
+          },
+        });
+
+        for (const creator of creators) {
+          await processSignatureForCreator(sig, creator as CreatorInfo).catch((err) =>
+            logger.error({ err, sig }, "[TradeSubscriptions] creator-market parse error")
           );
-
-        for (const mint of mints) {
-          const creator = await prisma.creator.findUnique({
-            where: { tokenMint: mint },
-          });
-          if (!creator) continue;
-
-          // Map owner -> { pre_total, post_total } for this mint (sum over all token accounts per owner)
-          const tokenBalanceChanges = new Map<
-            string,
-            { pre: bigint; post: bigint }
-          >();
-
-          for (const b of preTokenBalances) {
-            if (b.mint === mint && b.owner) {
-              const cur = tokenBalanceChanges.get(b.owner) ?? { pre: 0n, post: 0n };
-              cur.pre += BigInt(b.uiTokenAmount.amount || "0");
-              tokenBalanceChanges.set(b.owner, cur);
-            }
-          }
-          for (const b of postTokenBalances) {
-            if (b.mint === mint && b.owner) {
-              const cur = tokenBalanceChanges.get(b.owner) ?? { pre: 0n, post: 0n };
-              cur.post += BigInt(b.uiTokenAmount.amount || "0");
-              tokenBalanceChanges.set(b.owner, cur);
-            }
-          }
-
-          // Find the wallet with the largest absolute token change
-          let bestOwner: string | null = null;
-          let bestDiff: bigint = 0n;
-
-          for (const [owner, change] of tokenBalanceChanges.entries()) {
-            // Ignore pool/state PDA itself
-            if (
-              owner === creator.poolStatePda ||
-              owner === creator.raydiumPoolId
-            )
-              continue;
-
-            const diff = change.post - change.pre;
-            const absDiff = diff > 0n ? diff : -diff;
-            if (absDiff === 0n) continue;
-
-            if (absDiff > bestDiff) {
-              bestDiff = absDiff;
-              bestOwner = owner;
-            }
-          }
-
-          if (!bestOwner || bestDiff === 0n) continue;
-
-          // Compute SOL change for this owner
-          const accountIndex = accountKeys.findIndex(
-            (k) => k === bestOwner
-          );
-
-          let solAmountRaw = 0;
-          if (accountIndex !== -1) {
-            const preSol = tx.meta.preBalances[accountIndex];
-            const postSol = tx.meta.postBalances[accountIndex];
-            let diffLamports = Math.abs(preSol - postSol);
-
-            // If they are the fee payer (index 0), subtract the fee
-            if (accountIndex === 0) {
-              diffLamports -= tx.meta.fee || 0;
-            }
-
-            solAmountRaw = Math.max(0, diffLamports);
-          }
-
-          if (solAmountRaw === 0) continue;
-
-          const change = tokenBalanceChanges.get(bestOwner)!;
-          const isBuy = change.post > change.pre;
-
-          const solAmount = BigInt(solAmountRaw);
-          const tokenAmountRaw = bestDiff;
-
-          const decimalsMultiplier = 10 ** TOKEN_DECIMALS;
-          let pricePerToken = 0n;
-          if (tokenAmountRaw > 0n) {
-            pricePerToken =
-              (solAmount * BigInt(decimalsMultiplier)) / tokenAmountRaw;
-          }
-
-          await prisma.tradeEvent.upsert({
-            where: { txSignature: signature },
-            create: {
-              creatorMint: mint,
-              traderWallet: bestOwner,
-              isBuy,
-              tokenAmount: tokenAmountRaw,
-              solAmount,
-              pricePerToken,
-              phase:
-                creator.status === "IPO_ACTIVE"
-                  ? "PRESALE"
-                  : "RAYDIUM",
-              txSignature: signature,
-              slot: BigInt(tx.slot ?? 0),
-              timestamp: tx.blockTime != null
-                ? new Date(tx.blockTime * 1000)
-                : new Date(),
-            },
-            update: {},
-          });
-
-          // One trade per txSignature is enough
-          break;
         }
       } catch (err) {
-        logger.error(
-          { err },
-          "[TradeSubscriptions] Failed to process logs for signature %s",
-          logs.signature
-        );
+        logger.error({ err, sig }, "[TradeSubscriptions] creator-market handler error");
+      }
+    },
+    "confirmed"
+  );
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2. Per-Raydium-pool subscriptions (LISTED creators, real-time Raydium swaps)
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function subscribeRaydiumPool(creator: CreatorInfo): Promise<void> {
+  if (!creator.raydiumPoolId) return;
+  const poolId = creator.raydiumPoolId;
+  if (raydiumPoolSubs.has(poolId)) return; // already subscribed
+
+  let poolPubkey: PublicKey;
+  try {
+    poolPubkey = new PublicKey(poolId);
+  } catch {
+    logger.warn(`[TradeSubscriptions] Invalid Raydium pool ID for ${creator.handle}: ${poolId}`);
+    return;
+  }
+
+  const subId = connection.onLogs(
+    poolPubkey,
+    async (logs) => {
+      if (logs.err) return;
+      const sig = logs.signature;
+      try {
+        await processSignatureForCreator(sig, creator);
+      } catch (err) {
+        logger.error({ err, sig, pool: poolId }, "[TradeSubscriptions] Raydium pool parse error");
       }
     },
     "confirmed"
   );
 
-  if (resubscribeTimer) clearInterval(resubscribeTimer);
-  resubscribeTimer = setInterval(() => {
-    subscribeCreatorMarketLogs().catch((err) => {
-      logger.error(
-        { err },
-        "[TradeSubscriptions] Failed to resubscribe logs"
-      );
-    });
-  }, RESUBSCRIBE_INTERVAL_MS);
+  raydiumPoolSubs.set(poolId, subId);
+  logger.info(`[TradeSubscriptions] Subscribed to Raydium pool ${poolId} (@${creator.handle})`);
 }
 
-/** Start Solana WebSocket-based subscriptions for trades (with periodic re-subscribe). */
-export function startTradeSubscriptions() {
-  subscribeCreatorMarketLogs().catch((err) => {
-    logger.error(
-      { err },
-      "[TradeSubscriptions] Failed to start logs subscription"
-    );
+async function unsubscribeRaydiumPool(raydiumPoolId: string): Promise<void> {
+  const subId = raydiumPoolSubs.get(raydiumPoolId);
+  if (subId == null) return;
+  try { await connection.removeOnLogsListener(subId); } catch { /* ignore */ }
+  raydiumPoolSubs.delete(raydiumPoolId);
+}
+
+/** Sync subscriptions with the DB — add new pools, remove stale ones. */
+async function syncRaydiumPoolSubscriptions(): Promise<void> {
+  const listed = await prisma.creator.findMany({
+    where: { status: "LISTED", raydiumPoolId: { not: null }, tokenMint: { not: null } },
+    select: {
+      id: true, handle: true, tokenMint: true,
+      walletAddress: true, poolStatePda: true, raydiumPoolId: true, status: true,
+    },
   });
+
+  const activePoolIds = new Set(listed.map((c) => c.raydiumPoolId!));
+
+  // Subscribe to any new pools
+  for (const creator of listed) {
+    await subscribeRaydiumPool(creator as CreatorInfo).catch((err) =>
+      logger.error({ err }, `[TradeSubscriptions] Failed to subscribe pool for @${creator.handle}`)
+    );
+  }
+
+  // Unsubscribe from pools that are no longer active
+  for (const poolId of raydiumPoolSubs.keys()) {
+    if (!activePoolIds.has(poolId)) {
+      await unsubscribeRaydiumPool(poolId);
+      logger.info(`[TradeSubscriptions] Unsubscribed stale Raydium pool ${poolId}`);
+    }
+  }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Public entry point
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function startTradeSubscriptions(): void {
+  // 1. Creator-market program (presale)
+  subscribeCreatorMarketLogs().catch((err) =>
+    logger.error({ err }, "[TradeSubscriptions] Failed to start creator-market subscription")
+  );
+
+  // Re-subscribe every 10 min to survive silent RPC WS drops
+  if (creatorMarketResubTimer) clearInterval(creatorMarketResubTimer);
+  creatorMarketResubTimer = setInterval(() => {
+    subscribeCreatorMarketLogs().catch((err) =>
+      logger.error({ err }, "[TradeSubscriptions] Failed to resubscribe creator-market")
+    );
+    // Also re-subscribe all Raydium pools on the same cadence
+    for (const [poolId, subId] of raydiumPoolSubs) {
+      connection.removeOnLogsListener(subId).catch(() => { });
+      raydiumPoolSubs.delete(poolId);
+    }
+    syncRaydiumPoolSubscriptions().catch((err) =>
+      logger.error({ err }, "[TradeSubscriptions] Failed to resubscribe Raydium pools")
+    );
+  }, RESUBSCRIBE_INTERVAL_MS);
+
+  // 2. Raydium pools — initial sync + periodic discovery for new creators
+  syncRaydiumPoolSubscriptions().catch((err) =>
+    logger.error({ err }, "[TradeSubscriptions] Failed initial Raydium pool sync")
+  );
+
+  if (poolDiscoveryTimer) clearInterval(poolDiscoveryTimer);
+  poolDiscoveryTimer = setInterval(() => {
+    syncRaydiumPoolSubscriptions().catch((err) =>
+      logger.error({ err }, "[TradeSubscriptions] Raydium pool discovery error")
+    );
+  }, POOL_DISCOVERY_INTERVAL_MS);
+
+  logger.info("[TradeSubscriptions] Started (creator-market + Raydium pool WS subscriptions)");
+}
