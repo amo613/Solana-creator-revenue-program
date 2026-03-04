@@ -636,4 +636,77 @@ export async function creatorRoutes(app: FastifyInstance) {
       }
     }
   );
+
+  // ── Pre-launch scheduling ──────────────────────────────────────────────────
+
+  app.post<{
+    Params: { id: string };
+    Body: { preLaunchAt: string; tagline?: string };
+  }>(
+    "/:id/schedule-pre-launch",
+    {
+      preHandler: [requireWalletAuth],
+      schema: {
+        body: {
+          type: "object",
+          required: ["preLaunchAt"],
+          properties: {
+            preLaunchAt: { type: "string" },
+            tagline: { type: "string", maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const { preLaunchAt: preLaunchAtStr, tagline } = request.body;
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
+      if (creator.status !== "VERIFIED_READY_FOR_IPO") {
+        return reply.code(400).send({ error: "Only available when status is VERIFIED_READY_FOR_IPO" });
+      }
+
+      const preLaunchAt = new Date(preLaunchAtStr);
+      if (isNaN(preLaunchAt.getTime())) {
+        return reply.code(400).send({ error: "Invalid preLaunchAt date" });
+      }
+      if (preLaunchAt <= new Date()) {
+        return reply.code(400).send({ error: "preLaunchAt must be in the future" });
+      }
+
+      const updated = await prisma.creator.update({
+        where: { id },
+        data: {
+          preLaunchEnabled: true,
+          preLaunchAt,
+          preLaunchTagline: tagline ?? null,
+        },
+      });
+
+      return { success: true, creator: updated };
+    }
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/:id/schedule-pre-launch",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your profile" });
+
+      const updated = await prisma.creator.update({
+        where: { id },
+        data: { preLaunchEnabled: false, preLaunchAt: null, preLaunchTagline: null },
+      });
+
+      return { success: true, creator: updated };
+    }
+  );
 }

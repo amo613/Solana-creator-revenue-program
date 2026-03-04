@@ -96,6 +96,9 @@ export interface Creator extends CreatorSummary {
   poolStatePda?: string | null;
   raydiumPoolId?: string | null;
   dividendRounds?: unknown[];
+  preLaunchEnabled?: boolean;
+  preLaunchAt?: string | null;
+  preLaunchTagline?: string | null;
 }
 
 export async function getCreators(page = 1, limit = 20, status?: string) {
@@ -182,6 +185,46 @@ export async function launchIpo(creatorId: string, durationSeconds?: number) {
       method: "POST",
       body: JSON.stringify(durationSeconds != null ? { durationSeconds } : {}),
     }
+  );
+}
+
+// Pre-launch
+export interface PreLaunchData {
+  handle: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  tagline?: string | null;
+  preLaunchAt: string;
+  subscriberCount: number;
+  status: string;
+}
+
+export async function getPreLaunch(handle: string): Promise<PreLaunchData | null> {
+  try {
+    return await fetchAPI<PreLaunchData>(`/api/pre-launch/${encodeURIComponent(handle)}`);
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribePreLaunch(handle: string, email: string) {
+  return fetchAPI<{ success: boolean; alreadySubscribed: boolean }>(
+    `/api/pre-launch/${encodeURIComponent(handle)}/subscribe`,
+    { method: "POST", body: JSON.stringify({ email }) }
+  );
+}
+
+export async function schedulePreLaunch(creatorId: string, preLaunchAt: string, tagline?: string) {
+  return fetchAPI<{ success: boolean; creator: Creator }>(
+    `/api/creators/${creatorId}/schedule-pre-launch`,
+    { method: "POST", body: JSON.stringify({ preLaunchAt, tagline }) }
+  );
+}
+
+export async function cancelPreLaunch(creatorId: string) {
+  return fetchAPI<{ success: boolean; creator: Creator }>(
+    `/api/creators/${creatorId}/schedule-pre-launch`,
+    { method: "DELETE" }
   );
 }
 

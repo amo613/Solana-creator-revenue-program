@@ -44,14 +44,20 @@ model Creator {
   ipoStartAt                  DateTime?
   ipoEndAt                    DateTime?
 
+  preLaunchEnabled  Boolean  @default(false)
+  preLaunchAt       DateTime?
+  preLaunchTagline  String?
+
   metrics                     CreatorMetrics[]
   dividendRounds              DividendRound[]
+  preLaunchSubscribers        PreLaunchSubscriber[]
 
   createdAt                   DateTime       @default(now())
   updatedAt                   DateTime       @updatedAt
 
   @@index([status])
   @@index([createdAt])
+  @@index([preLaunchEnabled, preLaunchAt])
 }
 
 enum CreatorStatus {
@@ -176,3 +182,19 @@ enum TradePhase {
   BONDING_CURVE
   RAYDIUM
 }
+
+model PreLaunchSubscriber {
+  id               String   @id @default(cuid())
+  creatorId        String
+  creator          Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  email            String
+  subscribedAt     DateTime @default(now())
+  notified24h      Boolean  @default(false)
+  notified1h       Boolean  @default(false)
+  notifiedLive     Boolean  @default(false)
+  unsubscribeToken String   @unique @default(cuid())
+
+  @@unique([creatorId, email])
+  @@index([creatorId])
+}
+
