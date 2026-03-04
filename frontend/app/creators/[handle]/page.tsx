@@ -22,6 +22,7 @@ import TradingPanel from "@/components/creators/TradingPanel";
 import CreatorInsightsCard from "@/components/creators/CreatorInsightsCard";
 import HoldersList from "@/components/creators/HoldersList";
 import TradeHistoryList from "@/components/creators/TradeHistoryList";
+import { useTradeEffect } from "@/components/TradeSuccessEffect";
 
 export default function CreatorTradingPage({
   params,
@@ -50,6 +51,7 @@ export default function CreatorTradingPage({
   const [balanceRefreshKey, setBalanceRefreshKey] = useState(0);
   const [maxLoading, setMaxLoading] = useState(false);
   const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
+  const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
 
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -69,6 +71,7 @@ export default function CreatorTradingPage({
       const sig = await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
       setIpoSuccessSig(sig);
       setIpoAmount("");
+      triggerEffect("buy", `✅ +${numShares.toLocaleString()} IPO Shares confirmed`, sig);
     } catch (e: any) {
       setIpoError(e?.message || String(e));
     } finally {
@@ -86,23 +89,24 @@ export default function CreatorTradingPage({
     try {
       const sig = creator.raydiumPoolId
         ? await sendRaydiumBuyTx(
-            connection,
-            wallet,
-            creator.tokenMint,
-            creator.raydiumPoolId,
-            solAmount,
-            slippageBps
-          )
+          connection,
+          wallet,
+          creator.tokenMint,
+          creator.raydiumPoolId,
+          solAmount,
+          slippageBps
+        )
         : await sendJupiterBuyTx(
-            connection,
-            wallet,
-            creator.tokenMint,
-            solAmount,
-            slippageBps
-          );
+          connection,
+          wallet,
+          creator.tokenMint,
+          solAmount,
+          slippageBps
+        );
       setAmmSig(sig);
       setAmmBuyAmount("");
       setBalanceRefreshKey((k) => k + 1);
+      triggerEffect("buy", `✅ Buy confirmed · ${solAmount} SOL`, sig);
     } catch (e: any) {
       setAmmError(e?.message || String(e));
     } finally {
@@ -129,23 +133,24 @@ export default function CreatorTradingPage({
     try {
       const sig = creator.raydiumPoolId
         ? await sendRaydiumSellTx(
-            connection,
-            wallet,
-            creator.tokenMint,
-            creator.raydiumPoolId,
-            numShares,
-            slippageBps
-          )
+          connection,
+          wallet,
+          creator.tokenMint,
+          creator.raydiumPoolId,
+          numShares,
+          slippageBps
+        )
         : await sendJupiterSellTx(
-            connection,
-            wallet,
-            creator.tokenMint,
-            numShares,
-            slippageBps
-          );
+          connection,
+          wallet,
+          creator.tokenMint,
+          numShares,
+          slippageBps
+        );
       setAmmSig(sig);
       setAmmSellAmount("");
       setBalanceRefreshKey((k) => k + 1);
+      triggerEffect("sell", `✅ Sell confirmed · ${numShares.toLocaleString()} shares`, sig);
     } catch (e: any) {
       const msg = e?.message || String(e);
       setAmmError(msg);
@@ -246,81 +251,84 @@ export default function CreatorTradingPage({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 mb-8">
-        <div className="w-16 h-16 rounded-full bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-2xl font-bold">
-          {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
-        </div>
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold">{creator.displayName}</h1>
-            <StatusBadge status={creator.status} />
+    <>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 mb-8">
+          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-2xl font-bold">
+            {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
           </div>
-          <p className="text-white/50">@{creator.handle}</p>
-        </div>
-        <div className="sm:ml-auto flex gap-3">
-          <Link
-            href={`/creators/${encodeURIComponent(creator.handle)}/dividends`}
-            className="btn-secondary text-sm"
-          >
-            Dividends
-          </Link>
-          {creator.tokenMint && (
-            <a
-              href={solscanTokenUrl(creator.tokenMint)}
-              target="_blank"
-              rel="noopener noreferrer"
+          <div>
+            <div className="flex items-center gap-3">
+              <h1 className="text-3xl font-bold">{creator.displayName}</h1>
+              <StatusBadge status={creator.status} />
+            </div>
+            <p className="text-white/50">@{creator.handle}</p>
+          </div>
+          <div className="sm:ml-auto flex gap-3">
+            <Link
+              href={`/creators/${encodeURIComponent(creator.handle)}/dividends`}
               className="btn-secondary text-sm"
             >
-              Solscan
-            </a>
-          )}
+              Dividends
+            </Link>
+            {creator.tokenMint && (
+              <a
+                href={solscanTokenUrl(creator.tokenMint)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary text-sm"
+              >
+                Solscan
+              </a>
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 card">
-          <PriceChart
-            chartRef={chartRef}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 card">
+            <PriceChart
+              chartRef={chartRef}
+              creator={creator}
+              price={price}
+              historyData={historyData}
+              historyLoading={historyLoading}
+            />
+          </div>
+          <TradingPanel
             creator={creator}
-            price={price}
-            historyData={historyData}
-            historyLoading={historyLoading}
+            ipoAmount={ipoAmount}
+            setIpoAmount={setIpoAmount}
+            ipoBuying={ipoBuying}
+            ipoError={ipoError}
+            ipoSuccessSig={ipoSuccessSig}
+            ammBuyAmount={ammBuyAmount}
+            setAmmBuyAmount={setAmmBuyAmount}
+            ammSellAmount={ammSellAmount}
+            setAmmSellAmount={setAmmSellAmount}
+            ammError={ammError}
+            ammSig={ammSig}
+            ammLoading={ammLoading}
+            userSellBalanceShares={userSellBalanceShares}
+            maxLoading={maxLoading}
+            onIpoBuy={handleIpoBuy}
+            onAmmBuy={handleAmmBuy}
+            onAmmSell={handleAmmSell}
+            onMaxSell={handleMaxSell}
+            ammErrorRef={ammErrorRef}
+            slippageBps={slippageBps}
+            onSlippageChange={setSlippageBps}
           />
         </div>
-        <TradingPanel
-          creator={creator}
-          ipoAmount={ipoAmount}
-          setIpoAmount={setIpoAmount}
-          ipoBuying={ipoBuying}
-          ipoError={ipoError}
-          ipoSuccessSig={ipoSuccessSig}
-          ammBuyAmount={ammBuyAmount}
-          setAmmBuyAmount={setAmmBuyAmount}
-          ammSellAmount={ammSellAmount}
-          setAmmSellAmount={setAmmSellAmount}
-          ammError={ammError}
-          ammSig={ammSig}
-          ammLoading={ammLoading}
-          userSellBalanceShares={userSellBalanceShares}
-          maxLoading={maxLoading}
-          onIpoBuy={handleIpoBuy}
-          onAmmBuy={handleAmmBuy}
-          onAmmSell={handleAmmSell}
-          onMaxSell={handleMaxSell}
-          ammErrorRef={ammErrorRef}
-          slippageBps={slippageBps}
-          onSlippageChange={setSlippageBps}
-        />
-      </div>
 
-      {/* Insights + Holders + Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
-        <CreatorInsightsCard creator={creator} />
-        <HoldersList holdersData={holdersData} holdersLoading={holdersLoading} />
-        <TradeHistoryList historyData={historyData} historyLoading={historyLoading} />
+        {/* Insights + Holders + Transactions */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+          <CreatorInsightsCard creator={creator} />
+          <HoldersList holdersData={holdersData} holdersLoading={holdersLoading} />
+          <TradeHistoryList historyData={historyData} historyLoading={historyLoading} />
+        </div>
       </div>
-    </div>
+      {tradePortal}
+    </>
   );
 }

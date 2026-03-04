@@ -19,6 +19,7 @@ import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 import { USDC_MINT } from "@/lib/solana/constants";
 import { confirmTransaction } from "@/lib/solana/confirmTx";
+import { useTradeEffect } from "@/components/TradeSuccessEffect";
 
 const USDC_DECIMALS = 6;
 
@@ -50,6 +51,7 @@ export default function DividendsPage({
   });
   const [starting, setStarting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
 
   const loading = creatorLoading || divLoading;
   const isCreator =
@@ -137,6 +139,9 @@ export default function DividendsPage({
         [roundId]: { ...(prev[roundId] || {}), claimed: true },
       }));
       mutateDividends?.();
+      // 🎉 Gold confetti on successful claim
+      const claimAmt = proofData[roundId]?.amount;
+      triggerEffect("dividend", claimAmt ? `🎉 ${formatUSDC(claimAmt)} USDC claimed!` : "🎉 Dividend claimed!", sig);
     } catch (err: any) {
       const msg = err?.message ?? String(err);
       console.error("Claim failed:", msg);
@@ -291,307 +296,310 @@ export default function DividendsPage({
   const rounds = dividendData?.rounds || [];
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <div className="flex items-center gap-3 mb-8">
-        <Link
-          href={`/creators/${encodeURIComponent(params?.handle ?? "")}`}
-          className="text-white/50 hover:text-white transition"
-        >
-          &larr; @{params.handle}
-        </Link>
-        <span className="text-white/20">/</span>
-        <h1 className="text-2xl font-bold">Dividends</h1>
-      </div>
-
-      {actionError && (
-        <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-start gap-2">
-          <span className="shrink-0 mt-0.5">&#9888;</span>
-          <div className="flex-1">
-            <p>{actionError}</p>
-            <button
-              onClick={() => setActionError(null)}
-              className="text-red-300 hover:text-white text-xs mt-1 underline"
-            >
-              Dismiss
-            </button>
-          </div>
+    <>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="flex items-center gap-3 mb-8">
+          <Link
+            href={`/creators/${encodeURIComponent(params?.handle ?? "")}`}
+            className="text-white/50 hover:text-white transition"
+          >
+            &larr; @{params.handle}
+          </Link>
+          <span className="text-white/20">/</span>
+          <h1 className="text-2xl font-bold">Dividends</h1>
         </div>
-      )}
 
-      {isCreator && (
-        <section className="card mb-8">
-          <h2 className="text-lg font-semibold mb-4">Creator: Manage dividend rounds</h2>
-          <p className="text-white/60 text-sm mb-4">
-            Start a round at least every quarter (or earlier to test). Prepare runs the holder snapshot and creates the on-chain distributor. Then fund it with USDC so holders can claim.
-          </p>
-          {!showNewRound ? (
-            <button
-              type="button"
-              onClick={() => setShowNewRound(true)}
-              className="btn-primary"
-            >
-              Start new dividend round
-            </button>
-          ) : (
-            <form onSubmit={handleStartRound} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm text-white/60 mb-1">Quarter</label>
-                  <select
-                    value={newRoundForm.quarter}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({
-                        ...f,
-                        quarter: parseInt(e.target.value, 10),
-                      }))
-                    }
-                    className="input w-full"
-                  >
-                    {[1, 2, 3, 4].map((q) => (
-                      <option key={q} value={q}>
-                        Q{q}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm text-white/60 mb-1">Year</label>
-                  <input
-                    type="number"
-                    min={2020}
-                    max={2030}
-                    value={newRoundForm.year}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({
-                        ...f,
-                        year: parseInt(e.target.value, 10) || f.year,
-                      }))
-                    }
-                    className="input w-full"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm text-white/60 mb-1">Period start</label>
-                  <input
-                    type="date"
-                    required
-                    value={newRoundForm.periodStart}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({ ...f, periodStart: e.target.value }))
-                    }
-                    className="input w-full"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm text-white/60 mb-1">Period end</label>
-                  <input
-                    type="date"
-                    required
-                    value={newRoundForm.periodEnd}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({ ...f, periodEnd: e.target.value }))
-                    }
-                    className="input w-full"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm text-white/60 mb-1">
-                    Payout % (share of revenue to distribute)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={newRoundForm.payoutPct}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({
-                        ...f,
-                        payoutPct: parseInt(e.target.value, 10) || 0,
-                      }))
-                    }
-                    className="input w-full"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm text-white/60 mb-1">
-                    Declared revenue this period (USDC)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    placeholder="e.g. 100"
-                    value={newRoundForm.declaredRevenueUsdc}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({
-                        ...f,
-                        declaredRevenueUsdc: e.target.value,
-                      }))
-                    }
-                    className="input w-full"
-                  />
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <button type="submit" disabled={starting} className="btn-primary">
-                  {starting ? "Creating…" : "Create round"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowNewRound(false)}
-                  className="btn-secondary"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
-
-      <section>
-        <h2 className="text-lg font-semibold mb-4">
-          {isCreator ? "Your rounds" : "Dividend rounds"}
-        </h2>
-        {rounds.length === 0 ? (
-          <div className="card text-center py-12">
-            <p className="text-white/50">
-              No dividend rounds yet for this creator
-            </p>
+        {actionError && (
+          <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-start gap-2">
+            <span className="shrink-0 mt-0.5">&#9888;</span>
+            <div className="flex-1">
+              <p>{actionError}</p>
+              <button
+                onClick={() => setActionError(null)}
+                className="text-red-300 hover:text-white text-xs mt-1 underline"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
-        ) : (
-          <div className="space-y-4">
-            {rounds.map((round: any) => (
-              <div key={round.id} className="card">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-3">
-                    <h3 className="font-semibold text-lg">
-                      Q{round.quarter} {round.year}
-                    </h3>
-                    <StatusBadge status={round.status} />
-                  </div>
-                  {round.claimEndAt && (
-                    <span className="text-sm text-white/40">
-                      {countdown(round.claimEndAt)} left to claim
-                    </span>
-                  )}
-                </div>
+        )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-4">
+        {isCreator && (
+          <section className="card mb-8">
+            <h2 className="text-lg font-semibold mb-4">Creator: Manage dividend rounds</h2>
+            <p className="text-white/60 text-sm mb-4">
+              Start a round at least every quarter (or earlier to test). Prepare runs the holder snapshot and creates the on-chain distributor. Then fund it with USDC so holders can claim.
+            </p>
+            {!showNewRound ? (
+              <button
+                type="button"
+                onClick={() => setShowNewRound(true)}
+                className="btn-primary"
+              >
+                Start new dividend round
+              </button>
+            ) : (
+              <form onSubmit={handleStartRound} className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <div className="text-white/40">Revenue</div>
-                    <div className="font-medium">
-                      {round.verifiedRevenueUsdc
-                        ? formatUSDC(round.verifiedRevenueUsdc)
-                        : "—"}
-                    </div>
+                    <label className="block text-sm text-white/60 mb-1">Quarter</label>
+                    <select
+                      value={newRoundForm.quarter}
+                      onChange={(e) =>
+                        setNewRoundForm((f) => ({
+                          ...f,
+                          quarter: parseInt(e.target.value, 10),
+                        }))
+                      }
+                      className="input w-full"
+                    >
+                      {[1, 2, 3, 4].map((q) => (
+                        <option key={q} value={q}>
+                          Q{q}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <div className="text-white/40">Payout %</div>
-                    <div className="font-medium">
-                      {round.payoutPct != null ? `${round.payoutPct}%` : "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-white/40">Total payout</div>
-                    <div className="font-medium">
-                      {round.totalPayoutUsdc
-                        ? formatUSDC(round.totalPayoutUsdc)
-                        : "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-white/40">Period</div>
-                    <div className="font-medium">
-                      {round.periodStart && round.periodEnd
-                        ? `${new Date(round.periodStart).toLocaleDateString()} – ${new Date(round.periodEnd).toLocaleDateString()}`
-                        : "—"}
-                    </div>
+                    <label className="block text-sm text-white/60 mb-1">Year</label>
+                    <input
+                      type="number"
+                      min={2020}
+                      max={2030}
+                      value={newRoundForm.year}
+                      onChange={(e) =>
+                        setNewRoundForm((f) => ({
+                          ...f,
+                          year: parseInt(e.target.value, 10) || f.year,
+                        }))
+                      }
+                      className="input w-full"
+                    />
                   </div>
                 </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm text-white/60 mb-1">Period start</label>
+                    <input
+                      type="date"
+                      required
+                      value={newRoundForm.periodStart}
+                      onChange={(e) =>
+                        setNewRoundForm((f) => ({ ...f, periodStart: e.target.value }))
+                      }
+                      className="input w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-white/60 mb-1">Period end</label>
+                    <input
+                      type="date"
+                      required
+                      value={newRoundForm.periodEnd}
+                      onChange={(e) =>
+                        setNewRoundForm((f) => ({ ...f, periodEnd: e.target.value }))
+                      }
+                      className="input w-full"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm text-white/60 mb-1">
+                      Payout % (share of revenue to distribute)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={newRoundForm.payoutPct}
+                      onChange={(e) =>
+                        setNewRoundForm((f) => ({
+                          ...f,
+                          payoutPct: parseInt(e.target.value, 10) || 0,
+                        }))
+                      }
+                      className="input w-full"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-white/60 mb-1">
+                      Declared revenue this period (USDC)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      required
+                      placeholder="e.g. 100"
+                      value={newRoundForm.declaredRevenueUsdc}
+                      onChange={(e) =>
+                        setNewRoundForm((f) => ({
+                          ...f,
+                          declaredRevenueUsdc: e.target.value,
+                        }))
+                      }
+                      className="input w-full"
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button type="submit" disabled={starting} className="btn-primary">
+                    {starting ? "Creating…" : "Create round"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewRound(false)}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
 
-                {isCreator && (
-                  <div className="pt-4 border-t border-white/10 flex flex-wrap gap-2">
-                    {round.status === "PENDING" && (
-                      <button
-                        onClick={() => handlePrepare(round.id)}
-                        disabled={!!preparing}
-                        className="btn-primary text-sm"
-                      >
-                        {preparing === round.id
-                          ? "Preparing…"
-                          : "Prepare (snapshot + create distributor)"}
-                      </button>
-                    )}
-                    {round.status === "SNAPSHOT_DONE" && (
-                      <button
-                        onClick={() => handleFund(round)}
-                        disabled={!!funding}
-                        className="btn-primary text-sm"
-                      >
-                        {funding === round.id
-                          ? "Funding…"
-                          : "Fund with USDC"}
-                      </button>
-                    )}
-                    {round.status === "FUNDED" && (
-                      <span className="text-green-400 text-sm">
-                        Funded — holders can claim
+        <section>
+          <h2 className="text-lg font-semibold mb-4">
+            {isCreator ? "Your rounds" : "Dividend rounds"}
+          </h2>
+          {rounds.length === 0 ? (
+            <div className="card text-center py-12">
+              <p className="text-white/50">
+                No dividend rounds yet for this creator
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {rounds.map((round: any) => (
+                <div key={round.id} className="card">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <h3 className="font-semibold text-lg">
+                        Q{round.quarter} {round.year}
+                      </h3>
+                      <StatusBadge status={round.status} />
+                    </div>
+                    {round.claimEndAt && (
+                      <span className="text-sm text-white/40">
+                        {countdown(round.claimEndAt)} left to claim
                       </span>
                     )}
                   </div>
-                )}
 
-                {publicKey && !isCreator && round.status === "FUNDED" && (
-                  <div className="mt-4 pt-4 border-t border-white/10">
-                    {!proofData[round.id] ? (
-                      <button
-                        onClick={() => loadProof(round.id)}
-                        className="btn-secondary text-sm"
-                      >
-                        Check my allocation
-                      </button>
-                    ) : proofData[round.id].error ? (
-                      <p className="text-white/40 text-sm">
-                        {proofData[round.id].error}
-                      </p>
-                    ) : (
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div>
-                          <span className="text-white/50 text-sm">
-                            Your claim:{" "}
-                          </span>
-                          <span className="font-semibold">
-                            {formatUSDC(proofData[round.id].amount)}
-                          </span>
-                        </div>
-                        {proofData[round.id].claimed ? (
-                          <span className="badge-green">Claimed</span>
-                        ) : (
-                          <button
-                            disabled={claiming === round.id}
-                            onClick={() => handleClaim(round)}
-                            className="btn-primary text-sm"
-                          >
-                            {claiming === round.id
-                              ? "Claiming…"
-                              : "Claim USDC"}
-                          </button>
-                        )}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-4">
+                    <div>
+                      <div className="text-white/40">Revenue</div>
+                      <div className="font-medium">
+                        {round.verifiedRevenueUsdc
+                          ? formatUSDC(round.verifiedRevenueUsdc)
+                          : "—"}
                       </div>
-                    )}
+                    </div>
+                    <div>
+                      <div className="text-white/40">Payout %</div>
+                      <div className="font-medium">
+                        {round.payoutPct != null ? `${round.payoutPct}%` : "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-white/40">Total payout</div>
+                      <div className="font-medium">
+                        {round.totalPayoutUsdc
+                          ? formatUSDC(round.totalPayoutUsdc)
+                          : "—"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-white/40">Period</div>
+                      <div className="font-medium">
+                        {round.periodStart && round.periodEnd
+                          ? `${new Date(round.periodStart).toLocaleDateString()} – ${new Date(round.periodEnd).toLocaleDateString()}`
+                          : "—"}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-    </div>
+
+                  {isCreator && (
+                    <div className="pt-4 border-t border-white/10 flex flex-wrap gap-2">
+                      {round.status === "PENDING" && (
+                        <button
+                          onClick={() => handlePrepare(round.id)}
+                          disabled={!!preparing}
+                          className="btn-primary text-sm"
+                        >
+                          {preparing === round.id
+                            ? "Preparing…"
+                            : "Prepare (snapshot + create distributor)"}
+                        </button>
+                      )}
+                      {round.status === "SNAPSHOT_DONE" && (
+                        <button
+                          onClick={() => handleFund(round)}
+                          disabled={!!funding}
+                          className="btn-primary text-sm"
+                        >
+                          {funding === round.id
+                            ? "Funding…"
+                            : "Fund with USDC"}
+                        </button>
+                      )}
+                      {round.status === "FUNDED" && (
+                        <span className="text-green-400 text-sm">
+                          Funded — holders can claim
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {publicKey && !isCreator && round.status === "FUNDED" && (
+                    <div className="mt-4 pt-4 border-t border-white/10">
+                      {!proofData[round.id] ? (
+                        <button
+                          onClick={() => loadProof(round.id)}
+                          className="btn-secondary text-sm"
+                        >
+                          Check my allocation
+                        </button>
+                      ) : proofData[round.id].error ? (
+                        <p className="text-white/40 text-sm">
+                          {proofData[round.id].error}
+                        </p>
+                      ) : (
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div>
+                            <span className="text-white/50 text-sm">
+                              Your claim:{" "}
+                            </span>
+                            <span className="font-semibold">
+                              {formatUSDC(proofData[round.id].amount)}
+                            </span>
+                          </div>
+                          {proofData[round.id].claimed ? (
+                            <span className="badge-green">Claimed</span>
+                          ) : (
+                            <button
+                              disabled={claiming === round.id}
+                              onClick={() => handleClaim(round)}
+                              className="btn-primary text-sm"
+                            >
+                              {claiming === round.id
+                                ? "Claiming…"
+                                : "Claim USDC"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+      {tradePortal}
+    </>
   );
 }

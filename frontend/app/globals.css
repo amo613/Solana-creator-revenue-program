@@ -10,11 +10,9 @@
 
 body {
   color: rgb(var(--foreground-rgb));
-  background: linear-gradient(
-    135deg,
-    rgb(var(--background-start-rgb)),
-    rgb(var(--background-end-rgb))
-  );
+  background: linear-gradient(135deg,
+      rgb(var(--background-start-rgb)),
+      rgb(var(--background-end-rgb)));
   min-height: 100vh;
 }
 
@@ -22,36 +20,47 @@ body {
   .card {
     @apply bg-white/5 border border-white/10 rounded-xl p-6 backdrop-blur-sm;
   }
+
   .card-hover {
     @apply card hover:bg-white/[0.08] hover:border-white/20 transition-all duration-200 cursor-pointer;
   }
+
   .btn-primary {
     @apply px-6 py-2.5 bg-primary-600 hover:bg-primary-700 rounded-lg font-semibold transition-all duration-200 text-white disabled:opacity-50 disabled:cursor-not-allowed;
   }
+
   .btn-secondary {
     @apply px-6 py-2.5 border border-white/20 hover:border-white/40 hover:bg-white/5 rounded-lg font-semibold transition-all duration-200;
   }
+
   .btn-danger {
     @apply px-6 py-2.5 bg-red-600 hover:bg-red-700 rounded-lg font-semibold transition-all duration-200 text-white;
   }
+
   .input {
     @apply w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-all placeholder:text-white/30;
   }
+
   .badge {
     @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
   }
+
   .badge-green {
     @apply badge bg-green-500/20 text-green-400;
   }
+
   .badge-blue {
     @apply badge bg-blue-500/20 text-blue-400;
   }
+
   .badge-yellow {
     @apply badge bg-yellow-500/20 text-yellow-400;
   }
+
   .badge-red {
     @apply badge bg-red-500/20 text-red-400;
   }
+
   .badge-purple {
     @apply badge bg-purple-500/20 text-purple-400;
   }
@@ -61,14 +70,20 @@ body {
 .wallet-adapter-button {
   @apply !bg-primary-600 hover:!bg-primary-700 !rounded-lg !font-semibold !transition-all;
 }
+
 .wallet-adapter-modal-wrapper {
   @apply !bg-[#0c0c1c] !border !border-white/10;
 }
 
 /* ─── Activity Ticker ───────────────────────────────────────────────────────── */
 @keyframes ticker-scroll {
-  0%   { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
+  0% {
+    transform: translateX(0);
+  }
+
+  100% {
+    transform: translateX(-50%);
+  }
 }
 
 .activity-ticker-bar {
@@ -79,7 +94,8 @@ body {
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   overflow: hidden;
   position: sticky;
-  top: 64px; /* below 4rem navbar */
+  top: 64px;
+  /* below 4rem navbar */
   z-index: 40;
   user-select: none;
 }
@@ -94,7 +110,7 @@ body {
   letter-spacing: 0.08em;
   color: #4ade80;
   white-space: nowrap;
-  border-right: 1px solid rgba(255,255,255,0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
   height: 100%;
 }
@@ -106,17 +122,27 @@ body {
   display: inline-block;
   flex-shrink: 0;
 }
+
 .activity-ticker-dot.connected {
   background: #4ade80;
   box-shadow: 0 0 6px #4ade80;
   animation: dot-pulse 2s ease-in-out infinite;
 }
+
 .activity-ticker-dot.disconnected {
   background: #f87171;
 }
+
 @keyframes dot-pulse {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.4; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.4;
+  }
 }
 
 .activity-ticker-mask {
@@ -134,6 +160,7 @@ body {
   animation: ticker-scroll 60s linear infinite;
   will-change: transform;
 }
+
 .activity-ticker-track:hover {
   animation-play-state: paused;
 }
@@ -147,7 +174,7 @@ body {
 
 .activity-ticker-sep {
   font-size: 5px;
-  color: rgba(255,255,255,0.2);
+  color: rgba(255, 255, 255, 0.2);
 }
 
 .activity-ticker-badge {
@@ -161,13 +188,57 @@ body {
 
 .activity-ticker-text {
   font-size: 11px;
-  color: rgba(255,255,255,0.75);
+  color: rgba(255, 255, 255, 0.75);
   letter-spacing: 0.01em;
 }
 
 .activity-ticker-time {
   font-size: 10px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(255, 255, 255, 0.3);
   min-width: 20px;
   text-align: right;
+}
+
+/* ── Flash animation on new event ───────────────────────────────────────── */
+@keyframes ticker-flash-kf {
+  0% {
+    background: rgba(250, 204, 21, 0.22);
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.5);
+    border-radius: 4px;
+  }
+
+  60% {
+    background: rgba(250, 204, 21, 0.10);
+    box-shadow: 0 0 4px rgba(250, 204, 21, 0.25);
+  }
+
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.ticker-flash {
+  animation: ticker-flash-kf 1.2s ease-out forwards;
+}
+
+/* ── Sound mute toggle button ───────────────────────────────────────────── */
+.activity-ticker-sound-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  transition: color 0.2s;
+  padding: 0;
+}
+
+.activity-ticker-sound-btn:hover {
+  color: rgba(255, 255, 255, 0.7);
 }
