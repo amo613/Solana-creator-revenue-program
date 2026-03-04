@@ -7,6 +7,7 @@ const SKIP_CSRF_PATHS = [
   "/api/auth/challenge",
   "/api/auth/verify",
   "/api/webhooks/",
+  "/api/pre-launch/",   // public subscribe endpoint — no auth, CSRF not applicable
   "/health",
 ];
 
