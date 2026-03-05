@@ -14,6 +14,7 @@ import { authRoutes } from "./routes/auth";
 import { webhookRoutes } from "./routes/webhooks";
 import { activityRoutes } from "./routes/activity";
 import { preLaunchRoutes } from "./routes/preLaunch";
+import { badgeRoutes } from "./routes/badges";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -120,6 +121,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(webhookRoutes, { prefix: "/api/webhooks" });
   await app.register(activityRoutes, { prefix: "/api/activity" });
   await app.register(preLaunchRoutes, { prefix: "/api/pre-launch" });
+  await app.register(badgeRoutes, { prefix: "/api/badges" });
 
   return app;
 }

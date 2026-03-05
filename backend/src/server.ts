@@ -8,6 +8,7 @@ import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
 import { scheduleSnapshotJob } from "./jobs/snapshotJob";
 import { ensureWebhook } from "./services/heliusWebhookService";
 import { startPreLaunchJob } from "./jobs/preLaunchJob";
+import { startBadgeJob } from "./jobs/badgeJob";
 import "./jobs/metricsJob";
 import "./jobs/snapshotJob";
 
@@ -53,6 +54,7 @@ async function main() {
         app.log.error("Failed to schedule quarterly snapshot job:", err);
       });
       startPreLaunchJob();
+      startBadgeJob();
     });
     setImmediate(() => {
       ensureWebhook()

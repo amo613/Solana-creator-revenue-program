@@ -198,3 +198,23 @@ model PreLaunchSubscriber {
   @@index([creatorId])
 }
 
+model Badge {
+  id            String    @id @default(cuid())
+  walletAddress String
+  badgeType     BadgeType
+  creatorId     String?
+  awardedAt     DateTime  @default(now())
+  metadata      Json?
+
+  @@unique([walletAddress, badgeType, creatorId])
+  @@index([walletAddress])
+}
+
+enum BadgeType {
+  EARLY_BACKER
+  DIAMOND_HANDS
+  WHALE
+  DIVIDEND_HUNTER
+  DIVERSIFIED
+  OG
+}

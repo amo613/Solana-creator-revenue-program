@@ -320,4 +320,8 @@ export async function fundDividendRound(roundId: string, txSignature: string) {
   );
 }
 
+export async function getBadges(wallet: string) {
+  return fetchAPI<{ badges: any[] }>(`/api/badges/${wallet}`);
+}
+
 export { API_BASE, getCsrfToken };

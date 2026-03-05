@@ -242,3 +242,13 @@ body {
 .activity-ticker-sound-btn:hover {
   color: rgba(255, 255, 255, 0.7);
 }
+/* ── Badge animations ───────────────────────────────────────────────────── */
+@keyframes badgePulse {
+  0%, 100% { opacity: 0.15; transform: scale(1); }
+  50%       { opacity: 0.35; transform: scale(1.08); }
+}
+
+@keyframes badgeFloat {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-6px); }
+}
