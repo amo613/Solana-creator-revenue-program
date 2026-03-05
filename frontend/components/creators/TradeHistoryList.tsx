@@ -23,72 +23,75 @@ export default function TradeHistoryList({
   historyLoading,
 }: TradeHistoryListProps) {
   return (
-    <div className="card lg:col-span-1">
-      <h2 className="font-semibold text-lg mb-4">Recent Transactions</h2>
+    <div className="glass-panel p-6 rounded-2xl flex flex-col h-full">
+      <h2 className="font-bold text-xl mb-4 text-white">Recent Transactions</h2>
       {historyLoading ? (
-        <p className="text-white/40 text-sm">Loading trades…</p>
+        <div className="flex-1 flex items-center justify-center min-h-[200px]">
+          <p className="text-white/40 text-sm animate-pulse">Loading trades…</p>
+        </div>
       ) : (historyData?.trades?.length ?? 0) > 0 ? (
-        <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-          {(historyData?.trades ?? [])
-            .slice()
-            .sort(
-              (a, b) =>
-                new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-            )
-            .slice(0, 30)
-            .map((t, i) => {
-              const isBuy = t.isBuy;
-              const solAmount =
-                typeof t.solAmount === "string"
-                  ? Number(t.solAmount) / LAMPORTS_PER_SOL
-                  : Number(t.solAmount) / LAMPORTS_PER_SOL;
-              const pricePerTokenSol =
-                typeof t.pricePerToken === "string"
-                  ? Number(t.pricePerToken) / LAMPORTS_PER_SOL
-                  : Number(t.pricePerToken) / LAMPORTS_PER_SOL;
-              const ts = new Date(t.timestamp);
-              const rowKey = t.txSignature ?? `tx-${t.timestamp}-${i}`;
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm whitespace-nowrap">
+            <thead>
+              <tr className="text-white/40 border-b border-white/10 text-xs uppercase tracking-wider">
+                <th className="pb-3 font-medium">Time</th>
+                <th className="pb-3 font-medium">Type</th>
+                <th className="pb-3 text-right font-medium">Price (SOL)</th>
+                <th className="pb-3 text-right font-medium">Shares</th>
+                <th className="pb-3 text-right font-medium">Total SOL</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5 font-mono">
+              {(historyData?.trades ?? [])
+                .slice()
+                .sort(
+                  (a, b) =>
+                    new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+                )
+                .slice(0, 30)
+                .map((t, i) => {
+                  const isBuy = t.isBuy;
+                  const solAmount = Number(t.solAmount) / LAMPORTS_PER_SOL;
+                  const pricePerTokenSol = Number(t.pricePerToken) / LAMPORTS_PER_SOL;
+                  const ts = new Date(t.timestamp);
+                  const rowKey = t.txSignature ?? `tx-${t.timestamp}-${i}`;
 
-              return (
-                <div
-                  key={rowKey}
-                  className="flex items-center justify-between py-2 border-b border-white/5 last:border-0 text-sm"
-                >
-                  <div className="flex flex-col">
-                    <span
-                      className={
-                        isBuy ? "text-emerald-400" : "text-red-400"
-                      }
-                    >
-                      {isBuy ? "Buy" : "Sell"}
-                    </span>
-                    <span className="text-white/40 text-xs">
-                      {ts.toLocaleTimeString(undefined, {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                  </div>
-                  <div className="text-right space-y-0.5">
-                    <div className="text-xs text-white/60">
-                      {formatShares(Number(t.tokenAmount) / 1e6)} shares
-                    </div>
-                    <div className="text-xs text-white/60">
-                      {solAmount.toFixed(4)} SOL
-                    </div>
-                    <div className="text-[11px] text-white/40">
-                      {pricePerTokenSol.toFixed(8)} SOL / share
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                  // Text colors
+                  const rowColor = isBuy ? "text-[#00c853]" : "text-red-500";
+
+                  return (
+                    <tr key={rowKey} className="hover:bg-white/5 transition-colors group">
+                      <td className="py-2.5 text-white/50 text-xs">
+                        {ts.toLocaleTimeString(undefined, {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit"
+                        })}
+                      </td>
+                      <td className={`py-2.5 font-bold text-xs ${rowColor}`}>
+                        {isBuy ? "BUY" : "SELL"}
+                      </td>
+                      <td className={`py-2.5 text-right ${rowColor}`}>
+                        {pricePerTokenSol < 0.00000001 ? "< 0.00000001" : pricePerTokenSol.toFixed(8)}
+                      </td>
+                      <td className="py-2.5 text-right text-white/90">
+                        {formatShares(Number(t.tokenAmount))}
+                      </td>
+                      <td className="py-2.5 text-right text-white/70">
+                        {solAmount.toFixed(4)}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
         </div>
       ) : (
-        <p className="text-white/40 text-sm">
-          No trades recorded yet. As soon as on-chain trades happen and the
-          Helius webhook is configured, they will appear here.
-        </p>
+        <div className="flex-1 flex items-center justify-center min-h-[200px]">
+          <p className="text-white/40 text-sm text-center">
+            No trades recorded yet.
+          </p>
+        </div>
       )}
     </div>
   );

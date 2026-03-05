@@ -85,11 +85,10 @@ function SlippageSettings({
                   setCustomValue("");
                   setOpen(false);
                 }}
-                className={`text-xs py-1.5 rounded transition font-medium ${
-                  slippageBps === bps
-                    ? "bg-primary-500 text-white"
-                    : "bg-white/10 text-white/70 hover:bg-white/20"
-                }`}
+                className={`text-xs py-1.5 rounded transition font-medium ${slippageBps === bps
+                  ? "bg-primary-500 text-white"
+                  : "bg-white/10 text-white/70 hover:bg-white/20"
+                  }`}
               >
                 {(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%
               </button>
@@ -107,11 +106,10 @@ function SlippageSettings({
                 step="0.1"
                 min="0.1"
                 max="50"
-                className={`w-full text-xs px-2 py-1.5 rounded bg-white/10 border text-white placeholder:text-white/30 outline-none focus:border-primary-500 ${
-                  isCustom
-                    ? "border-primary-500"
-                    : "border-white/10"
-                }`}
+                className={`w-full text-xs px-2 py-1.5 rounded bg-white/10 border text-white placeholder:text-white/30 outline-none focus:border-primary-500 ${isCustom
+                  ? "border-primary-500"
+                  : "border-white/10"
+                  }`}
               />
               <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-white/40">
                 %
@@ -137,11 +135,10 @@ function SlippageSettings({
               setCustomValue("");
               setOpen(false);
             }}
-            className={`w-full text-xs py-1.5 rounded font-medium transition ${
-              isMax
-                ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
-                : "bg-white/10 text-white/70 hover:bg-white/20"
-            }`}
+            className={`w-full text-xs py-1.5 rounded font-medium transition ${isMax
+              ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
+              : "bg-white/10 text-white/70 hover:bg-white/20"
+              }`}
           >
             Max (no limit)
           </button>
@@ -210,8 +207,8 @@ export default function TradingPanel({
   const wallet = useWallet();
 
   return (
-    <div className="card">
-      <h2 className="font-semibold text-lg mb-4">
+    <div className="glass-panel p-6 rounded-2xl flex flex-col h-full">
+      <h2 className="font-bold text-xl mb-4 text-white">
         {creator.status === "IPO_ACTIVE" ? "Buy IPO Shares" : "Trade"}
       </h2>
 
@@ -339,47 +336,62 @@ export default function TradingPanel({
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-white/5 rounded-lg p-4 space-y-3">
-                  <h3 className="font-semibold text-sm mb-1">Buy shares (SOL)</h3>
-                  <input
-                    type="number"
-                    value={ammBuyAmount}
-                    onChange={(e) => setAmmBuyAmount(e.target.value)}
-                    placeholder="SOL amount (e.g. 0.1)"
-                    className="input text-sm"
-                    min="0"
-                    step="any"
-                  />
-                  <button
-                    type="button"
-                    disabled={ammLoading === "buy" || !(parseFloat(ammBuyAmount) > 0)}
-                    onClick={onAmmBuy}
-                    className="btn-primary w-full text-sm"
-                  >
-                    {ammLoading === "buy" ? "Buying..." : "Buy"}
-                  </button>
+                {/* Neon Buy Block */}
+                <div className="bg-[#00c853]/5 border border-[#00c853]/20 hover:border-[#00c853]/40 rounded-xl p-5 flex flex-col space-y-4 shadow-[0_0_15px_rgba(0,200,83,0.05)] transition-all">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-white text-base">Buy</h3>
+                    <span className="text-xs text-[#00c853] font-medium bg-[#00c853]/10 px-2 py-1 rounded">Pay SOL</span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      value={ammBuyAmount}
+                      onChange={(e) => setAmmBuyAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full bg-black/40 border border-[#00c853]/30 rounded-lg pl-3 pr-12 py-3 text-lg font-mono text-white focus:outline-none focus:border-[#00c853] focus:ring-1 focus:ring-[#00c853]/50 transition-all text-ellipsis"
+                      min="0"
+                      step="any"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-white/50 font-bold">SOL</span>
+                  </div>
+                  <div className="mt-auto pt-2">
+                    <button
+                      type="button"
+                      disabled={ammLoading === "buy" || !(parseFloat(ammBuyAmount) > 0)}
+                      onClick={onAmmBuy}
+                      className="w-full bg-[#00c853] hover:bg-[#00e676] text-black font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(0,200,83,0.4)] disabled:opacity-50 disabled:shadow-none transition-all"
+                    >
+                      {ammLoading === "buy" ? "Processing..." : "Buy Shares"}
+                    </button>
+                  </div>
                 </div>
-                <div className="bg-white/5 rounded-lg p-4 space-y-3">
-                  <h3 className="font-semibold text-sm mb-1">Sell shares</h3>
-                  <input
-                    type="number"
-                    value={ammSellAmount}
-                    onChange={(e) => setAmmSellAmount(e.target.value)}
-                    placeholder="Amount of shares"
-                    className="input text-sm w-full min-w-0"
-                    min="1"
-                    step="any"
-                  />
-                  <div className="flex gap-2 items-center">
+
+                {/* Neon Sell Block */}
+                <div className="bg-red-500/5 border border-red-500/20 hover:border-red-500/40 rounded-xl p-5 flex flex-col space-y-4 shadow-[0_0_15px_rgba(239,68,68,0.05)] transition-all">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-bold text-white text-base">Sell</h3>
+                    <span className="text-xs text-red-500 font-medium bg-red-500/10 px-2 py-1 rounded">Get SOL</span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      value={ammSellAmount}
+                      onChange={(e) => setAmmSellAmount(e.target.value)}
+                      placeholder="0"
+                      className="w-full bg-black/40 border border-red-500/30 rounded-lg pl-3 pr-[3.5rem] py-3 text-lg font-mono text-white focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500/50 transition-all min-w-0 text-ellipsis"
+                      min="1"
+                      step="any"
+                    />
                     <button
                       type="button"
                       disabled={ammLoading === "sell" || maxLoading}
                       onClick={onMaxSell}
-                      className="btn-secondary text-sm px-4 py-2"
-                      title="Set to your full balance"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] uppercase font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 px-2 py-1 rounded transition-colors"
                     >
-                      {maxLoading ? "…" : "Max"}
+                      {maxLoading ? "..." : "Max"}
                     </button>
+                  </div>
+                  <div className="mt-auto pt-2">
                     <button
                       type="button"
                       disabled={
@@ -388,16 +400,16 @@ export default function TradingPanel({
                           !(userSellBalanceShares != null && userSellBalanceShares > 0))
                       }
                       onClick={onAmmSell}
-                      className="btn-secondary text-sm flex-1 min-w-0"
+                      className="w-full bg-red-500 hover:bg-red-400 text-white font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(239,68,68,0.4)] disabled:opacity-50 disabled:shadow-none transition-all"
                     >
-                      {ammLoading === "sell" ? "Selling..." : "Sell"}
+                      {ammLoading === "sell" ? "Processing..." : "Sell Shares"}
                     </button>
+                    {userSellBalanceShares != null && userSellBalanceShares > 0 && (
+                      <p className="text-xs text-center text-white/40 mt-3">
+                        Balance: <span className="text-white/70 font-mono">{formatShares(userSellBalanceShares)}</span>
+                      </p>
+                    )}
                   </div>
-                  {userSellBalanceShares != null && userSellBalanceShares > 0 && (
-                    <p className="text-xs text-white/40">
-                      Balance: {formatShares(userSellBalanceShares)} shares
-                    </p>
-                  )}
                 </div>
               </div>
 

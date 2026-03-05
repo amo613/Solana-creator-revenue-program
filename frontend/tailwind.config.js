@@ -7,6 +7,18 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        "bg-obsidian": "#050507",
+        "bg-midnight": "#0B0E14",
+        "card-glass": "rgba(18, 20, 30, 0.65)",
+        "card-border": "rgba(255, 255, 255, 0.08)",
+        "neon-blue": "#3B82F6",
+        "neon-purple": "#8B5CF6",
+        "accent-cyan": "#22D3EE",
+        "status-trading": "#6D28D9",
+        "text-primary": "#F3F4F6",
+        "text-secondary": "#9CA3AF",
+        "trade-green": "#10B981",
+        "trade-red": "#EF4444",
         primary: {
           50: "#f0f9ff",
           100: "#e0f2fe",
@@ -25,11 +37,23 @@ module.exports = {
           600: "#7c3aed",
         },
       },
+      boxShadow: {
+        'glow-blue': '0 0 20px rgba(59, 130, 246, 0.15)',
+        'glow-purple': '0 0 25px rgba(139, 92, 246, 0.15)',
+        'card': '0 8px 32px 0 rgba(0, 0, 0, 0.37)',
+      },
+      animation: {
+        'marquee': 'marquee 25s linear infinite',
+      },
       keyframes: {
         dotPulse: {
           "0%, 100%": { transform: "scale(1)" },
           "50%": { transform: "scale(1.5)" },
         },
+        marquee: {
+          '0%': { transform: 'translateX(100%)' },
+          '100%': { transform: 'translateX(-100%)' },
+        }
       },
     },
   },

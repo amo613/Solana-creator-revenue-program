@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { WalletProviderWrapper } from "./providers";
-import Navbar from "@/components/Navbar";
-import dynamic from "next/dynamic";
-
-const ActivityTicker = dynamic(() => import("@/components/ActivityTicker"), { ssr: false });
+import Sidebar from "@/components/Sidebar";
+import TopNav from "@/components/TopNav";
 
 export const metadata: Metadata = {
   title: "Creator Economy — Invest in Creators",
@@ -19,15 +17,20 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="antialiased">
+      <head>
+        <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+      </head>
+      <body className="antialiased h-screen w-screen overflow-hidden bg-bg-obsidian text-text-primary">
         <WalletProviderWrapper>
-          <Navbar />
-          <ActivityTicker />
-          <main className="min-h-[calc(100vh-4rem)]">{children}</main>
-          <footer className="border-t border-white/10 py-8 text-center text-white/40 text-sm">
-            Creator Economy &copy; {new Date().getFullYear()} &mdash; Powered by
-            Solana
-          </footer>
+          <div className="flex h-full w-full">
+            <Sidebar />
+            <div className="flex-1 flex flex-col min-w-0 h-full">
+              <TopNav />
+              <main className="flex-1 overflow-x-hidden overflow-y-auto w-full relative scroll-smooth bg-bg-obsidian">
+                {children}
+              </main>
+            </div>
+          </div>
         </WalletProviderWrapper>
       </body>
     </html>

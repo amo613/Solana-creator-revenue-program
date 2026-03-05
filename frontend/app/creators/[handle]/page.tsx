@@ -54,6 +54,32 @@ export default function CreatorTradingPage({
   const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
   const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
 
+  const [solUsdPrice, setSolUsdPrice] = useState<number>(145);
+  useEffect(() => {
+    fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
+      .then(r => r.json())
+      .then(data => { if (data?.solana?.usd) setSolUsdPrice(data.solana.usd) })
+      .catch(() => { });
+  }, []);
+
+  // API returns pricePerToken in Lamports. 
+  // Formula: (Lamports / 1e9) SOL per share * 1e9 total shares = Market Cap in SOL. 
+  // Thus, Market Cap in SOL precisely equals the Lamports per share value.
+  const marketCapUsd = price?.pricePerToken
+    ? parseFloat(price.pricePerToken) * solUsdPrice
+    : null;
+
+  let formattedMarketCap = "—";
+  if (marketCapUsd !== null && marketCapUsd > 0) {
+    if (marketCapUsd >= 1_000_000) {
+      formattedMarketCap = `$${(marketCapUsd / 1_000_000).toFixed(2)}M`;
+    } else if (marketCapUsd >= 1_000) {
+      formattedMarketCap = `$${(marketCapUsd / 1_000).toFixed(2)}k`;
+    } else {
+      formattedMarketCap = `$${marketCapUsd.toFixed(2)}`;
+    }
+  }
+
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
     const numShares = parseInt(ipoAmount, 10) || 0;
@@ -254,40 +280,55 @@ export default function CreatorTradingPage({
   return (
     <>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 mb-8">
-          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-2xl font-bold">
-            {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
-          </div>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-3xl font-bold">{creator.displayName}</h1>
-              <StatusBadge status={creator.status} />
-              <RevenueVerifiedBadge
-                level={(creator.revenueVerificationLevel as any) ?? "NONE"}
-                totalUsdc={creator.totalVerifiedRevenueUsdc as string | undefined}
-                size="md"
-              />
+        {/* Hero Section */}
+        <div className="glass-panel p-6 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between relative overflow-hidden mb-8">
+          <div className="absolute right-0 top-0 w-1/3 h-full bg-gradient-to-l from-neon-purple/20 to-transparent pointer-events-none"></div>
+
+          <div className="flex items-center space-x-6 relative z-10">
+            <div className="h-20 w-20 flex-shrink-0 rounded-full bg-gradient-to-br from-neon-blue via-accent-cyan to-neon-purple p-1 shadow-glow-purple">
+              <div className="h-full w-full rounded-full bg-bg-obsidian flex items-center justify-center overflow-hidden">
+                <span className="text-white font-bold text-3xl">{(creator.handle ?? "")[0]?.toUpperCase() || "?"}</span>
+              </div>
             </div>
-            <p className="text-white/50">@{creator.handle}</p>
+            <div>
+              <div className="flex items-center space-x-3 mb-1 flex-wrap">
+                <h2 className="text-3xl font-bold text-white">{creator.displayName}</h2>
+                <StatusBadge status={creator.status} />
+                <RevenueVerifiedBadge
+                  level={(creator.revenueVerificationLevel as any) ?? "NONE"}
+                  totalUsdc={creator.totalVerifiedRevenueUsdc as string | undefined}
+                  size="md"
+                />
+              </div>
+              <div className="flex items-center text-sm text-text-secondary gap-3 mt-2">
+                <p>@{creator.handle}</p>
+                {creator.tokenMint && (
+                  <>
+                    <a
+                      href={solscanTokenUrl(creator.tokenMint)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1 bg-white/5 hover:bg-white/10 rounded border border-white/10 transition-colors flex items-center text-xs"
+                    >
+                      <span className="material-symbols-outlined text-[14px] mr-1" style={{ fontFamily: "Material Symbols Outlined" }}>open_in_new</span>
+                      Solscan
+                    </a>
+                  </>
+                )}
+                <Link
+                  href={`/creators/${encodeURIComponent(creator.handle)}/dividends`}
+                  className="px-3 py-1 bg-white/5 hover:bg-white/10 rounded border border-white/10 transition-colors flex items-center text-xs"
+                >
+                  <span className="material-symbols-outlined text-[14px] mr-1" style={{ fontFamily: "Material Symbols Outlined" }}>payments</span>
+                  Dividends
+                </Link>
+              </div>
+            </div>
           </div>
-          <div className="sm:ml-auto flex gap-3">
-            <Link
-              href={`/creators/${encodeURIComponent(creator.handle)}/dividends`}
-              className="btn-secondary text-sm"
-            >
-              Dividends
-            </Link>
-            {creator.tokenMint && (
-              <a
-                href={solscanTokenUrl(creator.tokenMint)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-secondary text-sm"
-              >
-                Solscan
-              </a>
-            )}
+
+          <div className="relative z-10 text-left sm:text-right mt-6 sm:mt-0">
+            <p className="text-sm text-text-secondary mb-1">Market Cap</p>
+            <p className="text-2xl font-bold text-white">{formattedMarketCap}</p>
           </div>
         </div>
 
