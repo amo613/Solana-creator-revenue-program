@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCreators } from "@/lib/hooks";
 import { formatNumber } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
+import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
 import * as api from "@/lib/api";
 
 export default function CreatorsPage() {
@@ -61,14 +62,19 @@ export default function CreatorsPage() {
                     <div className="w-12 h-12 rounded-full bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-lg font-bold">
                       {displayHandle[0]?.toUpperCase() || "?"}
                     </div>
-                    <div>
-                      <h3 className="font-semibold text-lg">
-                        {creator.displayName}
-                      </h3>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-semibold text-lg truncate">
+                          {creator.displayName}
+                        </h3>
+                        {creator.revenueVerificationLevel && creator.revenueVerificationLevel !== "NONE" && (
+                          <RevenueVerifiedBadge level={creator.revenueVerificationLevel} size="sm" />
+                        )}
+                      </div>
                       <p className="text-white/50 text-sm">@{displayHandle}</p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
                     <StatusBadge status={creator.status} />
                     {creator.offeredPct != null && (
                       <span className="text-white/40 text-sm">

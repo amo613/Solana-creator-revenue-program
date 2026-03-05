@@ -86,6 +86,7 @@ export interface CreatorSummary {
   tokenMint?: string | null;
   ipoPricePerShareLamports?: string | null;
   metrics?: Array<{ platform: string; subscribers: string; avgViews: string; engagementRate: number }>;
+  revenueVerificationLevel?: "NONE" | "VERIFIED" | "ELITE";
   [key: string]: unknown;
 }
 
@@ -99,6 +100,7 @@ export interface Creator extends CreatorSummary {
   preLaunchEnabled?: boolean;
   preLaunchAt?: string | null;
   preLaunchTagline?: string | null;
+  totalVerifiedRevenueUsdc?: string | null;
 }
 
 export async function getCreators(page = 1, limit = 20, status?: string) {

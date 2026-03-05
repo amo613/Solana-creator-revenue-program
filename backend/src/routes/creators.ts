@@ -10,6 +10,11 @@ import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity } from "../services/activityFeed";
 
+// TODO: Change the values before mainnet launch
+const REV_VERIFIED_MIN_USDC = 5n * 1_000_000n;   // $5 USDC
+const REV_ELITE_MIN_TOTAL = 7n * 1_000_000n;   // $7 USDC total
+const REV_ELITE_MIN_ROUNDS = 2;
+
 export async function creatorRoutes(app: FastifyInstance) {
   app.get<{
     Querystring: { page?: string; limit?: string; status?: string };
@@ -82,8 +87,42 @@ export async function creatorRoutes(app: FastifyInstance) {
       return { ...c, presaleSharesSold: null, presaleProgressPct: null };
     });
 
+    // Compute revenueVerificationLevel for each creator in one aggregate query
+    // (thresholds defined at module top — TODO: Change values before mainnet launch)
+    const VERIFIED_MIN_USDC = REV_VERIFIED_MIN_USDC;
+    const ELITE_MIN_TOTAL = REV_ELITE_MIN_TOTAL;
+    const ELITE_MIN_ROUNDS = REV_ELITE_MIN_ROUNDS;
+
+    const creatorIds = creators.map((c) => c.id);
+    const fundedRoundsAgg = await prisma.dividendRound.findMany({
+      where: { creatorId: { in: creatorIds }, status: "FUNDED" },
+      select: { creatorId: true, verifiedRevenueUsdc: true },
+    });
+
+    const revByCreator = new Map<string, { count: number; total: bigint }>();
+    for (const r of fundedRoundsAgg) {
+      if (r.verifiedRevenueUsdc == null || r.verifiedRevenueUsdc < VERIFIED_MIN_USDC) continue;
+      const acc = revByCreator.get(r.creatorId) ?? { count: 0, total: 0n };
+      acc.count += 1;
+      acc.total += r.verifiedRevenueUsdc;
+      revByCreator.set(r.creatorId, acc);
+    }
+
+    function getLevel(creatorId: string): "NONE" | "VERIFIED" | "ELITE" {
+      const acc = revByCreator.get(creatorId);
+      if (!acc) return "NONE";
+      if (acc.count >= ELITE_MIN_ROUNDS && acc.total >= ELITE_MIN_TOTAL) return "ELITE";
+      if (acc.count >= 1) return "VERIFIED";
+      return "NONE";
+    }
+
+    const creatorsWithLevel = creatorsWithProgress.map((c) => ({
+      ...c,
+      revenueVerificationLevel: getLevel(c.id),
+    }));
+
     return {
-      creators: creatorsWithProgress,
+      creators: creatorsWithLevel,
       total,
       page,
       pages: Math.ceil(total / limit),
@@ -188,7 +227,36 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(404).send({ error: "Creator not found" });
       }
 
-      return creator;
+      // Compute revenue verification level
+      const VERIFIED_MIN_USDC = REV_VERIFIED_MIN_USDC;
+      const ELITE_MIN_TOTAL = REV_ELITE_MIN_TOTAL;
+      const ELITE_MIN_ROUNDS = REV_ELITE_MIN_ROUNDS;
+
+      // Fetch all funded rounds for aggregate (not just last 4)
+      const allFundedRounds = await prisma.dividendRound.findMany({
+        where: { creatorId: creator.id, status: "FUNDED" },
+        select: { verifiedRevenueUsdc: true },
+      });
+
+      const fundedAboveThreshold = allFundedRounds.filter(
+        (r) => r.verifiedRevenueUsdc != null && r.verifiedRevenueUsdc >= VERIFIED_MIN_USDC
+      );
+      const totalRevenue = allFundedRounds.reduce(
+        (sum, r) => sum + (r.verifiedRevenueUsdc ?? 0n),
+        0n
+      );
+
+      let revenueVerificationLevel: "NONE" | "VERIFIED" | "ELITE" = "NONE";
+      if (
+        fundedAboveThreshold.length >= ELITE_MIN_ROUNDS &&
+        totalRevenue >= ELITE_MIN_TOTAL
+      ) {
+        revenueVerificationLevel = "ELITE";
+      } else if (fundedAboveThreshold.length >= 1) {
+        revenueVerificationLevel = "VERIFIED";
+      }
+
+      return { ...creator, revenueVerificationLevel, totalVerifiedRevenueUsdc: totalRevenue.toString() };
     }
   );
 

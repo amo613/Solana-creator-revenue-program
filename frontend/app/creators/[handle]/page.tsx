@@ -23,6 +23,7 @@ import CreatorInsightsCard from "@/components/creators/CreatorInsightsCard";
 import HoldersList from "@/components/creators/HoldersList";
 import TradeHistoryList from "@/components/creators/TradeHistoryList";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
+import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
 
 export default function CreatorTradingPage({
   params,
@@ -259,9 +260,14 @@ export default function CreatorTradingPage({
             {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
           </div>
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-3xl font-bold">{creator.displayName}</h1>
               <StatusBadge status={creator.status} />
+              <RevenueVerifiedBadge
+                level={(creator.revenueVerificationLevel as any) ?? "NONE"}
+                totalUsdc={creator.totalVerifiedRevenueUsdc as string | undefined}
+                size="md"
+              />
             </div>
             <p className="text-white/50">@{creator.handle}</p>
           </div>
