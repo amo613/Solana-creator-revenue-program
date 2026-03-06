@@ -4,7 +4,7 @@ import prisma from "../config/database";
 import redis from "../config/redis";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection, programIds } from "../config/solana";
-import { buildClaimInstruction, buildFundDistributorInstruction } from "../services/solanaService";
+import { buildClaimInstruction, buildFundDistributorInstruction, releaseVestingTranche } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 import { publishActivity } from "../services/activityFeed";
 
@@ -535,6 +535,25 @@ export async function dividendRoutes(app: FastifyInstance) {
       }
 
       const updated = await prisma.dividendRound.findUnique({ where: { id: roundId }, include: { creator: true } });
+
+      // Trigger vesting tranche release for creators with active vesting
+      if (updated?.creator.hasVesting && updated.creator.vestingAccountPda && updated.creator.tokenMint) {
+        try {
+          await releaseVestingTranche({
+            creatorWallet: updated.creator.walletAddress,
+            creatorMint: updated.creator.tokenMint,
+            vestingAccountPda: updated.creator.vestingAccountPda,
+            round: updated.quarter,
+            year: updated.year,
+          });
+        } catch (vestingErr: any) {
+          logger.error({ err: vestingErr }, "[Dividends] Vesting tranche release failed for creator %s round Q%d %d", updated.creator.id, updated.quarter, updated.year);
+          await prisma.creator.update({
+            where: { id: updated.creator.id },
+            data: { vestingReleaseFailed: true },
+          });
+        }
+      }
 
       // Broadcast to live activity feed
       if (updated) {

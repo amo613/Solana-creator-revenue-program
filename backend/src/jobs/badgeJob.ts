@@ -23,22 +23,25 @@ async function awardBadge(
     metadata: Record<string, unknown> = {}
 ) {
     try {
-        await (prisma as any).badge.upsert({
+        // Safe find-first check to prevent unique constraint crashes with null/"" mismatch
+        const existing = await (prisma as any).badge.findFirst({
             where: {
-                walletAddress_badgeType_creatorId: {
-                    walletAddress,
-                    badgeType,
-                    creatorId: creatorId ?? "",
-                },
-            },
-            update: {},
-            create: {
                 walletAddress,
                 badgeType,
-                creatorId: creatorId ?? null,
-                metadata,
+                creatorId, // Prisma safely handles null filtering here
             },
         });
+
+        if (!existing) {
+            await (prisma as any).badge.create({
+                data: {
+                    walletAddress,
+                    badgeType,
+                    creatorId,
+                    metadata,
+                },
+            });
+        }
     } catch (err: any) {
         // Unique constraint race — ignore
         if (!err?.message?.includes("Unique constraint")) {

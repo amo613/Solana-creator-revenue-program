@@ -15,6 +15,9 @@ pub struct InitializeGlobal<'info> {
     /// CHECK: Platform treasury wallet
     pub platform_treasury: UncheckedAccount<'info>,
 
+    /// CHECK: Raydium liquidity treasury — receives 2.5% of presale SOL for Raydium pool seeding
+    pub raydium_liquidity_treasury: UncheckedAccount<'info>,
+
     #[account(
         init,
         payer = admin,
@@ -38,6 +41,7 @@ pub fn handler(
     let config = &mut ctx.accounts.global_config;
     config.admin = ctx.accounts.admin.key();
     config.platform_treasury = ctx.accounts.platform_treasury.key();
+    config.raydium_liquidity_treasury = ctx.accounts.raydium_liquidity_treasury.key();
     config.fee_basis_points = fee_basis_points;
     config.migration_fee_lamports = migration_fee_lamports;
     config.paused = false;

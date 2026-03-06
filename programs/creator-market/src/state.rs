@@ -8,6 +8,9 @@ pub struct GlobalConfig {
     pub migration_fee_lamports: u64,
     pub paused: bool,
     pub bump: u8,
+    /// SOL treasury that receives the 2.5% Raydium liquidity share from presale proceeds.
+    /// Stored on-chain to prevent arbitrary account substitution in end_presale.
+    pub raydium_liquidity_treasury: Pubkey,
 }
 
 impl GlobalConfig {
@@ -18,7 +21,7 @@ impl GlobalConfig {
         + 8   // migration_fee_lamports
         + 1   // paused
         + 1   // bump
-        + 32; // padding
+        + 32; // raydium_liquidity_treasury (replaces former padding — same byte count)
 }
 
 #[account]

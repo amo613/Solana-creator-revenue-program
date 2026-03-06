@@ -48,6 +48,16 @@ model Creator {
   preLaunchAt       DateTime?
   preLaunchTagline  String?
 
+  // Vesting & tokenomics upgrade fields
+  /// True after the 50/50 LP split post-migration completes — prevents double-transfer on job retries.
+  lpSplitDone           Boolean  @default(false)
+  /// On-chain VestingAccount PDA address (set after initialize_vesting succeeds).
+  vestingAccountPda     String?
+  /// True for creators onboarded after the vesting upgrade; false = legacy (retained shares liquid).
+  hasVesting            Boolean  @default(false)
+  /// Set to true if the vesting release CPI failed after a dividend FUNDED event — triggers retry job.
+  vestingReleaseFailed  Boolean  @default(false)
+
   metrics                     CreatorMetrics[]
   dividendRounds              DividendRound[]
   preLaunchSubscribers        PreLaunchSubscriber[]

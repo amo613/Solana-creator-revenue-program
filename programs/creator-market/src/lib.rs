@@ -36,8 +36,9 @@ pub mod creator_market {
         fee_basis_points: Option<u64>,
         migration_fee_lamports: Option<u64>,
         paused: Option<bool>,
+        raydium_liquidity_treasury: Option<Pubkey>,
     ) -> Result<()> {
-        instructions::admin::update_params::handler(ctx, fee_basis_points, migration_fee_lamports, paused)
+        instructions::admin::update_params::handler(ctx, fee_basis_points, migration_fee_lamports, paused, raydium_liquidity_treasury)
     }
 
     pub fn initialize_creator(

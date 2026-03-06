@@ -3,56 +3,10 @@
   "metadata": {
     "name": "token_factory",
     "version": "0.1.0",
-    "spec": "0.1.0"
+    "spec": "0.1.0",
+    "description": "SPL Token-2022 factory for Creator Economy shares"
   },
   "instructions": [
-    {
-      "name": "initialize_config",
-      "discriminator": [
-        208,
-        127,
-        21,
-        1,
-        194,
-        190,
-        196,
-        70
-      ],
-      "accounts": [
-        {
-          "name": "admin",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "config",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  116,
-                  102,
-                  95,
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": []
-    },
     {
       "name": "create_creator_token",
       "discriminator": [
@@ -73,6 +27,7 @@
         },
         {
           "name": "config",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -121,6 +76,13 @@
         },
         {
           "name": "creator_treasury",
+          "writable": true
+        },
+        {
+          "name": "raydium_reserve_vault",
+          "docs": [
+            "Receives 5% of total supply; only released during Raydium migration (signed by tf_config PDA)."
+          ],
           "writable": true
         },
         {
@@ -188,16 +150,16 @@
       ]
     },
     {
-      "name": "set_ipo_price",
+      "name": "finalize_token",
       "discriminator": [
-        51,
-        155,
-        195,
         107,
+        187,
         63,
-        63,
-        179,
-        81
+        193,
+        91,
+        29,
+        121,
+        79
       ],
       "accounts": [
         {
@@ -253,18 +215,87 @@
               },
               {
                 "kind": "account",
-                "path": "creator_profile.creator_wallet"
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
               }
             ]
           }
+        },
+        {
+          "name": "mint",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         }
       ],
-      "args": [
+      "args": []
+    },
+    {
+      "name": "initialize_config",
+      "discriminator": [
+        208,
+        127,
+        21,
+        1,
+        194,
+        190,
+        196,
+        70
+      ],
+      "accounts": [
         {
-          "name": "ipo_price_lamports",
-          "type": "u64"
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  102,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
-      ]
+      ],
+      "args": []
     },
     {
       "name": "mint_offered_shares",
@@ -332,7 +363,8 @@
               },
               {
                 "kind": "account",
-                "path": "creator_profile.creator_wallet"
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
               }
             ]
           }
@@ -353,7 +385,8 @@
               },
               {
                 "kind": "account",
-                "path": "creator_profile.creator_wallet"
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
               }
             ]
           }
@@ -370,16 +403,119 @@
       "args": []
     },
     {
-      "name": "finalize_token",
+      "name": "release_reserve_vault",
+      "docs": [
+        "Releases the 5% Raydium reserve vault tokens (owned by tf_config PDA) to a destination.",
+        "Admin calls this BEFORE migrateToRaydium so the payer holds all creator tokens",
+        "(pool vault tokens + reserve tokens) when seeding the Raydium pool."
+      ],
       "discriminator": [
-        107,
+        162,
+        49,
+        191,
+        174,
         187,
+        232,
+        89,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  102,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator_profile",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  101,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "reserve_vault",
+          "writable": true
+        },
+        {
+          "name": "destination_owner"
+        },
+        {
+          "name": "destination",
+          "writable": true
+        },
+        {
+          "name": "token_2022_program"
+        },
+        {
+          "name": "associated_token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_ipo_price",
+      "discriminator": [
+        51,
+        155,
+        195,
+        107,
         63,
-        193,
-        91,
-        29,
-        121,
-        79
+        63,
+        179,
+        81
       ],
       "accounts": [
         {
@@ -435,38 +571,19 @@
               },
               {
                 "kind": "account",
-                "path": "creator_profile.creator_wallet"
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
               }
             ]
           }
-        },
-        {
-          "name": "mint",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  109,
-                  105,
-                  110,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "creator_profile.creator_wallet"
-              }
-            ]
-          }
-        },
-        {
-          "name": "token_program",
-          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "ipo_price_lamports",
+          "type": "u64"
+        }
+      ]
     },
     {
       "name": "update_creator_status",
@@ -534,7 +651,8 @@
               },
               {
                 "kind": "account",
-                "path": "creator_profile.creator_wallet"
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
               }
             ]
           }
@@ -683,6 +801,22 @@
           },
           {
             "name": "offered_shares_minted",
+            "type": "bool"
+          },
+          {
+            "name": "raydium_reserve_shares",
+            "docs": [
+              "5% of total supply minted to the Raydium reserve vault (TokenFactoryConfig PDA's ATA).",
+              "Used as dual-source liquidity during Raydium migration. Zero for legacy creators."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "has_vesting",
+            "docs": [
+              "True for creators created after the vesting upgrade; false for legacy creators",
+              "whose retained_shares are already liquid in their treasury ATA."
+            ],
             "type": "bool"
           }
         ]

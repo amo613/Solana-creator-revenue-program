@@ -3,9 +3,137 @@
   "metadata": {
     "name": "dividend_distributor",
     "version": "0.1.0",
-    "spec": "0.1.0"
+    "spec": "0.1.0",
+    "description": "Merkle-tree based USDC dividend distribution for Creator Economy"
   },
   "instructions": [
+    {
+      "name": "claim",
+      "discriminator": [
+        62,
+        198,
+        214,
+        193,
+        213,
+        159,
+        108,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "claimant",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "claim_status",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  117,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "distributor"
+              },
+              {
+                "kind": "account",
+                "path": "claimant"
+              }
+            ]
+          }
+        },
+        {
+          "name": "from",
+          "writable": true
+        },
+        {
+          "name": "to",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "fund_distributor",
+      "discriminator": [
+        223,
+        255,
+        163,
+        89,
+        36,
+        250,
+        65,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "creator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "creator_usdc_ata",
+          "writable": true
+        },
+        {
+          "name": "vault_usdc_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
     {
       "name": "initialize_config",
       "discriminator": [
@@ -99,14 +227,18 @@
           "name": "creator_mint"
         },
         {
-          "name": "usdc_mint"
+          "name": "usdc_mint",
+          "docs": [
+            "USDC mint"
+          ]
         },
         {
           "name": "distributor",
           "writable": true
         },
         {
-          "name": "system_program"
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
@@ -154,101 +286,6 @@
       ]
     },
     {
-      "name": "fund_distributor",
-      "discriminator": [
-        223,
-        255,
-        163,
-        89,
-        36,
-        250,
-        65,
-        156
-      ],
-      "accounts": [
-        {
-          "name": "creator",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "distributor",
-          "writable": true
-        },
-        {
-          "name": "creator_usdc_ata",
-          "writable": true
-        },
-        {
-          "name": "vault_usdc_ata",
-          "writable": true
-        },
-        {
-          "name": "token_program"
-        }
-      ],
-      "args": []
-    },
-    {
-      "name": "claim",
-      "discriminator": [
-        62,
-        198,
-        214,
-        193,
-        213,
-        159,
-        108,
-        210
-      ],
-      "accounts": [
-        {
-          "name": "claimant",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "distributor",
-          "writable": true
-        },
-        {
-          "name": "claim_status",
-          "writable": true
-        },
-        {
-          "name": "from",
-          "writable": true
-        },
-        {
-          "name": "to",
-          "writable": true
-        },
-        {
-          "name": "token_program"
-        },
-        {
-          "name": "system_program"
-        }
-      ],
-      "args": [
-        {
-          "name": "amount",
-          "type": "u64"
-        },
-        {
-          "name": "proof",
-          "type": {
-            "vec": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
-          }
-        }
-      ]
-    },
-    {
       "name": "reclaim_expired",
       "discriminator": [
         125,
@@ -279,26 +316,14 @@
           "writable": true
         },
         {
-          "name": "token_program"
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         }
       ],
       "args": []
     }
   ],
   "accounts": [
-    {
-      "name": "DividendDistributor",
-      "discriminator": [
-        72,
-        13,
-        95,
-        29,
-        111,
-        203,
-        130,
-        112
-      ]
-    },
     {
       "name": "ClaimStatus",
       "discriminator": [
@@ -323,6 +348,19 @@
         35,
         195,
         14
+      ]
+    },
+    {
+      "name": "DividendDistributor",
+      "discriminator": [
+        72,
+        13,
+        95,
+        29,
+        111,
+        203,
+        130,
+        112
       ]
     }
   ],
@@ -389,6 +427,50 @@
     }
   ],
   "types": [
+    {
+      "name": "ClaimStatus",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "is_claimed",
+            "type": "bool"
+          },
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "claimed_at",
+            "type": "i64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DividendConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
     {
       "name": "DividendDistributor",
       "type": {
@@ -466,50 +548,6 @@
           {
             "name": "is_funded",
             "type": "bool"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "ClaimStatus",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "is_claimed",
-            "type": "bool"
-          },
-          {
-            "name": "claimant",
-            "type": "pubkey"
-          },
-          {
-            "name": "claimed_at",
-            "type": "i64"
-          },
-          {
-            "name": "amount",
-            "type": "u64"
-          },
-          {
-            "name": "bump",
-            "type": "u8"
-          }
-        ]
-      }
-    },
-    {
-      "name": "DividendConfig",
-      "type": {
-        "kind": "struct",
-        "fields": [
-          {
-            "name": "admin",
-            "type": "pubkey"
           },
           {
             "name": "bump",

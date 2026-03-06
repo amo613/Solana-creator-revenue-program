@@ -4,5 +4,10 @@ pub const MIN_OFFERED_PCT: u8 = 5;
 pub const MAX_OFFERED_PCT: u8 = 50;
 pub const TOKEN_DECIMALS: u8 = 0;
 
+/// 5% of total supply reserved for Raydium migration liquidity (minted to reserve vault, not liquid)
+pub const RAYDIUM_RESERVE_BPS: u64 = 500;
+
 pub const CREATOR_PROFILE_SEED: &[u8] = b"creator_profile";
 pub const MINT_SEED: &[u8] = b"mint";
+/// Seed for deriving the Raydium reserve vault ATA owned by the TokenFactoryConfig PDA
+pub const RAYDIUM_RESERVE_SEED: &[u8] = b"raydium_reserve";

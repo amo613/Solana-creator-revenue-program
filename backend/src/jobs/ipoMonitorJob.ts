@@ -3,7 +3,7 @@ import logger from "../config/logger";
 import prisma from "../config/database";
 import { getProvider } from "../config/solana";
 import { getCreatorMarketProgram } from "../services/solanaService";
-import { runMigrateToRaydium } from "../services/raydiumMigration";
+import { runMigrateToRaydium, splitLpTokens } from "../services/raydiumMigration";
 
 const IPO_MONITOR_INTERVAL_MS = 30_000;
 
@@ -132,14 +132,17 @@ async function checkAndEndIposOnce(): Promise<void> {
     marketProgram.programId
   );
 
-  // Read platform_treasury from on-chain global config to avoid env mismatches.
+  // Read treasury accounts from on-chain global config to avoid env mismatches.
   let platformTreasury: PublicKey;
+  let raydiumLiquidityTreasury: PublicKey;
   try {
     const globalConfig = (await (marketProgram.account as any).globalConfig.fetch(
       globalConfigPda
     )) as {
       platformTreasury?: any;
       platform_treasury?: any;
+      raydiumLiquidityTreasury?: any;
+      raydium_liquidity_treasury?: any;
     };
     const ptRaw =
       globalConfig.platformTreasury ?? globalConfig.platform_treasury;
@@ -155,6 +158,22 @@ async function checkAndEndIposOnce(): Promise<void> {
       platformTreasury = new PublicKey((ptRaw as any).toBase58());
     } else {
       platformTreasury = new PublicKey(String(ptRaw));
+    }
+
+    const rltRaw =
+      globalConfig.raydiumLiquidityTreasury ?? globalConfig.raydium_liquidity_treasury;
+    if (!rltRaw) {
+      logger.error(
+        "[IpoMonitor] global_config has no raydium_liquidity_treasury configured"
+      );
+      return;
+    }
+    if (typeof rltRaw === "string") {
+      raydiumLiquidityTreasury = new PublicKey(rltRaw);
+    } else if (typeof (rltRaw as any).toBase58 === "function") {
+      raydiumLiquidityTreasury = new PublicKey((rltRaw as any).toBase58());
+    } else {
+      raydiumLiquidityTreasury = new PublicKey(String(rltRaw));
     }
   } catch (err: any) {
     logger.error(
@@ -214,6 +233,7 @@ async function checkAndEndIposOnce(): Promise<void> {
           caller: provider.wallet.publicKey,
           globalConfig: globalConfigPda,
           platformTreasury,
+          raydiumLiquidityTreasury,
           creatorWallet: creatorWalletPk,
           poolState: poolStatePda,
           systemProgram: SystemProgram.programId,
@@ -310,6 +330,22 @@ async function checkAndEndIposOnce(): Promise<void> {
         migrated,
         raydiumPoolId
       );
+
+      // Post-migration: split LP tokens 50/50 between platform and creator
+      try {
+        await splitLpTokens(
+          new PublicKey(creator.tokenMint!),
+          creatorWalletPk,
+          creator.id,
+          provider
+        );
+      } catch (lpErr: any) {
+        logger.error(
+          { err: lpErr },
+          "[IpoMonitor] LP split failed for creator %s — will retry on next run",
+          creator.id
+        );
+      }
     } catch (err: any) {
       logger.error(
         { err },

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
-export type TradeEffectType = "buy" | "sell" | "dividend";
+export type TradeEffectType = "buy" | "sell" | "dividend" | "vesting";
 
 interface Toast {
     id: number;
@@ -24,6 +24,7 @@ function ToastEl({ toast, onDone }: { toast: Toast; onDone: () => void }) {
         buy: { bg: "rgba(74,222,128,0.12)", border: "rgba(74,222,128,0.35)", text: "#4ade80", icon: "✅" },
         sell: { bg: "rgba(239,68,68,0.12)", border: "rgba(239,68,68,0.35)", text: "#f87171", icon: "✅" },
         dividend: { bg: "rgba(250,204,21,0.12)", border: "rgba(250,204,21,0.35)", text: "#fbbf24", icon: "🎉" },
+        vesting: { bg: "rgba(167,139,250,0.12)", border: "rgba(167,139,250,0.35)", text: "#a78bfa", icon: "🔓" },
     }[toast.type];
 
     return (
@@ -74,6 +75,7 @@ function ParticleCanvas({ type, onDone }: { type: TradeEffectType; onDone: () =>
             buy: ["#4ade80", "#22c55e", "#86efac", "#bbf7d0", "#ffffff"],
             sell: ["#f87171", "#fbbf24", "#fd8f3c", "#ffffff", "#fecdd3"],
             dividend: ["#fbbf24", "#f59e0b", "#fcd34d", "#fde68a", "#fffbeb", "#ffffff"],
+            vesting: ["#a78bfa", "#8b5cf6", "#c4b5fd", "#ddd6fe", "#ede9fe", "#ffffff"],
         }[type];
 
         type Particle = {

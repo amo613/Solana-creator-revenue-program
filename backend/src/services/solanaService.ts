@@ -30,6 +30,11 @@ function getDividendDistributorProgram(provider: AnchorProvider): Program {
   return new Program(idl, provider);
 }
 
+export function getVestingProgram(provider: AnchorProvider): Program {
+  const idl = require("../idl/vesting.json");
+  return new Program(idl, provider);
+}
+
 function getTfConfigPda(programId: PublicKey): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("tf_config")],
@@ -451,4 +456,74 @@ export async function buildFundDistributorInstruction(params: {
     })),
     data: Buffer.from(ix.data).toString("base64"),
   };
+}
+
+export async function releaseVestingTranche(params: {
+  creatorWallet: string;
+  creatorMint: string;
+  vestingAccountPda: string;
+  round: number;
+  year: number;
+}): Promise<string> {
+  const provider = getProvider();
+  const program = getVestingProgram(provider);
+  const payer = provider.wallet.publicKey;
+
+  const creatorPk = new PublicKey(params.creatorWallet);
+  const mintPk = new PublicKey(params.creatorMint);
+  const vestingAccountPk = new PublicKey(params.vestingAccountPda);
+
+  const [vestingReleasePda] = PublicKey.findProgramAddressSync(
+    [
+      Buffer.from("vesting_release"),
+      vestingAccountPk.toBuffer(),
+      Buffer.from([params.round]),
+      Buffer.from(new Uint16Array([params.year]).buffer),
+    ],
+    program.programId
+  );
+
+  const [vestingConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_config")],
+    program.programId
+  );
+
+  const vault = getAssociatedTokenAddressSync(
+    mintPk,
+    vestingAccountPk,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  const creatorTokenAccount = getAssociatedTokenAddressSync(
+    mintPk,
+    creatorPk,
+    false,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  const tx = await (program.methods as any)
+    .releaseDividendTranche(params.round, params.year)
+    .accounts({
+      admin: payer,
+      vestingConfig: vestingConfigPda,
+      vestingAccount: vestingAccountPk,
+      vestingRelease: vestingReleasePda,
+      vault,
+      creatorTokenAccount,
+      mint: mintPk,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc({ commitment: "confirmed" });
+
+  logger.info(
+    "[Vesting] Released tranche for creator %s round=%d year=%d tx=%s",
+    params.creatorWallet,
+    params.round,
+    params.year,
+    tx
+  );
+
+  return tx;
 }

@@ -21,6 +21,7 @@ pub struct CreateCreatorToken<'info> {
     pub admin: Signer<'info>,
 
     #[account(
+        mut,
         seeds = [TF_CONFIG_SEED],
         bump = config.bump,
         constraint = config.admin == admin.key() @ TokenFactoryError::NotAuthorized,
@@ -44,6 +45,11 @@ pub struct CreateCreatorToken<'info> {
     /// CHECK: Creator treasury ATA — created via CPI in handler
     #[account(mut)]
     pub creator_treasury: UncheckedAccount<'info>,
+
+    /// CHECK: Raydium reserve vault — ATA of TokenFactoryConfig PDA for this creator's Token-2022 mint.
+    /// Receives 5% of total supply; only released during Raydium migration (signed by tf_config PDA).
+    #[account(mut)]
+    pub raydium_reserve_vault: UncheckedAccount<'info>,
 
     #[account(
         init,
@@ -79,8 +85,18 @@ pub fn handler(
         .checked_div(100)
         .ok_or(TokenFactoryError::MathOverflow)? as u64;
 
+    // 5% of total supply reserved for Raydium migration liquidity
+    let raydium_reserve_shares = (TOTAL_SUPPLY as u128)
+        .checked_mul(RAYDIUM_RESERVE_BPS as u128)
+        .ok_or(TokenFactoryError::MathOverflow)?
+        .checked_div(10_000)
+        .ok_or(TokenFactoryError::MathOverflow)? as u64;
+
+    // Supply invariant: offered + reserve + retained = TOTAL_SUPPLY
     let retained_shares = TOTAL_SUPPLY
         .checked_sub(offered_shares)
+        .ok_or(TokenFactoryError::MathOverflow)?
+        .checked_sub(raydium_reserve_shares)
         .ok_or(TokenFactoryError::MathOverflow)?;
 
     let creator_wallet_key = ctx.accounts.creator_wallet.key();
@@ -152,6 +168,9 @@ pub fn handler(
         &[mint_seeds],
     )?;
 
+    let config_key = ctx.accounts.config.key();
+    let config_bump = ctx.accounts.config.bump;
+
     // --- 6. Create creator_treasury ATA for Token-2022 ---
     let expected_ata = derive_ata(&creator_wallet_key, &mint_key, &spl_token_2022::ID);
     require!(
@@ -200,7 +219,55 @@ pub fn handler(
         &[mint_seeds],
     )?;
 
-    // --- 8. Populate CreatorProfile ---
+    // --- 8. Create Raydium reserve vault ATA (owner = TokenFactoryConfig PDA) ---
+    let expected_reserve_vault = derive_ata(&config_key, &mint_key, &spl_token_2022::ID);
+    require!(
+        ctx.accounts.raydium_reserve_vault.key() == expected_reserve_vault,
+        TokenFactoryError::InvalidTokenAccount
+    );
+
+    let create_reserve_ata_ix = Instruction {
+        program_id: ctx.accounts.associated_token_program.key(),
+        accounts: vec![
+            AccountMeta::new(ctx.accounts.admin.key(), true),
+            AccountMeta::new(expected_reserve_vault, false),
+            AccountMeta::new_readonly(config_key, false),
+            AccountMeta::new_readonly(mint_key, false),
+            AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
+            AccountMeta::new_readonly(spl_token_2022::ID, false),
+        ],
+        data: vec![1], // CreateIdempotent
+    };
+    invoke(
+        &create_reserve_ata_ix,
+        &[
+            ctx.accounts.admin.to_account_info(),
+            ctx.accounts.raydium_reserve_vault.to_account_info(),
+            ctx.accounts.config.to_account_info(),
+            ctx.accounts.mint.to_account_info(),
+            ctx.accounts.system_program.to_account_info(),
+            ctx.accounts.token_program.to_account_info(),
+        ],
+    )?;
+
+    // --- 9. Mint raydium_reserve_shares to reserve vault (mint_to bypasses TransferFee) ---
+    invoke_signed(
+        &spl_token_2022::instruction::mint_to(
+            &spl_token_2022::ID,
+            &mint_key,
+            &expected_reserve_vault,
+            &mint_key,
+            &[],
+            raydium_reserve_shares,
+        )?,
+        &[
+            ctx.accounts.mint.to_account_info(),
+            ctx.accounts.raydium_reserve_vault.to_account_info(),
+        ],
+        &[mint_seeds],
+    )?;
+
+    // --- 10. Populate CreatorProfile ---
     let profile = &mut ctx.accounts.creator_profile;
     profile.creator_wallet = creator_wallet_key;
     profile.mint = mint_key;
@@ -214,13 +281,16 @@ pub fn handler(
     profile.bump = ctx.bumps.creator_profile;
     profile.mint_bump = mint_bump;
     profile.offered_shares_minted = false;
+    profile.raydium_reserve_shares = raydium_reserve_shares;
+    profile.has_vesting = true;
 
     msg!(
-        "Creator token created: @{} ({}) — {}% offered, {} retained shares minted",
+        "Creator token created: @{} ({}) — {}% offered, {} retained, {} reserve shares minted",
         handle,
         symbol,
         offered_pct,
-        retained_shares
+        retained_shares,
+        raydium_reserve_shares
     );
 
     Ok(())

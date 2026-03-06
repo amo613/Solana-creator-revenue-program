@@ -26,6 +26,12 @@ pub struct CreatorProfile {
     pub bump: u8,
     pub mint_bump: u8,
     pub offered_shares_minted: bool,
+    /// 5% of total supply minted to the Raydium reserve vault (TokenFactoryConfig PDA's ATA).
+    /// Used as dual-source liquidity during Raydium migration. Zero for legacy creators.
+    pub raydium_reserve_shares: u64,
+    /// True for creators created after the vesting upgrade; false for legacy creators
+    /// whose retained_shares are already liquid in their treasury ATA.
+    pub has_vesting: bool,
 }
 
 impl CreatorProfile {
@@ -42,7 +48,9 @@ impl CreatorProfile {
         + 1   // bump
         + 1   // mint_bump
         + 1   // offered_shares_minted
-        + 64; // padding
+        + 8   // raydium_reserve_shares
+        + 1   // has_vesting
+        + 55; // remaining padding (was 64, used 9 bytes for new fields)
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]

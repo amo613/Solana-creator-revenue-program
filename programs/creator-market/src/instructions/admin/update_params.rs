@@ -16,6 +16,9 @@ pub struct UpdateParams<'info> {
         constraint = global_config.admin == admin.key() @ MarketError::NotAuthorized,
     )]
     pub global_config: Account<'info, GlobalConfig>,
+
+    /// CHECK: Optional new Raydium liquidity treasury. Validated by constraint when Some.
+    pub raydium_liquidity_treasury: Option<UncheckedAccount<'info>>,
 }
 
 pub fn handler(
@@ -23,6 +26,7 @@ pub fn handler(
     fee_basis_points: Option<u64>,
     migration_fee_lamports: Option<u64>,
     paused: Option<bool>,
+    raydium_liquidity_treasury: Option<Pubkey>,
 ) -> Result<()> {
     use super::initialize_global::{MAX_FEE_BPS, MAX_MIGRATION_FEE};
 
@@ -38,6 +42,9 @@ pub fn handler(
     }
     if let Some(p) = paused {
         config.paused = p;
+    }
+    if let Some(rlt) = raydium_liquidity_treasury {
+        config.raydium_liquidity_treasury = rlt;
     }
 
     msg!("Global config updated");

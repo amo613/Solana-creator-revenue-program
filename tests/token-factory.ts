@@ -23,6 +23,7 @@ const tokenFactoryIdl = JSON.parse(
 
 const CREATOR_PROFILE_SEED = Buffer.from("creator_profile");
 const MINT_SEED = Buffer.from("mint");
+const TF_CONFIG_SEED = Buffer.from("tf_config");
 
 describe("token-factory", () => {
   const provider = anchor.AnchorProvider.env();
@@ -36,12 +37,13 @@ describe("token-factory", () => {
   const platformTreasury = Keypair.generate();
 
   let creatorProfilePda: PublicKey;
-  let creatorProfileBump: number;
   let mintPda: PublicKey;
   let creatorTreasuryAta: PublicKey;
+  let tfConfigPda: PublicKey;
+  let raydiumReserveVaultAta: PublicKey;
 
   before(async () => {
-    [creatorProfilePda, creatorProfileBump] = PublicKey.findProgramAddressSync(
+    [creatorProfilePda] = PublicKey.findProgramAddressSync(
       [CREATOR_PROFILE_SEED, creatorWallet.publicKey.toBuffer()],
       program.programId,
     );
@@ -51,10 +53,22 @@ describe("token-factory", () => {
       program.programId,
     );
 
+    [tfConfigPda] = PublicKey.findProgramAddressSync(
+      [TF_CONFIG_SEED],
+      program.programId,
+    );
+
     creatorTreasuryAta = getAssociatedTokenAddressSync(
       mintPda,
       creatorWallet.publicKey,
-      true, // allowOwnerOffCurve
+      true,
+      TOKEN_2022_PROGRAM_ID,
+    );
+
+    raydiumReserveVaultAta = getAssociatedTokenAddressSync(
+      mintPda,
+      tfConfigPda,
+      true,
       TOKEN_2022_PROGRAM_ID,
     );
   });
@@ -64,10 +78,12 @@ describe("token-factory", () => {
       .createCreatorToken("testcreator", "TCRT", "https://arweave.net/metadata", 20)
       .accounts({
         admin: admin.publicKey,
+        config: tfConfigPda,
         creatorWallet: creatorWallet.publicKey,
         platformTreasury: platformTreasury.publicKey,
         mint: mintPda,
         creatorTreasury: creatorTreasuryAta,
+        raydiumReserveVault: raydiumReserveVaultAta,
         creatorProfile: creatorProfilePda,
         systemProgram: SystemProgram.programId,
         tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -78,29 +94,37 @@ describe("token-factory", () => {
     console.log("  create_creator_token tx:", tx);
 
     // Verify CreatorProfile on-chain
+    // With 20% offered: offered=200M, reserve=50M, retained=750M. Sum=1B ✓
     const profile = await program.account.creatorProfile.fetch(creatorProfilePda);
     expect(profile.creatorWallet.toString()).to.equal(creatorWallet.publicKey.toString());
     expect(profile.mint.toString()).to.equal(mintPda.toString());
     expect(profile.totalSupply.toNumber()).to.equal(1_000_000_000);
     expect(profile.offeredShares.toNumber()).to.equal(200_000_000);
-    expect(profile.retainedShares.toNumber()).to.equal(800_000_000);
+    expect(profile.retainedShares.toNumber()).to.equal(750_000_000);
+    expect(profile.raydiumReserveShares.toNumber()).to.equal(50_000_000);
+    expect(profile.hasVesting).to.equal(true);
     expect(profile.offeredPct).to.equal(20);
     expect(profile.transferFeeBps).to.equal(100);
     expect(profile.ipoPriceLamports.toNumber()).to.equal(0);
     expect(JSON.stringify(profile.status)).to.include("pendingVerification");
     expect(profile.offeredSharesMinted).to.equal(false);
 
-    // Verify Token-2022 mint exists
+    // Verify Token-2022 mint exists — supply = retained(750M) + reserve(50M) = 800M
     const mintInfo = await getMint(connection, mintPda, undefined, TOKEN_2022_PROGRAM_ID);
     expect(mintInfo.decimals).to.equal(6);
-    expect(mintInfo.supply.toString()).to.equal("800000000"); // only retained shares minted
+    expect(mintInfo.supply.toString()).to.equal("800000000");
 
-    // Verify creator treasury received retained shares
+    // Verify creator treasury received retained shares (750M, not 800M)
     const treasuryAccount = await getAccount(connection, creatorTreasuryAta, undefined, TOKEN_2022_PROGRAM_ID);
-    expect(treasuryAccount.amount.toString()).to.equal("800000000");
+    expect(treasuryAccount.amount.toString()).to.equal("750000000");
+
+    // Verify reserve vault received 5% (50M)
+    const reserveAccount = await getAccount(connection, raydiumReserveVaultAta, undefined, TOKEN_2022_PROGRAM_ID);
+    expect(reserveAccount.amount.toString()).to.equal("50000000");
 
     console.log("  Token-2022 mint created with extensions");
     console.log("  Creator treasury balance:", treasuryAccount.amount.toString());
+    console.log("  Raydium reserve vault balance:", reserveAccount.amount.toString());
   });
 
   it("sets IPO price correctly", async () => {
@@ -174,7 +198,7 @@ describe("token-factory", () => {
     const destAccount = await getAccount(connection, destinationAta, undefined, TOKEN_2022_PROGRAM_ID);
     expect(destAccount.amount.toString()).to.equal("200000000");
 
-    // Verify total supply = retained + offered
+    // Verify total supply = retained(750M) + reserve(50M) + offered(200M) = 1B
     const mintInfo = await getMint(connection, mintPda, undefined, TOKEN_2022_PROGRAM_ID);
     expect(mintInfo.supply.toString()).to.equal("1000000000");
 
@@ -243,15 +267,20 @@ describe("token-factory", () => {
       badMintPda, badCreator.publicKey, true, TOKEN_2022_PROGRAM_ID,
     );
 
+    const [badTfConfigPda] = PublicKey.findProgramAddressSync([TF_CONFIG_SEED], program.programId);
+    const badReserveVault = getAssociatedTokenAddressSync(badMintPda, badTfConfigPda, true, TOKEN_2022_PROGRAM_ID);
+
     try {
       await program.methods
         .createCreatorToken("badcreator", "BAD", "https://x.com", 3)
         .accounts({
           admin: admin.publicKey,
+          config: badTfConfigPda,
           creatorWallet: badCreator.publicKey,
           platformTreasury: platformTreasury.publicKey,
           mint: badMintPda,
           creatorTreasury: badTreasury,
+          raydiumReserveVault: badReserveVault,
           creatorProfile: badProfilePda,
           systemProgram: SystemProgram.programId,
           tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -271,10 +300,12 @@ describe("token-factory", () => {
         .createCreatorToken("testcreator", "TCRT", "https://arweave.net/metadata", 20)
         .accounts({
           admin: admin.publicKey,
+          config: tfConfigPda,
           creatorWallet: creatorWallet.publicKey,
           platformTreasury: platformTreasury.publicKey,
           mint: mintPda,
           creatorTreasury: creatorTreasuryAta,
+          raydiumReserveVault: raydiumReserveVaultAta,
           creatorProfile: creatorProfilePda,
           systemProgram: SystemProgram.programId,
           tokenProgram: TOKEN_2022_PROGRAM_ID,

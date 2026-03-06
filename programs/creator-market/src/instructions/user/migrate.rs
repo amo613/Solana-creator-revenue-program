@@ -12,6 +12,9 @@ use crate::errors::MarketError;
 use crate::events::IpoCompletedEvent;
 use crate::state::{GlobalConfig, PoolState};
 
+// Token-factory TF_CONFIG_SEED for PDA signing of reserve vault transfers
+const TF_CONFIG_SEED_EXTERN: &[u8] = b"tf_config";
+
 #[cfg(feature = "devnet")]
 pub const RAYDIUM_CPMM_PROGRAM: &str = "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW";
 #[cfg(not(feature = "devnet"))]
@@ -144,6 +147,21 @@ pub struct MigrateToRaydium<'info> {
     pub system_program: Program<'info, System>,
 
     pub rent: Sysvar<'info, Rent>,
+
+    // === Reserve vault for dual-source token migration ===
+
+    /// CHECK: Raydium reserve vault — ATA of token-factory's TokenFactoryConfig PDA for creator_mint.
+    /// Contains the 5% reserve minted at token creation. Optional: skipped if balance is zero
+    /// (e.g. legacy creators created before the reserve upgrade).
+    #[account(mut)]
+    pub raydium_reserve_vault: UncheckedAccount<'info>,
+
+    /// CHECK: Token-factory config PDA — authority that signs transfers from raydium_reserve_vault.
+    /// Seeds: [b"tf_config"] of the token-factory program. Validated by reserve vault ATA derivation.
+    pub tf_config: UncheckedAccount<'info>,
+
+    /// CHECK: Token-factory program ID — used to validate tf_config PDA bump via CPI-free signing.
+    pub token_factory_program: UncheckedAccount<'info>,
 }
 
 pub fn handler(
@@ -234,6 +252,20 @@ pub fn handler(
         ],
         &[pool_seeds],
     )?;
+
+    // Step 2b: Reserve vault transfer (deferred).
+    // The reserve vault is owned by token-factory's tf_config PDA, which creator-market
+    // cannot directly sign for across programs. The reserve is released by calling
+    // token-factory::release_reserve_vault BEFORE this instruction.
+    // If the admin pre-transferred the reserve tokens to payer_creator_token, they are
+    // already included in actual_creator_tokens (Step 5). No action needed here.
+    let reserve_balance = get_token_balance(&ctx.accounts.raydium_reserve_vault)?;
+    if reserve_balance > 0 {
+        msg!(
+            "Reserve vault contains {} tokens. Call token-factory::release_reserve_vault first.",
+            reserve_balance
+        );
+    }
 
     // Step 3: Create payer's WSOL ATA (Token Program, idempotent)
     let create_wsol_ata_ix = Instruction {

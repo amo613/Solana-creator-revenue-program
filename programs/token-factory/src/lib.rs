@@ -13,6 +13,7 @@ pub use instructions::set_ipo_price::*;
 pub use instructions::mint_offered_shares::*;
 pub use instructions::finalize_token::*;
 pub use instructions::update_creator_status::*;
+pub use instructions::release_reserve_vault::*;
 pub use state::CreatorStatus;
 
 #[program]
@@ -53,5 +54,12 @@ pub mod token_factory {
         new_status: CreatorStatus,
     ) -> Result<()> {
         instructions::update_creator_status::handler(ctx, new_status)
+    }
+
+    /// Releases the 5% Raydium reserve vault tokens (owned by tf_config PDA) to a destination.
+    /// Admin calls this BEFORE migrateToRaydium so the payer holds all creator tokens
+    /// (pool vault tokens + reserve tokens) when seeding the Raydium pool.
+    pub fn release_reserve_vault(ctx: Context<ReleaseReserveVault>) -> Result<()> {
+        instructions::release_reserve_vault::handler(ctx)
     }
 }

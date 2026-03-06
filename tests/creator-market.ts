@@ -36,6 +36,7 @@ const GLOBAL_SEED = Buffer.from("global");
 const POOL_STATE_SEED = Buffer.from("pool_state");
 const CREATOR_PROFILE_SEED = Buffer.from("creator_profile");
 const MINT_SEED = Buffer.from("mint");
+const TF_CONFIG_SEED = Buffer.from("tf_config");
 
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
 const RAYDIUM_AMM_CONFIG = new PublicKey("9zSzfkYy6awexsHvmggeH36pfVUdDGyCcwmjT3AQPBj6");
@@ -101,6 +102,7 @@ describe("creator-market", () => {
 
   const creatorWallet = Keypair.generate();
   const platformTreasury = Keypair.generate();
+  const raydiumLiquidityTreasury = Keypair.generate();
   const buyer1 = Keypair.generate();
   const buyer2 = Keypair.generate();
 
@@ -109,6 +111,7 @@ describe("creator-market", () => {
   let mintPda: PublicKey;
   let poolStatePda: PublicKey;
   let poolVaultAta: PublicKey;
+  let tfConfigPda: PublicKey;
 
   before(async () => {
     [globalConfigPda] = PublicKey.findProgramAddressSync(
@@ -134,10 +137,16 @@ describe("creator-market", () => {
       TOKEN_2022_PROGRAM_ID,
     );
 
+    [tfConfigPda] = PublicKey.findProgramAddressSync(
+      [TF_CONFIG_SEED],
+      tokenProgram.programId,
+    );
+
     const fundTx = new anchor.web3.Transaction()
       .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: buyer1.publicKey, lamports: 10 * LAMPORTS_PER_SOL }))
       .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: buyer2.publicKey, lamports: 10 * LAMPORTS_PER_SOL }))
-      .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: platformTreasury.publicKey, lamports: LAMPORTS_PER_SOL }));
+      .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: platformTreasury.publicKey, lamports: LAMPORTS_PER_SOL }))
+      .add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: raydiumLiquidityTreasury.publicKey, lamports: LAMPORTS_PER_SOL }));
     await provider.sendAndConfirm(fundTx);
   });
 
@@ -148,6 +157,7 @@ describe("creator-market", () => {
         .accounts({
           admin: admin.publicKey,
           platformTreasury: platformTreasury.publicKey,
+          raydiumLiquidityTreasury: raydiumLiquidityTreasury.publicKey,
           globalConfig: globalConfigPda,
           systemProgram: SystemProgram.programId,
         })
@@ -165,15 +175,20 @@ describe("creator-market", () => {
       const creatorTreasuryAta = getAssociatedTokenAddressSync(
         mintPda, creatorWallet.publicKey, true, TOKEN_2022_PROGRAM_ID,
       );
+      const reserveVaultAta = getAssociatedTokenAddressSync(
+        mintPda, tfConfigPda, true, TOKEN_2022_PROGRAM_ID,
+      );
 
       await tokenProgram.methods
         .createCreatorToken("lifecyclecreator", "LIFE", "https://test.com/meta", 20)
         .accounts({
           admin: admin.publicKey,
+          config: tfConfigPda,
           creatorWallet: creatorWallet.publicKey,
           platformTreasury: platformTreasury.publicKey,
           mint: mintPda,
           creatorTreasury: creatorTreasuryAta,
+          raydiumReserveVault: reserveVaultAta,
           creatorProfile: creatorProfilePda,
           systemProgram: SystemProgram.programId,
           tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -181,9 +196,12 @@ describe("creator-market", () => {
         })
         .rpc();
 
+      // 20% offered: offered=200M, reserve=50M, retained=750M. Sum=1B ✓
       const profile = await tokenProgram.account.creatorProfile.fetch(creatorProfilePda);
       expect(profile.offeredShares.toNumber()).to.equal(200_000_000);
-      console.log("  Token created. Offered: 200M, Retained: 800M");
+      expect(profile.retainedShares.toNumber()).to.equal(750_000_000);
+      expect(profile.raydiumReserveShares.toNumber()).to.equal(50_000_000);
+      console.log("  Token created. Offered: 200M, Reserve: 50M, Retained: 750M");
     });
 
     it("Step 2: Set IPO price", async () => {
@@ -288,15 +306,20 @@ describe("creator-market", () => {
       const treasury2Ata = getAssociatedTokenAddressSync(
         mint2Pda, creator2.publicKey, true, TOKEN_2022_PROGRAM_ID,
       );
+      const reserve2VaultAta = getAssociatedTokenAddressSync(
+        mint2Pda, tfConfigPda, true, TOKEN_2022_PROGRAM_ID,
+      );
 
       await tokenProgram.methods
         .createCreatorToken("raydiumcreator", "RAYD", "https://test.com", 5)
         .accounts({
           admin: admin.publicKey,
+          config: tfConfigPda,
           creatorWallet: creator2.publicKey,
           platformTreasury: platformTreasury.publicKey,
           mint: mint2Pda,
           creatorTreasury: treasury2Ata,
+          raydiumReserveVault: reserve2VaultAta,
           creatorProfile: profile2Pda,
           systemProgram: SystemProgram.programId,
           tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -364,19 +387,21 @@ describe("creator-market", () => {
       console.log(`  25M shares sold. Remaining in vault: ${vault.amount} (for Raydium LP)`);
     });
 
-    it("End presale: SOL distribution (97.5% creator, 2.5% platform)", async () => {
+    it("End presale: SOL distribution (95% creator, 2.5% platform, 2.5% raydium)", async () => {
       // Wait for presale to expire
       console.log("  Waiting for presale to expire...");
       await new Promise(resolve => setTimeout(resolve, 6000));
 
       const creatorBalBefore = await connection.getBalance(creator2.publicKey);
       const platformBalBefore = await connection.getBalance(platformTreasury.publicKey);
+      const raydiumTreasuryBalBefore = await connection.getBalance(raydiumLiquidityTreasury.publicKey);
 
       await marketProgram.methods
         .endPresale()
         .accounts({
           caller: admin.publicKey, globalConfig: globalConfigPda,
           platformTreasury: platformTreasury.publicKey,
+          raydiumLiquidityTreasury: raydiumLiquidityTreasury.publicKey,
           creatorWallet: creator2.publicKey,
           poolState: poolState2Pda,
           systemProgram: SystemProgram.programId,
@@ -385,12 +410,17 @@ describe("creator-market", () => {
 
       const creatorBalAfter = await connection.getBalance(creator2.publicKey);
       const platformBalAfter = await connection.getBalance(platformTreasury.publicKey);
+      const raydiumTreasuryBalAfter = await connection.getBalance(raydiumLiquidityTreasury.publicKey);
       const creatorGot = creatorBalAfter - creatorBalBefore;
       const platformGot = platformBalAfter - platformBalBefore;
+      const raydiumGot = raydiumTreasuryBalAfter - raydiumTreasuryBalBefore;
 
-      // SOL distribution happens but pool keeps rent-exempt minimum
+      // 95% creator, 2.5% platform, 2.5% raydium treasury
       expect(creatorGot).to.be.greaterThan(0);
       expect(platformGot).to.be.greaterThan(0);
+      expect(raydiumGot).to.be.greaterThan(0);
+      // Platform and raydium treasury should receive equal amounts (both 2.5%)
+      expect(Math.abs(platformGot - raydiumGot)).to.be.lessThan(2); // within 1 lamport rounding
 
       const pool = await marketProgram.account.poolState.fetch(poolState2Pda);
       expect(pool.presaleComplete).to.equal(true);
@@ -399,6 +429,7 @@ describe("creator-market", () => {
 
       console.log(`  Presale ended. Creator got: ${creatorGot} lamports`);
       console.log(`  Platform got: ${platformGot} lamports`);
+      console.log(`  Raydium treasury got: ${raydiumGot} lamports`);
       console.log("  Ready for Raydium migration");
     });
 
@@ -437,6 +468,11 @@ describe("creator-market", () => {
       const token0Program = creatorIsToken0 ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
       const token1Program = creatorIsToken0 ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID;
 
+      // Reserve vault (5% tokens held by tf_config PDA) — dual-source migration
+      const raydiumReserveVault2 = getAssociatedTokenAddressSync(
+        creatorMintKey, tfConfigPda, true, TOKEN_2022_PROGRAM_ID,
+      );
+
       const solForLiquidity = new BN(0.1 * LAMPORTS_PER_SOL);
       const openTime = new BN(0);
 
@@ -449,7 +485,7 @@ describe("creator-market", () => {
         const tx = await marketProgram.methods
           .migrateToRaydium(solForLiquidity, openTime)
           .preInstructions([
-            ComputeBudgetProgram.setComputeUnitLimit({ units: 500_000 }),
+            ComputeBudgetProgram.setComputeUnitLimit({ units: 600_000 }),
           ])
           .accounts({
             payer: admin.publicKey,
@@ -481,6 +517,9 @@ describe("creator-market", () => {
             associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
             rent: SYSVAR_RENT_PUBKEY,
+            raydiumReserveVault: raydiumReserveVault2,
+            tfConfig: tfConfigPda,
+            tokenFactoryProgram: tokenProgram.programId,
           })
           .rpc({ commitment: "confirmed" });
 
@@ -521,6 +560,8 @@ describe("creator-market", () => {
       const payerCreatorToken = getAssociatedTokenAddressSync(mint2Pda, admin.publicKey, false, TOKEN_2022_PROGRAM_ID);
       const payerWsol = getAssociatedTokenAddressSync(NATIVE_MINT, admin.publicKey, false, TOKEN_PROGRAM_ID);
 
+      const reserveVaultForDouble = getAssociatedTokenAddressSync(mint2Pda, tfConfigPda, true, TOKEN_2022_PROGRAM_ID);
+
       try {
         await marketProgram.methods
           .migrateToRaydium(new BN(100_000_000), new BN(0))
@@ -553,6 +594,9 @@ describe("creator-market", () => {
             associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
             systemProgram: SystemProgram.programId,
             rent: SYSVAR_RENT_PUBKEY,
+            raydiumReserveVault: reserveVaultForDouble,
+            tfConfig: tfConfigPda,
+            tokenFactoryProgram: tokenProgram.programId,
           })
           .rpc();
         expect.fail("Should reject double migration");

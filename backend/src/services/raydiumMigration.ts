@@ -4,6 +4,7 @@ import {
   SYSVAR_RENT_PUBKEY,
   ComputeBudgetProgram,
   LAMPORTS_PER_SOL,
+  Transaction,
 } from "@solana/web3.js";
 import {
   TOKEN_2022_PROGRAM_ID,
@@ -11,9 +12,14 @@ import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   NATIVE_MINT,
   getAssociatedTokenAddressSync,
+  createAssociatedTokenAccountIdempotentInstruction,
+  createTransferInstruction,
+  getAccount,
 } from "@solana/spl-token";
 import type { AnchorProvider, Program } from "@coral-xyz/anchor";
 import BN from "bn.js";
+import prisma from "../config/database";
+import logger from "../config/logger";
 
 // Devnet Raydium CPMM. Deploy creator-market with --features devnet for Devnet.
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey(
@@ -25,6 +31,32 @@ const RAYDIUM_AMM_CONFIG = new PublicKey(
 const RAYDIUM_FEE_RECEIVER = new PublicKey(
   "G11FKBRaAkHAKuLCgLM6K6NUc9rTjPAznRCjZifrTQe2"
 );
+
+// Token-factory program ID (must match Anchor.toml)
+const TOKEN_FACTORY_PROGRAM_ID = new PublicKey(
+  process.env.TOKEN_FACTORY_PROGRAM_ID ??
+    "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
+);
+
+/** Derive the TokenFactoryConfig PDA (tf_config) from the token-factory program */
+function deriveTfConfigPda(): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("tf_config")],
+    TOKEN_FACTORY_PROGRAM_ID
+  );
+  return pda;
+}
+
+/** Derive the Raydium reserve vault ATA: ATA(tf_config_pda, creator_mint, token_2022) */
+function deriveRaydiumReserveVault(creatorMint: PublicKey): PublicKey {
+  const tfConfig = deriveTfConfigPda();
+  return getAssociatedTokenAddressSync(
+    creatorMint,
+    tfConfig,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+}
 
 function deriveRaydiumPdas(
   ammConfig: PublicKey,
@@ -72,6 +104,7 @@ function deriveRaydiumPdas(
 
 /**
  * Calls migrateToRaydium for a creator pool after presale has ended.
+ * Also passes the Raydium reserve vault for dual-source token migration (5% reserve).
  * Uses same account derivation as tests/devnet-e2e.ts (Step 8).
  */
 export async function runMigrateToRaydium(
@@ -130,13 +163,17 @@ export async function runMigrateToRaydium(
     ? TOKEN_PROGRAM_ID
     : TOKEN_2022_PROGRAM_ID;
 
+  // Reserve vault: ATA(tf_config_pda, creator_mint, token_2022)
+  const raydiumReserveVault = deriveRaydiumReserveVault(creatorMint);
+  const tfConfigPda = deriveTfConfigPda();
+
   const solForLiquidity = new BN(0.1 * LAMPORTS_PER_SOL);
   const openTime = new BN(0);
 
   const tx = await (marketProgram.methods as any)
     .migrateToRaydium(solForLiquidity, openTime)
     .preInstructions([
-      ComputeBudgetProgram.setComputeUnitLimit({ units: 500_000 }),
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 600_000 }),
     ])
     .accounts({
       payer,
@@ -168,8 +205,106 @@ export async function runMigrateToRaydium(
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
       rent: SYSVAR_RENT_PUBKEY,
+      // New: dual-source reserve vault accounts
+      raydiumReserveVault,
+      tfConfig: tfConfigPda,
+      tokenFactoryProgram: TOKEN_FACTORY_PROGRAM_ID,
     })
     .rpc({ commitment: "confirmed" });
 
   return tx;
+}
+
+/**
+ * Transfers 50% of LP tokens from admin/payer ATA to creator's LP ATA.
+ * Called as a post-step after runMigrateToRaydium confirms on-chain.
+ * Idempotent: skips if creator.lpSplitDone is already true in DB.
+ */
+export async function splitLpTokens(
+  creatorMint: PublicKey,
+  creatorWallet: PublicKey,
+  creatorId: string,
+  provider: AnchorProvider
+): Promise<void> {
+  // Idempotency check
+  const creator = await prisma.creator.findUnique({
+    where: { id: creatorId },
+    select: { lpSplitDone: true },
+  });
+  if (creator?.lpSplitDone) {
+    logger.info("[LpSplit] Already done for creator %s, skipping", creatorId);
+    return;
+  }
+
+  const payer = provider.wallet.publicKey;
+  const connection = provider.connection;
+
+  const creatorIsToken0 =
+    creatorMint.toBuffer().compare(NATIVE_MINT.toBuffer()) < 0;
+  const token0Mint = creatorIsToken0 ? creatorMint : NATIVE_MINT;
+  const token1Mint = creatorIsToken0 ? NATIVE_MINT : creatorMint;
+  const { lpMint } = deriveRaydiumPdas(RAYDIUM_AMM_CONFIG, token0Mint, token1Mint);
+
+  // Admin's LP ATA (source)
+  const adminLpAta = getAssociatedTokenAddressSync(lpMint, payer, false, TOKEN_PROGRAM_ID);
+
+  // Creator's LP ATA (destination — may not exist yet)
+  const creatorLpAta = getAssociatedTokenAddressSync(lpMint, creatorWallet, false, TOKEN_PROGRAM_ID);
+
+  // Read admin LP balance
+  let adminLpAccount;
+  try {
+    adminLpAccount = await getAccount(connection, adminLpAta, "confirmed", TOKEN_PROGRAM_ID);
+  } catch (err) {
+    logger.error({ err }, "[LpSplit] Admin LP ATA not found for creator %s", creatorId);
+    return;
+  }
+
+  const totalLp = adminLpAccount.amount;
+  if (totalLp === 0n) {
+    logger.warn("[LpSplit] Admin LP balance is 0 for creator %s, skipping", creatorId);
+    return;
+  }
+
+  const creatorShare = totalLp / 2n; // integer floor — admin retains remainder (1 token max)
+
+  const tx = new Transaction();
+
+  // Create creator LP ATA if it doesn't exist (admin pays rent)
+  tx.add(
+    createAssociatedTokenAccountIdempotentInstruction(
+      payer,
+      creatorLpAta,
+      creatorWallet,
+      lpMint,
+      TOKEN_PROGRAM_ID
+    )
+  );
+
+  // Transfer 50% LP tokens to creator (SPL Token path — LP is not Token-2022)
+  tx.add(
+    createTransferInstruction(
+      adminLpAta,
+      creatorLpAta,
+      payer,
+      creatorShare,
+      [],
+      TOKEN_PROGRAM_ID
+    )
+  );
+
+  const sig = await provider.sendAndConfirm(tx, [], { commitment: "confirmed" });
+
+  // Mark idempotency flag in DB
+  await prisma.creator.update({
+    where: { id: creatorId },
+    data: { lpSplitDone: true },
+  });
+
+  logger.info(
+    "[LpSplit] Transferred %s LP tokens to creator %s (tx: %s)",
+    creatorShare.toString(),
+    creatorId,
+    sig
+  );
 }

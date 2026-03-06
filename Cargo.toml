@@ -2,7 +2,8 @@
 members = [
     "programs/token-factory",
     "programs/creator-market",
-    "programs/dividend-distributor"
+    "programs/dividend-distributor",
+    "programs/vesting"
 ]
 resolver = "2"
 

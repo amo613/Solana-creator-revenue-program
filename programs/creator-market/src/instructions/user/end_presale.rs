@@ -17,14 +17,21 @@ pub struct EndPresale<'info> {
     )]
     pub global_config: Account<'info, GlobalConfig>,
 
-    /// CHECK: Platform treasury receives presale fee
+    /// CHECK: Platform treasury receives 2.5% presale fee
     #[account(
         mut,
         constraint = platform_treasury.key() == global_config.platform_treasury @ MarketError::IncorrectFeeRecipient,
     )]
     pub platform_treasury: UncheckedAccount<'info>,
 
-    /// CHECK: Creator wallet receives presale proceeds
+    /// CHECK: Raydium liquidity treasury receives 2.5% for pool seeding
+    #[account(
+        mut,
+        constraint = raydium_liquidity_treasury.key() == global_config.raydium_liquidity_treasury @ MarketError::IncorrectFeeRecipient,
+    )]
+    pub raydium_liquidity_treasury: UncheckedAccount<'info>,
+
+    /// CHECK: Creator wallet receives 95% presale proceeds
     #[account(mut)]
     pub creator_wallet: UncheckedAccount<'info>,
 
@@ -73,23 +80,31 @@ pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
             .ok_or(MarketError::MathOverflow)?
             .min(total_raised);
 
-        let creator_share = distributable
-            .checked_mul(PRESALE_CREATOR_SHARE_BPS)
+        // 95 / 2.5 / 2.5 split. Rounding dust goes to creator (last transfer).
+        let raydium_share = distributable
+            .checked_mul(PRESALE_RAYDIUM_SHARE_BPS)
             .ok_or(MarketError::MathOverflow)?
             .checked_div(10_000)
             .ok_or(MarketError::DivisionByZero)?;
         let platform_share = distributable
-            .checked_sub(creator_share)
+            .checked_mul(PRESALE_PLATFORM_SHARE_BPS)
+            .ok_or(MarketError::MathOverflow)?
+            .checked_div(10_000)
+            .ok_or(MarketError::DivisionByZero)?;
+        let creator_share = distributable
+            .checked_sub(raydium_share)
+            .ok_or(MarketError::MathOverflow)?
+            .checked_sub(platform_share)
             .ok_or(MarketError::MathOverflow)?;
 
         let pool_seeds: &[&[&[u8]]] = &[&[POOL_STATE_SEED, mint_key.as_ref(), &[pool_bump]]];
 
         sol_transfer_with_signer(
             &ctx.accounts.pool_state.to_account_info(),
-            &ctx.accounts.creator_wallet.to_account_info(),
+            &ctx.accounts.raydium_liquidity_treasury.to_account_info(),
             &ctx.accounts.system_program.to_account_info(),
             pool_seeds,
-            creator_share,
+            raydium_share,
         )?;
 
         sol_transfer_with_signer(
@@ -98,6 +113,14 @@ pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
             &ctx.accounts.system_program.to_account_info(),
             pool_seeds,
             platform_share,
+        )?;
+
+        sol_transfer_with_signer(
+            &ctx.accounts.pool_state.to_account_info(),
+            &ctx.accounts.creator_wallet.to_account_info(),
+            &ctx.accounts.system_program.to_account_info(),
+            pool_seeds,
+            creator_share,
         )?;
     }
 

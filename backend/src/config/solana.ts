@@ -1,5 +1,5 @@
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
-import { AnchorProvider, Program, Wallet } from "@coral-xyz/anchor";
+import { AnchorProvider, Wallet } from "@coral-xyz/anchor";
 
 const RPC_URL = process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com";
 
@@ -32,13 +32,20 @@ function parseProgramId(envKey: string): PublicKey {
   }
 }
 
-let _programIds: { tokenFactory: PublicKey; creatorMarket: PublicKey; dividendDistributor: PublicKey } | null = null;
+let _programIds: {
+  tokenFactory: PublicKey;
+  creatorMarket: PublicKey;
+  dividendDistributor: PublicKey;
+  vesting: PublicKey;
+} | null = null;
+
 function getProgramIds() {
   if (!_programIds) {
     _programIds = {
       tokenFactory: parseProgramId("TOKEN_FACTORY_PROGRAM_ID"),
       creatorMarket: parseProgramId("CREATOR_MARKET_PROGRAM_ID"),
       dividendDistributor: parseProgramId("DIVIDEND_DISTRIBUTOR_PROGRAM_ID"),
+      vesting: parseProgramId("VESTING_PROGRAM_ID"),
     };
   }
   return _programIds;
@@ -53,6 +60,9 @@ const programIds = {
   },
   get dividendDistributor() {
     return getProgramIds().dividendDistributor;
+  },
+  get vesting() {
+    return getProgramIds().vesting;
   },
 };
 
