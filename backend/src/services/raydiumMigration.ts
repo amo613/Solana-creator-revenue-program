@@ -16,7 +16,8 @@ import {
   createTransferInstruction,
   getAccount,
 } from "@solana/spl-token";
-import type { AnchorProvider, Program } from "@coral-xyz/anchor";
+import { Program as AnchorProgram, AnchorProvider } from "@coral-xyz/anchor";
+import type { Program } from "@coral-xyz/anchor";
 import BN from "bn.js";
 import prisma from "../config/database";
 import logger from "../config/logger";
@@ -37,6 +38,12 @@ const TOKEN_FACTORY_PROGRAM_ID = new PublicKey(
   process.env.TOKEN_FACTORY_PROGRAM_ID ??
     "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
 );
+
+function getTokenFactoryProgram(provider: AnchorProvider): Program {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const idl = require("../idl/token_factory.json");
+  return new AnchorProgram(idl, provider);
+}
 
 /** Derive the TokenFactoryConfig PDA (tf_config) from the token-factory program */
 function deriveTfConfigPda(): PublicKey {
@@ -103,17 +110,92 @@ function deriveRaydiumPdas(
 }
 
 /**
+ * Calls token-factory::release_reserve_vault to transfer the 5% reserve tokens
+ * from the tf_config PDA's ATA into the admin's creator-token ATA (payerCreatorToken).
+ * Must be called BEFORE runMigrateToRaydium so the Raydium pool receives all tokens.
+ * Idempotent: if the reserve vault is already empty the on-chain handler returns Ok.
+ */
+async function releaseReserveVaultForMigration(
+  creatorMint: PublicKey,
+  creatorWallet: PublicKey,
+  provider: AnchorProvider
+): Promise<void> {
+  const tokenProgram = getTokenFactoryProgram(provider);
+  const payer = provider.wallet.publicKey;
+
+  const [tfConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("tf_config")],
+    TOKEN_FACTORY_PROGRAM_ID
+  );
+  const [creatorProfilePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("creator_profile"), creatorWallet.toBuffer()],
+    TOKEN_FACTORY_PROGRAM_ID
+  );
+
+  const reserveVault = getAssociatedTokenAddressSync(
+    creatorMint,
+    tfConfigPda,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+  // Destination: admin's ATA for the creator token (same as payerCreatorToken in migrate)
+  const destination = getAssociatedTokenAddressSync(
+    creatorMint,
+    payer,
+    false,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  try {
+    await (tokenProgram.methods as any)
+      .releaseReserveVault()
+      .accounts({
+        admin: payer,
+        config: tfConfigPda,
+        creatorProfile: creatorProfilePda,
+        mint: creatorMint,
+        reserveVault: reserveVault,
+        destinationOwner: payer,
+        destination: destination,
+        token2022Program: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc({ commitment: "confirmed" });
+    logger.info(
+      "[RaydiumMigration] Released reserve vault for mint %s → destination %s",
+      creatorMint.toBase58(),
+      destination.toBase58()
+    );
+  } catch (err: any) {
+    // If already empty the on-chain handler returns Ok (no throw).
+    // Log and continue so migration can proceed.
+    logger.warn(
+      { err },
+      "[RaydiumMigration] releaseReserveVault call failed (may be empty or legacy), continuing"
+    );
+  }
+}
+
+/**
  * Calls migrateToRaydium for a creator pool after presale has ended.
- * Also passes the Raydium reserve vault for dual-source token migration (5% reserve).
+ * First releases the 5% reserve vault so all creator tokens land in payerCreatorToken,
+ * then seeds the Raydium CPMM pool with both IPO remainder + reserve tokens.
  * Uses same account derivation as tests/devnet-e2e.ts (Step 8).
  */
 export async function runMigrateToRaydium(
   creatorMint: PublicKey,
   poolStatePda: PublicKey,
   marketProgram: Program,
-  provider: AnchorProvider
+  provider: AnchorProvider,
+  creatorWallet: PublicKey
 ): Promise<string> {
   const payer = provider.wallet.publicKey;
+
+  // Step 0: Release the 5% reserve vault tokens into payer's creator-token ATA first.
+  // This ensures the Raydium pool receives both IPO-remainder + reserve tokens.
+  await releaseReserveVaultForMigration(creatorMint, creatorWallet, provider);
+
   const [globalConfigPda] = PublicKey.findProgramAddressSync(
     [Buffer.from("global")],
     marketProgram.programId

@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
-use anchor_lang::solana_program::{program::invoke_signed, instruction::{Instruction, AccountMeta}};
-use anchor_spl::associated_token::AssociatedToken;
+use spl_token_2022::extension::StateWithExtensions;
+use spl_token_2022::state::Account as SplTokenAccount;
 
 use crate::errors::VestingError;
 use crate::state::{VestingAccount, VestingConfig, VESTING_ACCOUNT_SEED, VESTING_CONFIG_SEED};
@@ -36,28 +36,19 @@ pub struct InitializeVesting<'info> {
     pub vesting_account: Account<'info, VestingAccount>,
 
     /// CHECK: Vault ATA — ATA of vesting_account PDA for creator mint (Token-2022).
-    /// Created idempotently in handler.
-    #[account(mut)]
+    /// Tokens were minted here by create_creator_token; validated against expected address.
     pub vault: UncheckedAccount<'info>,
 
-    /// CHECK: Creator treasury ATA (Token-2022) — source of retained_shares to transfer into vault
-    #[account(mut)]
-    pub creator_treasury: UncheckedAccount<'info>,
-
-    /// CHECK: Must be Token-2022 program
-    #[account(address = spl_token_2022::ID)]
-    pub token_program: UncheckedAccount<'info>,
-
-    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
-    pub rent: Sysvar<'info, Rent>,
 }
 
-/// Initializes a vesting account for a creator and transfers retained_shares
-/// from creator_treasury → vesting vault.
+/// Initializes a vesting account for a creator.
 ///
-/// Called by admin backend after `create_creator_token` confirms on-chain.
-/// `retained_shares_amount` must match what was minted to creator_treasury.
+/// Retained shares are already in the vault — they were minted there directly by
+/// `create_creator_token` (token-factory program). This instruction simply records
+/// the vesting schedule in the VestingAccount PDA.
+///
+/// Called by admin backend immediately after `create_creator_token` confirms on-chain.
 pub fn handler(
     ctx: Context<InitializeVesting>,
     retained_shares_amount: u64,
@@ -80,84 +71,23 @@ pub fn handler(
         VestingError::InvalidTokenAccount
     );
 
-    // Create vault ATA (idempotent)
-    let create_vault_ix = Instruction {
-        program_id: ctx.accounts.associated_token_program.key(),
-        accounts: vec![
-            AccountMeta::new(ctx.accounts.admin.key(), true),
-            AccountMeta::new(expected_vault, false),
-            AccountMeta::new_readonly(vesting_account_key, false),
-            AccountMeta::new_readonly(mint_key, false),
-            AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
-            AccountMeta::new_readonly(spl_token_2022::ID, false),
-        ],
-        data: vec![1], // CreateIdempotent
-    };
-    anchor_lang::solana_program::program::invoke(
-        &create_vault_ix,
-        &[
-            ctx.accounts.admin.to_account_info(),
-            ctx.accounts.vault.to_account_info(),
-            ctx.accounts.vesting_account.to_account_info(),
-            ctx.accounts.mint.to_account_info(),
-            ctx.accounts.system_program.to_account_info(),
-            ctx.accounts.token_program.to_account_info(),
-        ],
-    )?;
+    // Validate vault balance: must hold at least retained_shares_amount tokens
+    {
+        let vault_data = ctx.accounts.vault.try_borrow_data()?;
+        let vault_balance = if let Ok(state) =
+            StateWithExtensions::<SplTokenAccount>::unpack(&vault_data)
+        {
+            state.base.amount
+        } else {
+            return err!(VestingError::VaultEmpty);
+        };
+        require!(
+            vault_balance >= retained_shares_amount,
+            VestingError::VaultEmpty
+        );
+    }
 
-    // Transfer retained_shares from creator_treasury → vault.
-    // Creator must have signed a separate approval, OR admin holds delegate authority.
-    // For simplicity in V1: admin backend calls this after creator confirms via frontend.
-    // The creator_treasury ATA's owner is the creator wallet — so we use transfer_checked
-    // signed by the admin as the authority delegate (set via approve instruction beforehand),
-    // OR the creator signs a separate approval transaction.
-    //
-    // V1 implementation: creator_treasury owner is creator wallet; admin backend
-    // orchestrates this by having the creator sign the transfer client-side, or
-    // uses a pre-approved delegate. Here we use invoke_signed with vesting_account PDA
-    // as authority — which requires the vesting_account PDA to be set as delegate on
-    // creator_treasury beforehand.
-    //
-    // Simpler approach for V1: admin calls this instruction and creator has approved
-    // vesting_account as delegate for exactly retained_shares_amount tokens.
-    let va_seeds: &[&[&[u8]]] = &[&[
-        VESTING_ACCOUNT_SEED,
-        creator_key.as_ref(),
-        mint_key.as_ref(),
-        &[va_bump],
-    ]];
-
-    // Read mint decimals for transfer_checked
-    let mint_data = ctx.accounts.mint.try_borrow_data()?;
-    use spl_token_2022::extension::StateWithExtensions;
-    use spl_token_2022::state::Mint as SplMint;
-    let mint_state = StateWithExtensions::<SplMint>::unpack(&mint_data)
-        .map_err(|_| VestingError::InvalidTokenAccount)?;
-    let decimals = mint_state.base.decimals;
-    drop(mint_data);
-
-    let transfer_ix = spl_token_2022::instruction::transfer_checked(
-        ctx.accounts.token_program.key,
-        &ctx.accounts.creator_treasury.key(),
-        &mint_key,
-        &expected_vault,
-        &vesting_account_key, // authority = vesting_account PDA (must be set as delegate)
-        &[],
-        retained_shares_amount,
-        decimals,
-    )?;
-    invoke_signed(
-        &transfer_ix,
-        &[
-            ctx.accounts.creator_treasury.to_account_info(),
-            ctx.accounts.mint.to_account_info(),
-            ctx.accounts.vault.to_account_info(),
-            ctx.accounts.vesting_account.to_account_info(),
-        ],
-        va_seeds,
-    )?;
-
-    // Populate vesting account
+    // Populate vesting account. Tokens are already in the vault from create_creator_token.
     let account = &mut ctx.accounts.vesting_account;
     account.creator = creator_key;
     account.mint = mint_key;
@@ -168,9 +98,10 @@ pub fn handler(
     account.bump = va_bump;
 
     msg!(
-        "Vesting initialized for creator {} — {} tokens locked, {} BPS per round",
+        "Vesting initialized for creator {} — {} tokens locked in vault {}, {} BPS per round",
         creator_key,
         retained_shares_amount,
+        expected_vault,
         DEFAULT_TRANCHE_BPS
     );
 

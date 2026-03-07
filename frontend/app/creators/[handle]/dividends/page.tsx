@@ -233,7 +233,7 @@ export default function DividendsPage({
       await api.fundDividendRound(roundId, sig);
       mutateDividends?.();
       triggerEffect("dividend", "💰 Dividends funded! Holders can now claim.", sig);
-      triggerEffect("vesting", "🔓 Vesting tranche released — creator shares unlocked!");
+      triggerEffect("vesting", "🔓 Vesting tranche released — creator shares unlocked!", sig);
     } catch (err: any) {
       const msg = err?.message ?? String(err);
       console.error("Fund failed:", msg);

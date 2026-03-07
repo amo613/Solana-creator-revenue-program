@@ -3,6 +3,7 @@ use anchor_lang::solana_program::{
     program::invoke,
     instruction::{Instruction, AccountMeta},
 };
+use anchor_spl::associated_token::AssociatedToken;
 
 use crate::constants::*;
 use crate::errors::MarketError;
@@ -61,8 +62,7 @@ pub struct BuyPresale<'info> {
     #[account(address = spl_token_2022::ID)]
     pub token_program: UncheckedAccount<'info>,
 
-    /// CHECK: Associated token program
-    pub associated_token_program: UncheckedAccount<'info>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
 
     pub system_program: Program<'info, System>,
 }

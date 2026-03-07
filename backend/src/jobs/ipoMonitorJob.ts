@@ -81,11 +81,13 @@ async function runPendingMigrationsOnce(): Promise<void> {
         continue;
       }
       const creatorMintPk = new PublicKey(creator.tokenMint);
+      const creatorWalletPkCatchUp = new PublicKey(creator.walletAddress);
       await runMigrateToRaydium(
         creatorMintPk,
         poolStatePda,
         marketProgram,
-        provider
+        provider,
+        creatorWalletPkCatchUp
       );
       const updated = (await (marketProgram.account as any).poolState.fetch(
         poolStatePda
@@ -250,7 +252,8 @@ async function checkAndEndIposOnce(): Promise<void> {
             creatorMintPk,
             poolStatePda,
             marketProgram,
-            provider
+            provider,
+            creatorWalletPk
           );
           logger.info(
             "[IpoMonitor] Raydium migration tx for creator %s: %s",

@@ -11,3 +11,9 @@ pub const CREATOR_PROFILE_SEED: &[u8] = b"creator_profile";
 pub const MINT_SEED: &[u8] = b"mint";
 /// Seed for deriving the Raydium reserve vault ATA owned by the TokenFactoryConfig PDA
 pub const RAYDIUM_RESERVE_SEED: &[u8] = b"raydium_reserve";
+
+/// Vesting program ID string — parsed at runtime to derive vesting_account PDA.
+pub const VESTING_PROGRAM_ID_STR: &str = "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt";
+
+/// Seed matching programs/vesting/src/state.rs VESTING_ACCOUNT_SEED
+pub const VESTING_ACCOUNT_SEED: &[u8] = b"vesting";

@@ -42,9 +42,19 @@ pub struct CreateCreatorToken<'info> {
     )]
     pub mint: UncheckedAccount<'info>,
 
-    /// CHECK: Creator treasury ATA — created via CPI in handler
+    /// CHECK: Creator treasury ATA — created empty so the creator has an ATA ready for vesting
+    /// releases and AMM trades. Retained shares are minted to vesting_vault instead.
     #[account(mut)]
     pub creator_treasury: UncheckedAccount<'info>,
+
+    /// CHECK: vesting_account PDA from the vesting program — used as ATA owner for vesting_vault.
+    /// Address is validated in handler against VESTING_PROGRAM_ID + seeds.
+    pub vesting_account_pda: UncheckedAccount<'info>,
+
+    /// CHECK: Vesting vault — ATA of vesting_account_pda for this creator's Token-2022 mint.
+    /// Receives retained_shares so they are locked from the moment of minting.
+    #[account(mut)]
+    pub vesting_vault: UncheckedAccount<'info>,
 
     /// CHECK: Raydium reserve vault — ATA of TokenFactoryConfig PDA for this creator's Token-2022 mint.
     /// Receives 5% of total supply; only released during Raydium migration (signed by tf_config PDA).
@@ -169,20 +179,19 @@ pub fn handler(
     )?;
 
     let config_key = ctx.accounts.config.key();
-    let config_bump = ctx.accounts.config.bump;
 
-    // --- 6. Create creator_treasury ATA for Token-2022 ---
-    let expected_ata = derive_ata(&creator_wallet_key, &mint_key, &spl_token_2022::ID);
+    // --- 6. Create creator_treasury ATA (empty — receives vesting releases and AMM trades) ---
+    let expected_treasury = derive_ata(&creator_wallet_key, &mint_key, &spl_token_2022::ID);
     require!(
-        ctx.accounts.creator_treasury.key() == expected_ata,
+        ctx.accounts.creator_treasury.key() == expected_treasury,
         TokenFactoryError::InvalidTokenAccount
     );
 
-    let create_ata_ix = Instruction {
+    let create_treasury_ix = Instruction {
         program_id: ctx.accounts.associated_token_program.key(),
         accounts: vec![
             AccountMeta::new(ctx.accounts.admin.key(), true),
-            AccountMeta::new(expected_ata, false),
+            AccountMeta::new(expected_treasury, false),
             AccountMeta::new_readonly(creator_wallet_key, false),
             AccountMeta::new_readonly(mint_key, false),
             AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
@@ -191,7 +200,7 @@ pub fn handler(
         data: vec![1], // CreateIdempotent
     };
     invoke(
-        &create_ata_ix,
+        &create_treasury_ix,
         &[
             ctx.accounts.admin.to_account_info(),
             ctx.accounts.creator_treasury.to_account_info(),
@@ -202,19 +211,65 @@ pub fn handler(
         ],
     )?;
 
-    // --- 7. Mint retained_shares to creator_treasury (mint_to bypasses TransferFee) ---
+    // --- 7. Validate vesting_account_pda and vesting_vault, then mint retained_shares ---
+    // Derive expected vesting_account PDA cross-program and verify both accounts.
+    let vesting_program_id: Pubkey = VESTING_PROGRAM_ID_STR.parse()
+        .map_err(|_| TokenFactoryError::InvalidTokenAccount)?;
+    let (expected_vesting_account_pda, _) = Pubkey::find_program_address(
+        &[VESTING_ACCOUNT_SEED, creator_wallet_key.as_ref(), mint_key.as_ref()],
+        &vesting_program_id,
+    );
+    require!(
+        ctx.accounts.vesting_account_pda.key() == expected_vesting_account_pda,
+        TokenFactoryError::InvalidTokenAccount
+    );
+
+    let expected_vesting_vault =
+        derive_ata(&expected_vesting_account_pda, &mint_key, &spl_token_2022::ID);
+    require!(
+        ctx.accounts.vesting_vault.key() == expected_vesting_vault,
+        TokenFactoryError::InvalidTokenAccount
+    );
+
+    // Create vesting_vault ATA (owner = vesting_account PDA) idempotently.
+    let create_vesting_vault_ix = Instruction {
+        program_id: ctx.accounts.associated_token_program.key(),
+        accounts: vec![
+            AccountMeta::new(ctx.accounts.admin.key(), true),
+            AccountMeta::new(expected_vesting_vault, false),
+            AccountMeta::new_readonly(expected_vesting_account_pda, false),
+            AccountMeta::new_readonly(mint_key, false),
+            AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
+            AccountMeta::new_readonly(spl_token_2022::ID, false),
+        ],
+        data: vec![1], // CreateIdempotent
+    };
+    invoke(
+        &create_vesting_vault_ix,
+        &[
+            ctx.accounts.admin.to_account_info(),
+            ctx.accounts.vesting_vault.to_account_info(),
+            ctx.accounts.vesting_account_pda.to_account_info(),
+            ctx.accounts.mint.to_account_info(),
+            ctx.accounts.system_program.to_account_info(),
+            ctx.accounts.token_program.to_account_info(),
+        ],
+    )?;
+
+    // Mint retained_shares directly into vesting_vault — locked from the moment of minting.
+    // mint_to bypasses TransferFee. The vesting program controls release via signed CPIs.
     invoke_signed(
         &spl_token_2022::instruction::mint_to(
             &spl_token_2022::ID,
             &mint_key,
-            &expected_ata,
+            &expected_vesting_vault,
             &mint_key,
             &[],
             retained_shares,
         )?,
         &[
             ctx.accounts.mint.to_account_info(),
-            ctx.accounts.creator_treasury.to_account_info(),
+            ctx.accounts.vesting_vault.to_account_info(),
         ],
         &[mint_seeds],
     )?;

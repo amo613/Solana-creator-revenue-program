@@ -82,6 +82,30 @@ export async function createCreatorToken(
     TOKEN_2022_PROGRAM_ID
   );
 
+  const tfConfigPda = getTfConfigPda(program.programId);
+
+  const raydiumReserveVault = getAssociatedTokenAddressSync(
+    mintPda,
+    tfConfigPda,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  // Derive vesting_account PDA (vesting program) and its vault ATA
+  const vestingProgramIdStr = process.env.VESTING_PROGRAM_ID;
+  if (!vestingProgramIdStr) throw new Error("VESTING_PROGRAM_ID env var not set");
+  const vestingProgramId = new PublicKey(vestingProgramIdStr);
+  const [vestingAccountPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting"), creatorWallet.toBuffer(), mintPda.toBuffer()],
+    vestingProgramId
+  );
+  const vestingVault = getAssociatedTokenAddressSync(
+    mintPda,
+    vestingAccountPda,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
   const tx = await program.methods
     .createCreatorToken(
       handle,
@@ -91,11 +115,14 @@ export async function createCreatorToken(
     )
     .accounts({
       admin: admin.publicKey,
-      config: getTfConfigPda(program.programId),
+      config: tfConfigPda,
       creatorWallet,
       mint: mintPda,
       platformTreasury,
       creatorTreasury,
+      vestingAccountPda,
+      vestingVault,
+      raydiumReserveVault,
       creatorProfile: creatorProfilePda,
       systemProgram: SystemProgram.programId,
       tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -478,7 +505,7 @@ export async function releaseVestingTranche(params: {
       Buffer.from("vesting_release"),
       vestingAccountPk.toBuffer(),
       Buffer.from([params.round]),
-      Buffer.from(new Uint16Array([params.year]).buffer),
+      (() => { const b = Buffer.alloc(2); b.writeUInt16LE(params.year); return b; })(),
     ],
     program.programId
   );
@@ -526,4 +553,92 @@ export async function releaseVestingTranche(params: {
   );
 
   return tx;
+}
+
+// ─── Vesting setup helpers ───────────────────────────────────────────────────
+
+async function ensureVestingConfig(program: Program, adminKeypair: any): Promise<void> {
+  const [vestingConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_config")],
+    program.programId
+  );
+  try {
+    await (program.methods as any)
+      .initializeVestingConfig()
+      .accounts({
+        admin: adminKeypair.publicKey,
+        vestingConfig: vestingConfigPda,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc({ commitment: "confirmed" });
+    logger.info("[Vesting] VestingConfig initialized");
+  } catch (err: any) {
+    // Account already initialized — idempotent, safe to ignore
+    const msg: string = err?.message ?? "";
+    if (
+      msg.includes("already in use") ||
+      msg.includes("already initialized") ||
+      // Anchor custom error for re-init attempt
+      msg.includes("0x0")
+    ) {
+      logger.debug("[Vesting] VestingConfig already exists, skipping init");
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function initializeVesting(
+  creatorWalletAddress: string,
+  mintAddress: string,
+  retainedSharesAmount: bigint
+): Promise<string> {
+  const provider = getProvider();
+  const program = getVestingProgram(provider);
+  const admin = getAdminKeypair();
+
+  await ensureVestingConfig(program, admin);
+
+  const creatorWallet = new PublicKey(creatorWalletAddress);
+  const mintPk = new PublicKey(mintAddress);
+
+  const [vestingConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_config")],
+    program.programId
+  );
+
+  const [vestingAccountPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting"), creatorWallet.toBuffer(), mintPk.toBuffer()],
+    program.programId
+  );
+
+  const vault = getAssociatedTokenAddressSync(
+    mintPk,
+    vestingAccountPda,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  const tx = await (program.methods as any)
+    .initializeVesting(new BN(retainedSharesAmount.toString()))
+    .accounts({
+      admin: admin.publicKey,
+      vestingConfig: vestingConfigPda,
+      creator: creatorWallet,
+      mint: mintPk,
+      vestingAccount: vestingAccountPda,
+      vault,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc({ commitment: "confirmed" });
+
+  logger.info(
+    "[Vesting] Initialized vesting for creator %s mint=%s pda=%s tx=%s",
+    creatorWalletAddress,
+    mintAddress,
+    vestingAccountPda.toBase58(),
+    tx
+  );
+
+  return vestingAccountPda.toBase58();
 }

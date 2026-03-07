@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::{invoke, invoke_signed};
 use anchor_lang::solana_program::instruction::{Instruction, AccountMeta};
+use anchor_spl::associated_token::AssociatedToken;
 use spl_token_2022::extension::StateWithExtensions;
 use spl_token_2022::state::Mint as SplMint;
 
@@ -43,8 +44,7 @@ pub struct ReleaseReserveVault<'info> {
     /// CHECK: Token-2022 program
     pub token_2022_program: UncheckedAccount<'info>,
 
-    /// CHECK: Associated token program (for idempotent ATA creation)
-    pub associated_token_program: UncheckedAccount<'info>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
 
     pub system_program: Program<'info, System>,
 }

@@ -4,7 +4,7 @@ import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
-import { setIpoPrice, launchIpo, createCreatorToken } from "../services/solanaService";
+import { setIpoPrice, launchIpo, createCreatorToken, initializeVesting } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
@@ -578,9 +578,22 @@ export async function creatorRoutes(app: FastifyInstance) {
 
       try {
         const result = await createCreatorToken(creator.walletAddress, handle, symbol, creator.offeredPct);
+
+        // Lock retained shares in vesting vault immediately after token creation.
+        // retained = 1_000_000_000 - offered(offeredPct%) - reserve(5%)
+        const offeredShares = Math.floor(1_000_000_000 * creator.offeredPct / 100);
+        const reserveShares = Math.floor(1_000_000_000 * 500 / 10_000); // 5%
+        const retainedShares = BigInt(1_000_000_000 - offeredShares - reserveShares);
+
+        const vestingAccountPda = await initializeVesting(
+          creator.walletAddress,
+          result.mint,
+          retainedShares
+        );
+
         const updated = await prisma.creator.update({
           where: { id },
-          data: { tokenMint: result.mint },
+          data: { tokenMint: result.mint, vestingAccountPda, hasVesting: true },
         });
         const { addMintToWebhook } = await import("../services/heliusWebhookService");
         addMintToWebhook(result.mint).catch((e) =>
