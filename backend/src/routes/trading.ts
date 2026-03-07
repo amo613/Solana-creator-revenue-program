@@ -2,7 +2,7 @@ import { FastifyInstance } from "fastify";
 import logger from "../config/logger";
 import prisma from "../config/database";
 import redis from "../config/redis";
-import { connection } from "../config/solana";
+import { connection, programIds } from "../config/solana";
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { syncRecentTradesFromRpc } from "../services/rpcIndexerService";
@@ -195,10 +195,30 @@ export async function tradingRoutes(app: FastifyInstance) {
         // Resolve pool PDAs so we can label them (bonding curve / Raydium pool)
         const creator = await prisma.creator.findFirst({
           where: { tokenMint: mint },
-          select: { poolStatePda: true, raydiumPoolId: true },
+          select: { poolStatePda: true, raydiumPoolId: true, walletAddress: true },
         });
         const poolStatePdaStr = creator?.poolStatePda ?? null;
         const raydiumPoolIdStr = creator?.raydiumPoolId ?? null;
+
+        // Derive owner keys for Creator Treasury and Vesting Vault labeling.
+        // The holder list stores the TOKEN ACCOUNT OWNER, not the ATA address.
+        // - Creator Treasury owner  = creator wallet itself
+        // - Vesting Vault owner     = vestingAccountPda (the PDA that controls the locked vault)
+        let creatorTreasuryOwnerStr: string | null = creator?.walletAddress ?? null;
+        let vestingVaultOwnerStr: string | null = null;
+        if (creator?.walletAddress) {
+          try {
+            const creatorWalletPk = new PublicKey(creator.walletAddress);
+            const mintPk = new PublicKey(mint);
+            const [vestingAccountPda] = PublicKey.findProgramAddressSync(
+              [Buffer.from("vesting"), creatorWalletPk.toBuffer(), mintPk.toBuffer()],
+              programIds.vesting
+            );
+            vestingVaultOwnerStr = vestingAccountPda.toBase58();
+          } catch {
+            // If VESTING_PROGRAM_ID is not set or derivation fails, skip vesting label
+          }
+        }
 
         // Many RPC providers (incl. Triton/Alchemy) disable getProgramAccounts
         // for the token programs. Instead, rely on the indexed
@@ -242,13 +262,21 @@ export async function tradingRoutes(app: FastifyInstance) {
               poolStatePdaStr !== null && walletStr === poolStatePdaStr;
             const isRaydiumPool =
               raydiumPoolIdStr !== null && walletStr === raydiumPoolIdStr;
+            const isCreatorTreasury =
+              creatorTreasuryOwnerStr !== null && walletStr === creatorTreasuryOwnerStr;
+            const isVestingVault =
+              vestingVaultOwnerStr !== null && walletStr === vestingVaultOwnerStr;
             const label = isRaydiumVaultAuthority
               ? "Raydium Pool Vault"
               : isPool
                 ? "Pool (Bonding Curve)"
                 : isRaydiumPool
                   ? "Raydium Pool"
-                  : null;
+                  : isVestingVault
+                    ? "Vesting Vault (Creator Locked)"
+                    : isCreatorTreasury
+                      ? "Creator Treasury"
+                      : null;
 
             return {
               wallet: walletStr,

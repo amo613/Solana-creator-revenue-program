@@ -9,6 +9,7 @@ import { getCreatorsByMints, getBadges } from "@/lib/api";
 import { solscanTokenUrl } from "@/lib/explorer";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
+import InsiderScore from "@/components/InsiderScore";
 
 interface TokenHolding {
   mint: string;
@@ -174,6 +175,9 @@ export default function PortfolioPage() {
           )}
         </div>
       </div>
+
+      {/* ── Insider Score ───────────────────────────────────────────────────── */}
+      <InsiderScore badges={badges} />
 
       {/* ── Holdings ─────────────────────────────────────────────────────────── */}
       <div>

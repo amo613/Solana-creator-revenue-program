@@ -8,6 +8,7 @@ import {
   usePrice,
   useHolders,
   useTradeHistory,
+  useDividends,
 } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTokenUrl } from "@/lib/explorer";
@@ -22,6 +23,8 @@ import TradingPanel from "@/components/creators/TradingPanel";
 import CreatorInsightsCard from "@/components/creators/CreatorInsightsCard";
 import HoldersList from "@/components/creators/HoldersList";
 import TradeHistoryList from "@/components/creators/TradeHistoryList";
+import DividendYieldCalculator from "@/components/creators/DividendYieldCalculator";
+import SimilarCreators from "@/components/creators/SimilarCreators";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
 import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
 
@@ -35,6 +38,7 @@ export default function CreatorTradingPage({
   const price = usePrice(tokenMint);
   const { data: holdersData, loading: holdersLoading } = useHolders(tokenMint);
   const { data: historyData, loading: historyLoading } = useTradeHistory(tokenMint);
+  const { data: dividendsData } = useDividends(creator?.id ?? null);
   const chartRef = useRef<HTMLDivElement>(null);
   const wallet = useWallet();
   const { connection } = useConnection();
@@ -53,6 +57,27 @@ export default function CreatorTradingPage({
   const [maxLoading, setMaxLoading] = useState(false);
   const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
   const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
+  const prevHolderRankRef = useRef<number | null>(null);
+
+  // Holder milestone: notify when user enters top 10
+  useEffect(() => {
+    if (!holdersData?.holders || !wallet.publicKey) return;
+    const walletStr = wallet.publicKey.toBase58();
+    const idx = holdersData.holders.findIndex((h) => h.wallet === walletStr);
+    const currentRank = idx >= 0 ? idx + 1 : null;
+    const prev = prevHolderRankRef.current;
+    if (
+      currentRank !== null &&
+      currentRank <= 10 &&
+      (prev === null || prev > 10)
+    ) {
+      triggerEffect(
+        "buy",
+        `You're now a Top ${currentRank} holder of @${params.handle}!`
+      );
+    }
+    prevHolderRankRef.current = currentRank;
+  }, [holdersData, wallet.publicKey]);
 
   const [solUsdPrice, setSolUsdPrice] = useState<number>(145);
   useEffect(() => {
@@ -374,6 +399,19 @@ export default function CreatorTradingPage({
           <HoldersList holdersData={holdersData} holdersLoading={holdersLoading} />
           <TradeHistoryList historyData={historyData} historyLoading={historyLoading} />
         </div>
+
+        {/* Dividend Yield Calculator */}
+        <div className="mt-6">
+          <DividendYieldCalculator
+            offeredShares={creator.offeredShares}
+            dividendRounds={dividendsData?.rounds ?? []}
+            pricePerTokenLamports={price?.pricePerToken ?? null}
+            solUsdPrice={solUsdPrice}
+          />
+        </div>
+
+        {/* Similar Creators */}
+        <SimilarCreators handle={creator.handle} />
       </div>
       {tradePortal}
     </>

@@ -17,7 +17,7 @@ const REV_ELITE_MIN_ROUNDS = 2;
 
 export async function creatorRoutes(app: FastifyInstance) {
   app.get<{
-    Querystring: { page?: string; limit?: string; status?: string };
+    Querystring: { page?: string; limit?: string; status?: string; sort?: string };
   }>("/", async (request) => {
     const pageRaw = parseInt(request.query.page ?? "1", 10);
     const limitRaw = parseInt(request.query.limit ?? "20", 10);
@@ -27,17 +27,35 @@ export async function creatorRoutes(app: FastifyInstance) {
       : Math.min(limitRaw, 100);
     const offset = (page - 1) * limit;
     const status = request.query.status;
+    const sort = request.query.sort ?? "newest";
 
     const where = status
       ? { status: status as "PENDING_VERIFICATION" | "VERIFIED_READY_FOR_IPO" | "IPO_ACTIVE" | "LISTED" | "SUSPENDED" }
       : { status: { in: ["LISTED" as const, "IPO_ACTIVE" as const] } };
 
+    // For volume sort: pre-fetch 7-day trade volumes per mint
+    let volumeByMint: Map<string, bigint> | null = null;
+    if (sort === "volume") {
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const rows = await prisma.tradeEvent.groupBy({
+        by: ["creatorMint"],
+        where: { timestamp: { gte: since } },
+        _sum: { solAmount: true },
+      });
+      volumeByMint = new Map(rows.map((r) => [r.creatorMint, r._sum.solAmount ?? 0n]));
+    }
+
+    const orderBy: any =
+      sort === "market_cap"
+        ? [{ valuationUsd: "desc" }, { createdAt: "desc" }]
+        : { createdAt: "desc" };
+
     const [creators, total] = await Promise.all([
       prisma.creator.findMany({
         where,
-        skip: offset,
-        take: limit,
-        orderBy: { createdAt: "desc" },
+        skip: sort === "volume" ? 0 : offset,
+        take: sort === "volume" ? undefined : limit,
+        orderBy,
         include: {
           metrics: {
             orderBy: { snapshotAt: "desc" },
@@ -116,16 +134,32 @@ export async function creatorRoutes(app: FastifyInstance) {
       return "NONE";
     }
 
-    const creatorsWithLevel = creatorsWithProgress.map((c) => ({
+    let creatorsWithLevel = creatorsWithProgress.map((c) => ({
       ...c,
       revenueVerificationLevel: getLevel(c.id),
+      volume7dLamports: volumeByMint ? (c.tokenMint ? (volumeByMint.get(c.tokenMint) ?? 0n).toString() : "0") : null,
     }));
 
+    // Apply volume sort + pagination if needed
+    if (sort === "volume" && volumeByMint) {
+      creatorsWithLevel = creatorsWithLevel
+        .sort((a, b) => {
+          const va = BigInt(a.volume7dLamports ?? "0");
+          const vb = BigInt(b.volume7dLamports ?? "0");
+          return va > vb ? -1 : va < vb ? 1 : 0;
+        })
+        .slice(offset, offset + limit);
+    }
+
+    // Attach rank number relative to current page
+    const ranked = creatorsWithLevel.map((c, i) => ({ ...c, rank: offset + i + 1 }));
+
     return {
-      creators: creatorsWithLevel,
+      creators: ranked,
       total,
       page,
       pages: Math.ceil(total / limit),
+      sort,
     };
   });
 
@@ -201,6 +235,63 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(404).send({ error: "Creator not found" });
       }
       return creator;
+    }
+  );
+
+  app.get<{ Params: { handle: string } }>(
+    "/:handle/similar",
+    async (request, reply) => {
+      const { handle } = request.params;
+
+      const creator = await prisma.creator.findUnique({
+        where: { handle },
+        include: {
+          metrics: { orderBy: { snapshotAt: "desc" }, take: 1 },
+        },
+      });
+
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+
+      // Match by same platform (if any) and similar subscriber count (±70%)
+      const topMetric = creator.metrics[0];
+      const subs = topMetric ? Number(topMetric.subscribers) : null;
+      const platform = topMetric?.platform ?? null;
+
+      const candidates = await prisma.creator.findMany({
+        where: {
+          id: { not: creator.id },
+          status: { in: ["LISTED", "IPO_ACTIVE"] },
+        },
+        include: {
+          metrics: { orderBy: { snapshotAt: "desc" }, take: 1 },
+        },
+        take: 50,
+        orderBy: { createdAt: "desc" },
+      });
+
+      // Score by platform match + subscriber proximity
+      const scored = candidates.map((c) => {
+        const cm = c.metrics[0];
+        let score = 0;
+        if (cm && platform && cm.platform === platform) score += 3;
+        if (cm && subs != null) {
+          const diff = Math.abs(Number(cm.subscribers) - subs) / (subs + 1);
+          if (diff < 0.3) score += 4;
+          else if (diff < 0.7) score += 2;
+          else if (diff < 1.5) score += 1;
+        }
+        return { ...c, similarityScore: score };
+      });
+
+      const similar = scored
+        .sort((a, b) => b.similarityScore - a.similarityScore)
+        .slice(0, 4)
+        .map(({ similarityScore: _, metrics, ...c }) => ({
+          ...c,
+          metrics,
+        }));
+
+      return { similar };
     }
   );
 

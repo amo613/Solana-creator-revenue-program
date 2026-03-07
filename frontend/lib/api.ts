@@ -103,19 +103,25 @@ export interface Creator extends CreatorSummary {
   totalVerifiedRevenueUsdc?: string | null;
 }
 
-export async function getCreators(page = 1, limit = 20, status?: string) {
+export async function getCreators(page = 1, limit = 20, status?: string, sort?: string) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (status) params.set("status", status);
+  if (sort) params.set("sort", sort);
   return fetchAPI<{
-    creators: CreatorSummary[];
+    creators: (CreatorSummary & { rank?: number; volume7dLamports?: string | null })[];
     total: number;
     page: number;
     pages: number;
+    sort?: string;
   }>(`/api/creators?${params}`);
 }
 
 export async function getCreator(handle: string) {
   return fetchAPI<Creator>(`/api/creators/${encodeURIComponent(handle)}`);
+}
+
+export async function getSimilarCreators(handle: string) {
+  return fetchAPI<{ similar: CreatorSummary[] }>(`/api/creators/${encodeURIComponent(handle)}/similar`);
 }
 
 export interface CreatorByMint {

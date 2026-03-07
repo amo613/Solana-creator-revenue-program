@@ -54,12 +54,13 @@ export function useAuth() {
   return { authenticated, login, logout: logoutFn, loading, error };
 }
 
-export function useCreators(page = 1) {
+export function useCreators(page = 1, sort = "newest") {
   const [data, setData] = useState<{
-    creators: api.CreatorSummary[];
+    creators: (api.CreatorSummary & { rank?: number; volume7dLamports?: string | null })[];
     total: number;
     page: number;
     pages: number;
+    sort?: string;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,11 +68,11 @@ export function useCreators(page = 1) {
   useEffect(() => {
     setLoading(true);
     api
-      .getCreators(page)
+      .getCreators(page, 20, undefined, sort)
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [page]);
+  }, [page, sort]);
 
   return { data, loading, error };
 }
