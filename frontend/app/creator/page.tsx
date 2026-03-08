@@ -7,6 +7,63 @@ import { useAuth, useCreatorMe } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 
+const STATUS_STEPS: Record<string, number> = {
+  PENDING_VERIFICATION: 1,
+  REVENUE_VERIFIED: 2,
+  VERIFIED_READY_FOR_IPO: 3,
+  IPO_ACTIVE: 4,
+  LISTED: 5,
+};
+
+function StepIndicator({ current }: { current: string }) {
+  const steps = [
+    { key: "PENDING_VERIFICATION", label: "Pending" },
+    { key: "REVENUE_VERIFIED", label: "Verified" },
+    { key: "VERIFIED_READY_FOR_IPO", label: "Ready" },
+    { key: "IPO_ACTIVE", label: "IPO Live" },
+    { key: "LISTED", label: "Listed" },
+  ];
+  const currentIdx = STATUS_STEPS[current] ?? 0;
+
+  return (
+    <div className="flex items-center w-full">
+      {steps.map((step, i) => {
+        const done = STATUS_STEPS[step.key] < currentIdx;
+        const active = step.key === current;
+        return (
+          <div key={step.key} className="flex items-center flex-1">
+            <div className="flex flex-col items-center flex-1">
+              <div
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black mb-1"
+                style={{
+                  background: done ? "rgba(0,255,136,0.15)" : active ? "rgba(0,242,255,0.15)" : "rgba(255,255,255,0.04)",
+                  border: done ? "1px solid rgba(0,255,136,0.4)" : active ? "1px solid rgba(0,242,255,0.5)" : "1px solid rgba(255,255,255,0.08)",
+                  boxShadow: active ? "0 0 12px rgba(0,242,255,0.25)" : "none",
+                  color: done ? "#00ff88" : active ? "#00f2ff" : "rgba(255,255,255,0.2)",
+                }}
+              >
+                {done ? "✓" : i + 1}
+              </div>
+              <span
+                className="text-[9px] font-bold uppercase tracking-widest leading-tight text-center"
+                style={{ color: done ? "#00ff8870" : active ? "#00f2ff90" : "rgba(255,255,255,0.2)" }}
+              >
+                {step.label}
+              </span>
+            </div>
+            {i < steps.length - 1 && (
+              <div
+                className="h-px flex-1 mx-1 mb-4 rounded-full"
+                style={{ background: done ? "rgba(0,255,136,0.35)" : "rgba(255,255,255,0.06)" }}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function CreatorDashboardPage() {
   const { connected } = useWallet();
   const { authenticated, login, loading: authLoading } = useAuth();
@@ -14,7 +71,6 @@ export default function CreatorDashboardPage() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Pre-launch form state
   const [showPreLaunchForm, setShowPreLaunchForm] = useState(false);
   const [preLaunchDate, setPreLaunchDate] = useState("");
   const [preLaunchTagline, setPreLaunchTagline] = useState("");
@@ -66,38 +122,32 @@ export default function CreatorDashboardPage() {
     finally { setActionLoading(null); }
   };
 
-  if (!connected) return (
-    <div className="max-w-xl mx-auto px-4 py-10">
-      <div className="card text-center py-12">
-        <p className="text-white/50 mb-4">Connect your wallet to view your creator dashboard.</p>
+  const EmptyState = ({ icon, text, children }: { icon: string; text: string; children?: React.ReactNode }) => (
+    <div className="max-w-lg mx-auto px-4 py-16">
+      <div className="glass-panel rounded-2xl text-center py-14 px-8" style={{ border: "1px solid rgba(139,92,246,0.12)" }}>
+        <div className="w-14 h-14 rounded-full mx-auto mb-4 flex items-center justify-center"
+          style={{ background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.2)" }}>
+          <span className="material-symbols-outlined text-2xl text-neon-purple/60" style={{ fontFamily: "Material Symbols Outlined" }}>{icon}</span>
+        </div>
+        <p className="text-white/40 text-sm mb-5">{text}</p>
+        {children}
       </div>
     </div>
   );
 
+  if (!connected) return <EmptyState icon="account_balance_wallet" text="Connect your wallet to view your creator dashboard." />;
   if (!authenticated) return (
-    <div className="max-w-xl mx-auto px-4 py-10">
-      <div className="card text-center py-12">
-        <p className="text-white/50 mb-4">Sign a message to authenticate</p>
-        <button onClick={login} disabled={authLoading} className="btn-primary">
-          {authLoading ? "Signing..." : "Sign & Authenticate"}
-        </button>
-      </div>
-    </div>
+    <EmptyState icon="lock_open" text="Sign a message to authenticate your wallet.">
+      <button onClick={login} disabled={authLoading} className="btn-primary">
+        {authLoading ? "Signing..." : "Sign & Authenticate"}
+      </button>
+    </EmptyState>
   );
-
-  if (creatorLoading) return (
-    <div className="max-w-xl mx-auto px-4 py-10">
-      <div className="card text-center py-12"><p className="text-white/50">Loading…</p></div>
-    </div>
-  );
-
+  if (creatorLoading) return <EmptyState icon="hourglass_empty" text="Loading your dashboard…" />;
   if (creatorError || !creator) return (
-    <div className="max-w-xl mx-auto px-4 py-10">
-      <div className="card text-center py-12">
-        <p className="text-white/50 mb-4">Du bist noch kein Creator.</p>
-        <Link href="/creator-onboarding/step-1" className="btn-primary">List yourself</Link>
-      </div>
-    </div>
+    <EmptyState icon="add_circle" text="You are not listed as a creator yet.">
+      <Link href="/creator-onboarding/step-1" className="btn-primary">List yourself</Link>
+    </EmptyState>
   );
 
   const showCreateToken = creator.status === "REVENUE_VERIFIED" && !creator.tokenMint;
@@ -107,110 +157,147 @@ export default function CreatorDashboardPage() {
     && creator.status !== "LISTED";
   const showLaunchOptions = creator.status === "VERIFIED_READY_FOR_IPO";
   const preLaunchActive = creator.preLaunchEnabled && creator.preLaunchAt;
-
-  // Min datetime for picker: now + 30 min
   const minDateTime = new Date(Date.now() + 30 * 60 * 1000).toISOString().slice(0, 16);
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <h1 className="text-2xl font-bold mb-2">Creator Dashboard</h1>
-      <p className="text-white/50 mb-6">Verifizierung &amp; IPO</p>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-10">
+      {/* Page header */}
+      <div className="mb-8">
+        <div className="flex items-center gap-3 mb-1">
+          <div className="w-1 h-7 rounded-full" style={{ background: "linear-gradient(180deg, #8B5CF6, #00f2ff)", boxShadow: "0 0 12px rgba(139,92,246,0.4)" }} />
+          <h1 className="text-2xl font-black tracking-tight logo-shimmer">Creator Dashboard</h1>
+        </div>
+        <p className="text-white/30 text-sm ml-4">Verification &amp; IPO Control Panel</p>
+      </div>
 
-      <div className="card space-y-6">
-        {/* Status row */}
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-white/50 text-sm">Status</p>
-            <StatusBadge status={creator.status} />
+      {/* Identity card */}
+      <div className="rounded-2xl p-5 mb-5 relative overflow-hidden"
+        style={{ background: "rgba(12,12,24,0.9)", border: "1px solid rgba(139,92,246,0.18)" }}>
+        <div className="absolute inset-0 pointer-events-none"
+          style={{ background: "radial-gradient(ellipse at top left, rgba(139,92,246,0.08) 0%, transparent 60%)" }} />
+        <div className="relative z-10 flex items-center gap-4 mb-5">
+          <div className="w-14 h-14 rounded-full p-[2px] flex-shrink-0"
+            style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
+            <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
+              {(creator.handle ?? "?")[0]?.toUpperCase()}
+            </div>
           </div>
-          <div className="text-right text-sm text-white/50">@{creator.handle}</div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap mb-0.5">
+              <span className="font-bold text-white text-base">{creator.displayName}</span>
+              <StatusBadge status={creator.status} />
+            </div>
+            <span className="text-white/35 text-sm font-mono">@{creator.handle}</span>
+          </div>
+          <Link
+            href={`/creators/${encodeURIComponent(creator.handle ?? "")}`}
+            className="text-[11px] px-3 py-1.5 rounded-lg font-medium transition-all text-neon-cyan/60 hover:text-neon-cyan flex-shrink-0"
+            style={{ background: "rgba(0,242,255,0.05)", border: "1px solid rgba(0,242,255,0.12)" }}
+          >
+            View Profile ↗
+          </Link>
         </div>
 
-        {actionError && (
-          <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-sm text-red-400">
-            {actionError}
-          </div>
-        )}
+        {/* Step progress */}
+        <div className="relative z-10 pt-4 border-t border-white/[0.06]">
+          <StepIndicator current={creator.status} />
+        </div>
+      </div>
 
-        <div className="space-y-3">
-          {/* Step 1 – Create token */}
+      {/* Action panel */}
+      <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
+        <div className="px-5 py-4 flex items-center gap-2 border-b border-white/[0.06]"
+          style={{ background: "rgba(0,0,0,0.3)" }}>
+          <div className="w-1.5 h-4 rounded-full" style={{ background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6" }} />
+          <span className="font-bold text-sm text-white tracking-tight">Next Steps</span>
+        </div>
+
+        <div className="p-5 space-y-4" style={{ background: "rgba(12,12,24,0.8)" }}>
+          {actionError && (
+            <div className="rounded-xl p-3 text-sm text-red-400"
+              style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}>
+              {actionError}
+            </div>
+          )}
+
           {showCreateToken && (
-            <button onClick={handleCreateToken} disabled={actionLoading !== null} className="btn-primary w-full">
-              {actionLoading === "create-token" ? "Creating…" : "Create Token"}
-            </button>
+            <div className="rounded-xl p-4 space-y-3"
+              style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.12)" }}>
+              <p className="text-neon-cyan/80 font-semibold text-sm">Create your Token</p>
+              <p className="text-white/30 text-xs">Mint your SPL Token-2022 on Solana. 1,000,000,000 shares will be created.</p>
+              <button onClick={handleCreateToken} disabled={actionLoading !== null} className="btn-primary w-full">
+                {actionLoading === "create-token" ? "Creating…" : "Create Token"}
+              </button>
+            </div>
           )}
 
-          {/* Step 2 – Set price */}
           {showSetPrice && (
-            <button onClick={handleSetPrice} disabled={actionLoading !== null} className="btn-primary w-full">
-              {actionLoading === "set-price" ? "Setting…" : "Set IPO Price"}
-            </button>
+            <div className="rounded-xl p-4 space-y-3"
+              style={{ background: "rgba(139,92,246,0.04)", border: "1px solid rgba(139,92,246,0.12)" }}>
+              <p className="text-neon-purple/80 font-semibold text-sm">Set IPO Price</p>
+              <p className="text-white/30 text-xs">The valuation algorithm calculates the fair IPO price based on your verified metrics.</p>
+              <button onClick={handleSetPrice} disabled={actionLoading !== null} className="btn-primary w-full">
+                {actionLoading === "set-price" ? "Calculating…" : "Set IPO Price"}
+              </button>
+            </div>
           )}
 
-          {/* Step 3 – Launch options (VERIFIED_READY_FOR_IPO) */}
           {showLaunchOptions && !preLaunchActive && (
             <div className="space-y-3">
-              {/* Option A – Immediate launch */}
-              <div className="border border-white/10 rounded-xl p-4 space-y-2">
-                <p className="text-white font-semibold text-sm">🚀 Sofort launchen</p>
-                <p className="text-white/40 text-xs">Starte das IPO direkt jetzt. Käufer können sofort Anteile kaufen.</p>
+              <div className="rounded-xl p-4 space-y-3"
+                style={{ background: "rgba(0,255,136,0.04)", border: "1px solid rgba(0,255,136,0.15)" }}>
+                <div className="flex items-center gap-2">
+                  <span>🚀</span>
+                  <p className="text-neon-green/80 font-semibold text-sm">Launch IPO Now</p>
+                </div>
+                <p className="text-white/30 text-xs">Start the IPO immediately. Investors can buy shares at the fixed price.</p>
                 <button onClick={handleLaunchIpo} disabled={actionLoading !== null} className="btn-primary w-full">
-                  {actionLoading === "launch-ipo" ? "Launching…" : "IPO jetzt starten"}
+                  {actionLoading === "launch-ipo" ? "Launching…" : "Start IPO Now"}
                 </button>
               </div>
 
-              {/* Option B – Schedule pre-launch */}
-              <div className="border border-indigo-500/20 rounded-xl p-4 space-y-3 bg-indigo-500/5">
-                <p className="text-indigo-300 font-semibold text-sm">⏳ Pre-Launch Seite erstellen</p>
-                <p className="text-white/40 text-xs">
-                  Erstelle eine Hype-Seite mit Countdown. IPO startet automatisch zum gewählten Zeitpunkt, Subscriber werden per E-Mail benachrichtigt.
-                </p>
+              <div className="rounded-xl p-4 space-y-3"
+                style={{ background: "rgba(99,102,241,0.04)", border: "1px solid rgba(99,102,241,0.15)" }}>
+                <div className="flex items-center gap-2">
+                  <span>⏳</span>
+                  <p className="text-indigo-300/80 font-semibold text-sm">Schedule Pre-Launch</p>
+                </div>
+                <p className="text-white/30 text-xs">Create a hype page with countdown. Subscribers get notified when IPO goes live.</p>
 
                 {!showPreLaunchForm ? (
-                  <button
-                    onClick={() => setShowPreLaunchForm(true)}
-                    className="w-full py-2 px-4 border border-indigo-500/40 rounded-lg text-indigo-300 text-sm font-medium hover:bg-indigo-500/10 transition-colors"
-                  >
-                    Pre-Launch planen
+                  <button onClick={() => setShowPreLaunchForm(true)}
+                    className="w-full py-2 px-4 rounded-lg text-indigo-300 text-sm font-medium transition-all hover:bg-indigo-500/10"
+                    style={{ border: "1px solid rgba(99,102,241,0.25)" }}>
+                    Schedule Pre-Launch
                   </button>
                 ) : (
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-xs text-white/50 mb-1">Launch-Datum &amp; Uhrzeit *</label>
-                      <input
-                        type="datetime-local"
-                        id="prelaunch-datetime"
-                        className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-indigo-500/60"
-                        min={minDateTime}
-                        value={preLaunchDate}
-                        onChange={(e) => setPreLaunchDate(e.target.value)}
-                      />
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Launch Date &amp; Time *</label>
+                      <input type="datetime-local"
+                        className="w-full rounded-lg px-3 py-2 text-white text-sm outline-none"
+                        style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                        min={minDateTime} value={preLaunchDate}
+                        onChange={(e) => setPreLaunchDate(e.target.value)} />
                     </div>
                     <div>
-                      <label className="block text-xs text-white/50 mb-1">Tagline (optional, max. 200 Zeichen)</label>
-                      <input
-                        type="text"
-                        id="prelaunch-tagline"
-                        maxLength={200}
-                        placeholder="Sei dabei wenn ich an die Boerse gehe!"
-                        className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-indigo-500/60 placeholder:text-white/30"
-                        value={preLaunchTagline}
-                        onChange={(e) => setPreLaunchTagline(e.target.value)}
-                      />
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Tagline (optional)</label>
+                      <input type="text" maxLength={200}
+                        placeholder="Sei dabei wenn ich an die Börse gehe!"
+                        className="w-full rounded-lg px-3 py-2 text-white text-sm outline-none placeholder:text-white/20"
+                        style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                        value={preLaunchTagline} onChange={(e) => setPreLaunchTagline(e.target.value)} />
                     </div>
                     <div className="flex gap-2">
-                      <button
-                        onClick={handleSchedulePreLaunch}
+                      <button onClick={handleSchedulePreLaunch}
                         disabled={!preLaunchDate || actionLoading !== null}
-                        className="btn-primary flex-1"
-                      >
-                        {actionLoading === "schedule-prelaunch" ? "Wird geplant…" : "Pre-Launch aktivieren"}
+                        className="btn-primary flex-1 text-sm">
+                        {actionLoading === "schedule-prelaunch" ? "Scheduling…" : "Activate Pre-Launch"}
                       </button>
-                      <button
-                        onClick={() => setShowPreLaunchForm(false)}
-                        className="px-4 py-2 text-white/40 hover:text-white/60 text-sm transition-colors"
-                      >
-                        Abbrechen
+                      <button onClick={() => setShowPreLaunchForm(false)}
+                        className="px-4 py-2 text-white/30 hover:text-white/50 text-sm rounded-lg transition-colors"
+                        style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
+                        Cancel
                       </button>
                     </div>
                   </div>
@@ -219,53 +306,46 @@ export default function CreatorDashboardPage() {
             </div>
           )}
 
-          {/* Active pre-launch info card */}
           {preLaunchActive && (
-            <div className="border border-indigo-500/30 rounded-xl p-4 bg-indigo-500/5 space-y-3">
+            <div className="rounded-xl p-4 space-y-3"
+              style={{ background: "rgba(99,102,241,0.06)", border: "1px solid rgba(99,102,241,0.2)" }}>
               <div className="flex items-center justify-between">
-                <p className="text-indigo-300 font-semibold text-sm">⏳ Pre-Launch aktiv</p>
-                <span className="text-xs text-white/30">Auto-Start wenn Countdown endet</span>
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full animate-pulse" style={{ background: "#818cf8", boxShadow: "0 0 6px #818cf8" }} />
+                  <p className="text-indigo-300 font-semibold text-sm">Pre-Launch Active</p>
+                </div>
+                <span className="text-[10px] text-white/25">Auto-starts at countdown</span>
               </div>
-              <div className="text-sm text-white/60">
-                Launch:{" "}
+              <div className="text-xs text-white/40 font-mono">
                 {new Date(creator.preLaunchAt!).toLocaleString("de-DE", {
                   weekday: "short", day: "2-digit", month: "short",
                   year: "numeric", hour: "2-digit", minute: "2-digit",
                 })}
               </div>
               <div className="flex gap-2 flex-wrap">
-                <Link
-                  href={`/pre-launch/${encodeURIComponent(creator.handle ?? "")}`}
-                  target="_blank"
-                  className="text-indigo-400 text-sm hover:underline border border-indigo-500/30 rounded-lg px-3 py-1.5 hover:bg-indigo-500/10 transition-colors"
-                >
-                  Hype-Seite ansehen ↗
+                <Link href={`/pre-launch/${encodeURIComponent(creator.handle ?? "")}`} target="_blank"
+                  className="text-indigo-400 text-sm hover:text-indigo-300 px-3 py-1.5 rounded-lg transition-all"
+                  style={{ border: "1px solid rgba(99,102,241,0.25)", background: "rgba(99,102,241,0.06)" }}>
+                  View Hype Page ↗
                 </Link>
-                <button
-                  onClick={handleCancelPreLaunch}
-                  disabled={actionLoading !== null}
-                  className="text-red-400/60 text-sm hover:text-red-400 border border-red-500/20 rounded-lg px-3 py-1.5 hover:bg-red-500/10 transition-colors"
-                >
-                  {actionLoading === "cancel-prelaunch" ? "Wird abgebrochen…" : "Pre-Launch abbrechen"}
+                <button onClick={handleCancelPreLaunch} disabled={actionLoading !== null}
+                  className="text-red-400/60 text-sm hover:text-red-400 px-3 py-1.5 rounded-lg transition-all"
+                  style={{ border: "1px solid rgba(239,68,68,0.15)", background: "rgba(239,68,68,0.04)" }}>
+                  {actionLoading === "cancel-prelaunch" ? "Cancelling…" : "Cancel Pre-Launch"}
                 </button>
               </div>
             </div>
           )}
 
           {!showCreateToken && !showSetPrice && !showLaunchOptions && !preLaunchActive && (
-            <p className="text-white/40 text-sm">
-              All steps complete or not applicable for your current status.
-            </p>
+            <div className="text-center py-8">
+              <div className="w-10 h-10 rounded-full mx-auto mb-3 flex items-center justify-center"
+                style={{ background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.15)" }}>
+                <span className="material-symbols-outlined text-lg" style={{ fontFamily: "Material Symbols Outlined", color: "#00ff88" }}>check_circle</span>
+              </div>
+              <p className="text-white/30 text-sm">All steps complete for your current status.</p>
+            </div>
           )}
-        </div>
-
-        <div className="pt-4 border-t border-white/10">
-          <Link
-            href={`/creators/${encodeURIComponent(creator.handle ?? "")}`}
-            className="text-primary-400 hover:underline text-sm"
-          >
-            Öffentliche Profilseite
-          </Link>
         </div>
       </div>
     </div>

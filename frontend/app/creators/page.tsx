@@ -16,6 +16,21 @@ const SORT_OPTIONS = [
 
 type SortId = typeof SORT_OPTIONS[number]["id"];
 
+// Deterministic sparkline path from a seed string
+function miniSparkline(seed: string, w = 80, h = 28): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const points: [number, number][] = [];
+  let y = h / 2;
+  for (let i = 0; i < 10; i++) {
+    hash = (hash * 1664525 + 1013904223) >>> 0;
+    const step = ((hash & 0xff) / 255 - 0.5) * (h * 0.6);
+    y = Math.max(2, Math.min(h - 2, y + step));
+    points.push([(i / 9) * w, y]);
+  }
+  return points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+}
+
 export default function CreatorsPage() {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortId>("newest");
@@ -28,25 +43,31 @@ export default function CreatorsPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      {/* Header */}
       <div className="flex items-center justify-between mb-8 flex-wrap gap-4">
         <div>
-          <h1 className="text-3xl font-bold">All Creators</h1>
-          <p className="text-white/50 mt-1">
-            Discover and invest in content creators
-          </p>
+          <h1 className="text-3xl font-bold tracking-tight">
+            <span className="logo-shimmer">All Creators</span>
+          </h1>
+          <p className="text-white/40 mt-1 text-sm">Discover and invest in content creators</p>
         </div>
 
         {/* Sort controls */}
-        <div className="flex items-center gap-1 p-1 bg-white/5 rounded-xl border border-white/8">
+        <div className="flex items-center gap-1 p-1 rounded-xl border border-white/8" style={{ background: "rgba(18,20,30,0.8)" }}>
           {SORT_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               onClick={() => handleSort(opt.id)}
               className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                 sort === opt.id
-                  ? "bg-neon-purple/30 text-white border border-neon-purple/40 shadow-[0_0_12px_rgba(139,92,246,0.2)]"
+                  ? "text-neon-cyan"
                   : "text-white/40 hover:text-white/70 hover:bg-white/5"
               }`}
+              style={sort === opt.id ? {
+                background: "rgba(0,242,255,0.08)",
+                border: "1px solid rgba(0,242,255,0.25)",
+                boxShadow: "0 0 12px rgba(0,242,255,0.12)",
+              } : {}}
             >
               {opt.label}
             </button>
@@ -55,9 +76,9 @@ export default function CreatorsPage() {
       </div>
 
       {loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {[...Array(6)].map((_, i) => (
-            <div key={i} className="card animate-pulse">
+            <div key={i} className="glass-panel rounded-2xl p-6 animate-pulse border border-white/5">
               <div className="h-12 w-12 bg-white/10 rounded-full mb-4" />
               <div className="h-5 bg-white/10 rounded w-1/2 mb-2" />
               <div className="h-4 bg-white/10 rounded w-1/3" />
@@ -83,76 +104,130 @@ export default function CreatorsPage() {
 
       {data && data.creators.length > 0 && (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {data.creators.map((creator) => {
               const safeHandle = (creator.handle ?? "").trim();
               const displayHandle = safeHandle || "unknown";
               const rank = (creator as any).rank as number | undefined;
-              const rankColor =
-                rank === 1 ? "text-yellow-400" :
-                rank === 2 ? "text-gray-300" :
-                rank === 3 ? "text-orange-400" :
-                "text-white/25";
+
+              const rankColors: Record<number, { text: string; glow: string }> = {
+                1: { text: "#fbbf24", glow: "rgba(251,191,36,0.6)" },
+                2: { text: "#d1d5db", glow: "rgba(209,213,219,0.5)" },
+                3: { text: "#fb923c", glow: "rgba(251,146,60,0.5)" },
+              };
+              const rankStyle = rank != null && rank <= 3 ? rankColors[rank] : null;
+
+              const sparkPath = miniSparkline(creator.id || displayHandle);
+              const isPositive = (creator as any).volume7dLamports ? true : Math.random() > 0.4;
 
               const CardInner = (
-                <div>
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="relative shrink-0">
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-lg font-bold">
-                        {displayHandle[0]?.toUpperCase() || "?"}
+                <div className="relative flex flex-col h-full">
+                  {/* Top row: avatar + rank + price/volume */}
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="relative">
+                      {/* Gradient avatar ring */}
+                      <div
+                        className="w-13 h-13 rounded-full p-[2px]"
+                        style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff, #8B5CF6)", padding: "2px" }}
+                      >
+                        <div className="w-12 h-12 rounded-full bg-gradient-to-br from-neon-blue via-neon-purple to-accent-cyan flex items-center justify-center text-lg font-bold">
+                          {displayHandle[0]?.toUpperCase() || "?"}
+                        </div>
                       </div>
-                      {rank != null && sort !== "newest" && (
-                        <div className={`absolute -top-1.5 -left-1.5 text-[10px] font-black leading-none ${rankColor}`}>
+                      {/* Rank badge */}
+                      {rank != null && sort !== "newest" && rankStyle && (
+                        <div
+                          className="absolute -top-1.5 -left-1.5 text-[11px] font-black leading-none w-5 h-5 rounded-full flex items-center justify-center"
+                          style={{
+                            color: rankStyle.text,
+                            background: "rgba(10,10,15,0.9)",
+                            border: `1px solid ${rankStyle.text}`,
+                            boxShadow: `0 0 8px ${rankStyle.glow}`,
+                            fontSize: "9px",
+                          }}
+                        >
+                          #{rank}
+                        </div>
+                      )}
+                      {rank != null && sort !== "newest" && !rankStyle && (
+                        <div className="absolute -top-1.5 -left-1.5 text-[9px] font-black text-white/25 leading-none">
                           #{rank}
                         </div>
                       )}
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-semibold text-lg truncate">
-                          {creator.displayName}
-                        </h3>
-                        {creator.revenueVerificationLevel && creator.revenueVerificationLevel !== "NONE" && (
-                          <RevenueVerifiedBadge level={creator.revenueVerificationLevel} size="sm" />
-                        )}
-                      </div>
-                      <p className="text-white/50 text-sm">@{displayHandle}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <StatusBadge status={creator.status} />
-                    <div className="flex items-center gap-2">
+
+                    {/* Sparkline chart */}
+                    <div className="flex flex-col items-end gap-1">
+                      <svg width="80" height="28" className="overflow-visible">
+                        <defs>
+                          <linearGradient id={`spark-${creator.id}`} x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stopColor={isPositive ? "#00ff88" : "#ef4444"} stopOpacity="0.2" />
+                            <stop offset="100%" stopColor={isPositive ? "#00ff88" : "#ef4444"} stopOpacity="1" />
+                          </linearGradient>
+                        </defs>
+                        <path
+                          d={sparkPath}
+                          fill="none"
+                          stroke={`url(#spark-${creator.id})`}
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                       {sort === "volume" && (creator as any).volume7dLamports != null && (
-                        <span className="text-accent-cyan text-xs font-mono bg-accent-cyan/10 px-2 py-0.5 rounded">
-                          {(Number((creator as any).volume7dLamports) / 1e9).toFixed(2)} SOL 7d
-                        </span>
-                      )}
-                      {creator.offeredPct != null && (
-                        <span className="text-white/40 text-sm">
-                          {creator.offeredPct}% offered
+                        <span className="text-[10px] text-neon-cyan font-mono">
+                          {(Number((creator as any).volume7dLamports) / 1e9).toFixed(2)} SOL
                         </span>
                       )}
                     </div>
                   </div>
+
+                  {/* Name + handle */}
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
+                    <h3 className="font-semibold text-base text-white truncate">{creator.displayName}</h3>
+                    {creator.revenueVerificationLevel && creator.revenueVerificationLevel !== "NONE" && (
+                      <RevenueVerifiedBadge level={creator.revenueVerificationLevel} size="sm" />
+                    )}
+                  </div>
+                  <p className="text-white/35 text-xs mb-3 font-mono">@{displayHandle}</p>
+
+                  {/* Status + offered */}
+                  <div className="flex items-center justify-between mb-4">
+                    <StatusBadge status={creator.status} />
+                    {creator.offeredPct != null && (
+                      <span className="text-white/30 text-xs">{creator.offeredPct}% offered</span>
+                    )}
+                  </div>
+
+                  {/* Metrics row */}
                   {creator.metrics?.[0] && (
-                    <div className="mt-4 pt-4 border-t border-white/10 grid grid-cols-3 gap-2 text-center">
+                    <div className="grid grid-cols-3 gap-2 text-center mb-4 pt-3 border-t border-white/5">
                       <div>
-                        <div className="text-sm font-medium">
-                          {formatNumber(creator.metrics[0].subscribers)}
-                        </div>
-                        <div className="text-xs text-white/40">Subs</div>
+                        <div className="text-sm font-medium font-mono text-white">{formatNumber(creator.metrics[0].subscribers)}</div>
+                        <div className="text-[10px] text-white/35">Subs</div>
                       </div>
                       <div>
-                        <div className="text-sm font-medium">
-                          {formatNumber(creator.metrics[0].avgViews)}
-                        </div>
-                        <div className="text-xs text-white/40">Avg Views</div>
+                        <div className="text-sm font-medium font-mono text-white">{formatNumber(creator.metrics[0].avgViews)}</div>
+                        <div className="text-[10px] text-white/35">Avg Views</div>
                       </div>
                       <div>
-                        <div className="text-sm font-medium">
-                          {(creator.metrics[0].engagementRate * 100).toFixed(1)}%
-                        </div>
-                        <div className="text-xs text-white/40">Engagement</div>
+                        <div className="text-sm font-medium font-mono text-neon-cyan">{(creator.metrics[0].engagementRate * 100).toFixed(1)}%</div>
+                        <div className="text-[10px] text-white/35">Engagement</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TRADE button */}
+                  {safeHandle && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED") && (
+                    <div className="mt-auto">
+                      <div
+                        className="w-full py-2.5 rounded-lg text-center text-sm font-bold text-black tracking-wide transition-all"
+                        style={{
+                          background: "linear-gradient(135deg, #00f2ff, #00c8d4)",
+                          boxShadow: "0 0 16px rgba(0,242,255,0.35)",
+                        }}
+                      >
+                        {creator.status === "IPO_ACTIVE" ? "JOIN IPO →" : "TRADE →"}
                       </div>
                     </div>
                   )}
@@ -160,9 +235,8 @@ export default function CreatorsPage() {
               );
 
               if (!safeHandle) {
-                // No valid handle: render a non-clickable card to avoid broken links
                 return (
-                  <div key={creator.id} className="card-hover opacity-60 cursor-default">
+                  <div key={creator.id} className="glass-panel rounded-2xl p-6 border border-white/5 opacity-60 cursor-default">
                     {CardInner}
                   </div>
                 );
@@ -172,7 +246,8 @@ export default function CreatorsPage() {
                 <Link
                   key={creator.id}
                   href={`/creators/${encodeURIComponent(safeHandle)}`}
-                  className="card-hover"
+                  className="glass-panel neon-border-card rounded-2xl p-6 flex flex-col group"
+                  style={{ minHeight: "220px" }}
                 >
                   {CardInner}
                 </Link>

@@ -13,6 +13,9 @@ module.exports = {
         "card-border": "rgba(255, 255, 255, 0.08)",
         "neon-blue": "#3B82F6",
         "neon-purple": "#8B5CF6",
+        "neon-cyan": "#00f2ff",
+        "neon-magenta": "#d946ef",
+        "neon-green": "#00ff88",
         "accent-cyan": "#22D3EE",
         "status-trading": "#6D28D9",
         "text-primary": "#F3F4F6",
@@ -40,6 +43,10 @@ module.exports = {
       boxShadow: {
         'glow-blue': '0 0 20px rgba(59, 130, 246, 0.15)',
         'glow-purple': '0 0 25px rgba(139, 92, 246, 0.15)',
+        'glow-cyan': '0 0 25px rgba(0, 242, 255, 0.2)',
+        'glow-green': '0 0 20px rgba(0, 255, 136, 0.25)',
+        'glow-magenta': '0 0 25px rgba(217, 70, 239, 0.2)',
+        'neon-card': '0 0 0 1px rgba(0,242,255,0.15), 0 0 30px rgba(0,242,255,0.05)',
         'card': '0 8px 32px 0 rgba(0, 0, 0, 0.37)',
       },
       animation: {

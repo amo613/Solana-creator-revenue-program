@@ -32,27 +32,17 @@ export default function IpoParticipationPage({
   async function handleBuy() {
     if (!creator?.tokenMint || !connected || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
     const numShares = parseInt(amount, 10) || 0;
-    if (numShares <= 0) {
-      setTxError("Enter a valid number of shares (minimum 1)");
-      return;
-    }
+    if (numShares <= 0) { setTxError("Enter a valid number of shares (minimum 1)"); return; }
     if (creator.offeredShares && numShares > Number(creator.offeredShares)) {
       setTxError(`Cannot buy more than ${Number(creator.offeredShares).toLocaleString()} offered shares`);
       return;
     }
-    setTxError(null);
-    setTxSig(null);
-    setBuying(true);
+    setTxError(null); setTxSig(null); setBuying(true);
     try {
       const sig = await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
       setTxSig(sig);
       setAmount("");
-      // 🎉 Visual + sound effect on confirmed buy
-      triggerEffect(
-        "buy",
-        `✅ +${formatNumber(numShares)} Shares confirmed`,
-        sig
-      );
+      triggerEffect("buy", `✅ +${formatNumber(numShares)} Shares confirmed`, sig);
     } catch (e: any) {
       setTxError(e?.message || String(e));
     } finally {
@@ -64,8 +54,9 @@ export default function IpoParticipationPage({
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-white/10 rounded w-48" />
-          <div className="h-64 bg-white/5 rounded-xl" />
+          <div className="h-6 bg-white/10 rounded w-32 mb-6" />
+          <div className="h-56 bg-white/5 rounded-2xl" />
+          <div className="h-72 bg-white/5 rounded-2xl" />
         </div>
       </div>
     );
@@ -74,196 +65,210 @@ export default function IpoParticipationPage({
   if (!creator) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="card text-center py-12">
-          <p className="text-red-400 mb-2">Creator not found</p>
-          <Link href="/ipo" className="text-primary-400 hover:underline">
-            Back to IPOs
-          </Link>
+        <div className="glass-panel rounded-2xl text-center py-12 border border-red-500/20">
+          <p className="text-red-400 mb-4">Creator not found</p>
+          <Link href="/ipo" className="text-neon-cyan/60 hover:text-neon-cyan text-sm transition-colors">← Back to IPOs</Link>
         </div>
       </div>
     );
   }
 
-  const pricePerShare = creator.ipoPricePerShareLamports
-    ? Number(creator.ipoPricePerShareLamports)
-    : 0;
+  const pricePerShare = creator.ipoPricePerShareLamports ? Number(creator.ipoPricePerShareLamports) : 0;
   const shares = parseInt(amount) || 0;
   const costLamports = shares * pricePerShare;
+  const feeLamports = Math.floor(costLamports * 0.01);
+
+  const progressPct = stats?.presaleSharesSold != null && creator?.offeredShares != null && Number(creator.offeredShares) > 0
+    ? Math.min(100, (Number(stats.presaleSharesSold) / Number(creator.offeredShares)) * 100)
+    : 0;
 
   return (
     <>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <Link
-          href="/ipo"
-          className="text-white/50 hover:text-white text-sm mb-4 inline-block"
-        >
-          &larr; Back to IPOs
+        {/* Back */}
+        <Link href="/ipo" className="inline-flex items-center gap-1.5 text-white/30 hover:text-white/60 text-sm mb-6 transition-colors">
+          <span>←</span> Back to IPO Launchpad
         </Link>
 
-        <div className="card mb-6">
-          <div className="flex items-center gap-4 mb-6">
-            <div className="w-16 h-16 rounded-full bg-gradient-to-br from-green-500 to-primary-500 flex items-center justify-center text-2xl font-bold">
-              {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">{creator.displayName}</h1>
-              <p className="text-white/50">@{creator.handle}</p>
-            </div>
-            <div className="ml-auto">
-              <StatusBadge status={creator.status} />
+        {/* Hero banner */}
+        <div className="rounded-2xl relative overflow-hidden mb-5" style={{ border: "1px solid rgba(0,255,136,0.2)" }}>
+          <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute inset-0" style={{ background: "linear-gradient(135deg, rgba(0,255,136,0.08) 0%, rgba(0,200,83,0.12) 40%, rgba(0,242,255,0.04) 100%)" }} />
+            <div className="absolute inset-0" style={{ background: "rgba(6,6,16,0.80)", backdropFilter: "blur(24px)" }} />
+            <div className="absolute -top-16 -left-16 w-56 h-56 rounded-full" style={{ background: "radial-gradient(circle, rgba(0,255,136,0.12) 0%, transparent 70%)" }} />
+            <div className="absolute -bottom-10 -right-10 w-48 h-48 rounded-full" style={{ background: "radial-gradient(circle, rgba(0,242,255,0.08) 0%, transparent 70%)" }} />
+          </div>
+
+          <div className="h-[2px] w-full" style={{ background: "linear-gradient(90deg, #00ff88, #00c853, rgba(0,242,255,0.4), transparent)" }} />
+
+          <div className="relative z-10 p-6">
+            <div className="flex flex-col sm:flex-row items-start gap-5">
+              <div className="flex-shrink-0">
+                <div className="h-[72px] w-[72px] rounded-full p-[2.5px]"
+                  style={{ background: "linear-gradient(135deg, #00ff88, #00c853, #00f2ff)", boxShadow: "0 0 28px rgba(0,255,136,0.4)" }}>
+                  <div className="h-full w-full rounded-full bg-[#08080f] flex items-center justify-center">
+                    <span className="text-white font-black text-2xl">{(creator.handle ?? "")[0]?.toUpperCase() || "?"}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-3 mb-1 flex-wrap">
+                  <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">{creator.displayName}</h1>
+                  <StatusBadge status={creator.status} />
+                </div>
+                <p className="text-white/35 text-sm font-mono mb-1">@{creator.handle}</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "rgba(0,255,136,0.5)" }}>
+                  Fixed Price — IPO Sale
+                </p>
+              </div>
+
+              <div className="sm:text-right flex-shrink-0">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-white/25 mb-0.5">Price / Share</div>
+                <div className="text-2xl font-black font-mono leading-none" style={{ color: "#00f2ff", textShadow: "0 0 20px rgba(0,242,255,0.35)" }}>
+                  {pricePerShare > 0 ? formatSOL(pricePerShare) : "—"}
+                </div>
+                <div className="text-[10px] text-white/30 mt-0.5">SOL</div>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-lg font-bold">
-                {pricePerShare > 0 ? formatSOL(pricePerShare) : "—"}
-              </div>
-              <div className="text-xs text-white/40">SOL / Share</div>
-            </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-lg font-bold">
-                {creator.offeredShares
-                  ? formatNumber(creator.offeredShares)
-                  : "—"}
-              </div>
-              <div className="text-xs text-white/40">Total Shares</div>
-            </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-lg font-bold">{creator.offeredPct != null ? `${creator.offeredPct}%` : "—"}</div>
-              <div className="text-xs text-white/40">Offered</div>
-            </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-lg font-bold">
-                {countdownText}
-              </div>
-              <div className="text-xs text-white/40">Remaining</div>
+          {/* Stats bar */}
+          <div className="relative z-10 border-t border-white/[0.06]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-white/[0.06]">
+              {[
+                { label: "Total Shares", value: creator.offeredShares ? formatNumber(creator.offeredShares) : "—", color: "#00f2ff" },
+                { label: "Float", value: creator.offeredPct != null ? `${creator.offeredPct}%` : "—", color: "#8B5CF6" },
+                { label: "Ends In", value: countdownText || "—", color: "#fbbf24" },
+                { label: "Sold", value: `${Math.round(progressPct)}%`, color: "#00ff88" },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="px-5 py-3.5 text-center">
+                  <div className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: `${color}60` }}>{label}</div>
+                  <div className="text-sm font-black font-mono text-white">{value}</div>
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* Progress bar: real sales data (share of offered shares sold) */}
-          <div className="mt-6">
-            <div className="flex justify-between text-sm text-white/40 mb-1">
-              <span>IPO Progress</span>
-              <span>
-                {stats?.presaleSharesSold != null &&
-                  creator?.offeredShares != null &&
-                  Number(creator.offeredShares) > 0
-                  ? `${Math.round(
-                    (Number(stats.presaleSharesSold) / Number(creator.offeredShares)) * 100
-                  )}% sold`
-                  : "—"}
-              </span>
-            </div>
-            <div className="bg-white/5 rounded-full h-3 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-green-500 to-primary-500 rounded-full transition-all"
-                style={{
-                  width: `${stats?.presaleSharesSold != null &&
-                      creator?.offeredShares != null &&
-                      Number(creator.offeredShares) > 0
-                      ? Math.min(
-                        100,
-                        (Number(stats.presaleSharesSold) / Number(creator.offeredShares)) * 100
-                      )
-                      : 0
-                    }%`,
-                }}
-              />
+          {/* Progress bar */}
+          <div className="relative z-10 px-6 pb-5 pt-3">
+            <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.05)" }}>
+              <div className="h-full rounded-full transition-all duration-700"
+                style={{ width: `${progressPct}%`, background: "linear-gradient(90deg, #00ff88, #00c853)", boxShadow: "0 0 10px rgba(0,255,136,0.5)" }} />
             </div>
           </div>
         </div>
 
-        {/* Buy Form */}
-        <div className="card">
-          <h2 className="text-xl font-semibold mb-6">Buy IPO Shares</h2>
+        {/* Buy panel */}
+        <div className="glass-panel rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
+          <div className="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between" style={{ background: "rgba(0,0,0,0.25)" }}>
+            <div className="flex items-center gap-2">
+              <div className="w-1.5 h-4 rounded-full" style={{ background: "#00ff88", boxShadow: "0 0 8px #00ff88" }} />
+              <h2 className="font-bold text-base text-white tracking-tight">Buy IPO Shares</h2>
+            </div>
+            <span className="text-[10px] font-mono text-white/25 uppercase tracking-widest">
+              {creator.handle ? `$${creator.handle.toUpperCase().slice(0, 6)}` : "TOKEN"}
+            </span>
+          </div>
 
-          {creator.status !== "IPO_ACTIVE" ? (
-            <div className="text-center py-8 text-white/40">
-              IPO is not currently active
-            </div>
-          ) : !connected ? (
-            <div className="text-center py-8">
-              <p className="text-white/40 mb-4">
-                Connect your wallet to participate
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm text-white/50 mb-1 block">
-                  Number of shares
-                </label>
-                <input
-                  type="number"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="e.g. 100000"
-                  className="input text-lg"
-                  min="1"
-                />
+          <div className="p-6">
+            {creator.status !== "IPO_ACTIVE" ? (
+              <div className="text-center py-10">
+                <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
+                  style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                  <span className="material-symbols-outlined text-xl text-white/25" style={{ fontFamily: "Material Symbols Outlined" }}>schedule</span>
+                </div>
+                <p className="text-white/35 text-sm">IPO is not currently active</p>
               </div>
-
-              {shares > 0 && (
-                <div className="bg-white/5 rounded-lg p-4 space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-white/50">Shares</span>
-                    <span>{formatNumber(shares)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-white/50">Price per share</span>
-                    <span>{formatSOL(pricePerShare)} SOL</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-white/50">Subtotal</span>
-                    <span>{formatSOL(costLamports)} SOL</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-white/50">Platform fee (1%)</span>
-                    <span>{formatSOL(Math.floor(Number(costLamports) * 0.01))} SOL</span>
-                  </div>
-                  <div className="flex justify-between border-t border-white/10 pt-2 text-base font-semibold">
-                    <span>You pay</span>
-                    <span>{formatSOL(costLamports + Math.floor(costLamports * 0.01))} SOL</span>
-                  </div>
-                  <p className="text-xs text-white/40 pt-1">
-                    + network gas fees (paid by you when you submit the transaction)
-                  </p>
+            ) : !connected ? (
+              <div className="text-center py-10">
+                <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
+                  style={{ background: "rgba(0,242,255,0.06)", border: "1px solid rgba(0,242,255,0.15)" }}>
+                  <span className="material-symbols-outlined text-xl" style={{ fontFamily: "Material Symbols Outlined", color: "#00f2ff" }}>account_balance_wallet</span>
                 </div>
-              )}
-
-              {txError && (
-                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
-                  {txError}
+                <p className="text-white/40 text-sm">Connect your wallet to participate</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">Number of Shares</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="e.g. 100,000"
+                      className="w-full rounded-xl px-4 py-3.5 text-xl font-mono text-white outline-none transition-all"
+                      style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)" }}
+                      onFocus={(e) => { e.target.style.borderColor = "rgba(0,255,136,0.4)"; e.target.style.boxShadow = "0 0 16px rgba(0,255,136,0.08)"; }}
+                      onBlur={(e) => { e.target.style.borderColor = "rgba(255,255,255,0.08)"; e.target.style.boxShadow = "none"; }}
+                      min="1"
+                    />
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-white/25 uppercase tracking-wider">SHARES</span>
+                  </div>
                 </div>
-              )}
-              {txSig && (
-                <div className="p-3 rounded-lg bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
-                  Transaction sent!{" "}
-                  <a
-                    href={solscanTxUrl(txSig)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
-                  >
-                    View on Solscan
-                  </a>
-                </div>
-              )}
-              <button
-                type="button"
-                disabled={shares <= 0 || buying}
-                onClick={handleBuy}
-                className="btn-primary w-full text-lg py-3"
-              >
-                {buying ? "Processing..." : `Buy ${formatNumber(shares)} Shares`}
-              </button>
 
-              <p className="text-xs text-white/30 text-center">
-                1% platform fee + network gas (you pay). Shares are SPL Token-2022 tokens.
-              </p>
-            </div>
-          )}
+                {shares > 0 && (
+                  <div className="rounded-xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
+                    <div className="px-4 py-2 border-b border-white/[0.05]" style={{ background: "rgba(0,0,0,0.2)" }}>
+                      <span className="text-[9px] font-bold uppercase tracking-widest text-white/20">Order Summary</span>
+                    </div>
+                    <div className="px-4 py-3 space-y-2">
+                      {[
+                        { label: "Shares", value: formatNumber(shares) },
+                        { label: "Price per share", value: `${formatSOL(pricePerShare)} SOL` },
+                        { label: "Subtotal", value: `${formatSOL(costLamports)} SOL` },
+                        { label: "Platform fee (1%)", value: `${formatSOL(feeLamports)} SOL` },
+                      ].map(({ label, value }) => (
+                        <div key={label} className="flex items-center justify-between text-sm">
+                          <span className="text-white/40">{label}</span>
+                          <span className="text-white/60 font-mono">{value}</span>
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
+                        <span className="font-bold text-white text-sm">You pay</span>
+                        <span className="font-black font-mono text-lg" style={{ color: "#00f2ff", textShadow: "0 0 12px rgba(0,242,255,0.3)" }}>
+                          {formatSOL(costLamports + feeLamports)} SOL
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-white/25">+ network gas fees (paid at tx time)</p>
+                    </div>
+                  </div>
+                )}
+
+                {txError && (
+                  <div className="rounded-xl p-3 text-sm text-red-400" style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}>
+                    {txError}
+                  </div>
+                )}
+                {txSig && (
+                  <div className="rounded-xl p-3 text-sm" style={{ background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.2)", color: "#00ff88" }}>
+                    Transaction sent!{" "}
+                    <a href={solscanTxUrl(txSig)} target="_blank" rel="noopener noreferrer" className="underline opacity-70 hover:opacity-100">
+                      View on Solscan
+                    </a>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={shares <= 0 || buying}
+                  onClick={handleBuy}
+                  className="w-full py-4 rounded-xl font-black text-black text-base tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{
+                    background: "linear-gradient(135deg, #00ff88, #00c853)",
+                    boxShadow: shares > 0 && !buying ? "0 0 24px rgba(0,255,136,0.45)" : "none",
+                  }}
+                >
+                  {buying ? "Processing…" : shares > 0 ? `Buy ${formatNumber(shares)} Shares` : "Enter share amount"}
+                </button>
+
+                <p className="text-[10px] text-white/20 text-center">
+                  1% platform fee + network gas. Shares are SPL Token-2022 tokens on Solana.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {tradePortal}

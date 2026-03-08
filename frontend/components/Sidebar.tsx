@@ -29,28 +29,40 @@ export default function Sidebar() {
 
     return (
         <aside className="w-64 glass-panel border-r border-card-border flex-shrink-0 flex flex-col z-20 h-full">
+            {/* Logo */}
             <div className="px-6 h-[96px] border-b border-card-border/50 flex items-center shrink-0">
-                <Link href="/" className="flex items-start">
-                    <h1 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-neon-blue to-neon-purple tracking-tight">
-                        CreatorFi<span className="text-white text-xs align-top ml-1 opacity-50">PRO</span>
+                <Link href="/" className="flex items-start group">
+                    <h1 className="text-xl font-bold tracking-tight logo-shimmer">
+                        CreatorFi<span className="text-white/40 text-xs align-top ml-1">PRO</span>
                     </h1>
                 </Link>
             </div>
 
-            <nav className="flex-1 py-6 space-y-2 px-3 overflow-y-auto">
+            {/* Nav */}
+            <nav className="flex-1 py-6 space-y-1 px-3 overflow-y-auto">
                 {links.map((link) => {
                     const isActive = pathname?.startsWith(link.href) && (link.href !== "/" || pathname === "/");
                     return (
                         <Link
                             key={link.href}
                             href={link.href}
-                            className={`flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all group ${isActive
-                                ? "bg-white/5 text-neon-blue"
+                            className={`relative flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-all group overflow-hidden ${isActive
+                                ? "bg-neon-cyan/5 text-neon-cyan"
                                 : "text-text-secondary hover:text-white hover:bg-white/5"
                                 }`}
+                            style={isActive ? { boxShadow: "inset 0 0 20px rgba(0,242,255,0.04)" } : {}}
                         >
-                            {/* Fallback to simple text icons if material symbols aren't loaded yet, though we should load them in layout */}
-                            <span className="material-symbols-outlined mr-3 text-[20px]" style={{ fontFamily: "Material Symbols Outlined" }}>
+                            {/* Active left-border glow */}
+                            {isActive && (
+                                <span
+                                    className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-r-full"
+                                    style={{ background: "#00f2ff", boxShadow: "0 0 8px #00f2ff, 0 0 18px rgba(0,242,255,0.5)" }}
+                                />
+                            )}
+                            <span
+                                className={`material-symbols-outlined mr-3 text-[20px] transition-all ${isActive ? "text-neon-cyan" : "group-hover:text-white/80"}`}
+                                style={isActive ? { filter: "drop-shadow(0 0 6px rgba(0,242,255,0.7))" } : {}}
+                            >
                                 {link.icon}
                             </span>
                             {link.label}
@@ -59,13 +71,21 @@ export default function Sidebar() {
                 })}
             </nav>
 
-            {/* Dummy Balance Widget */}
+            {/* Portfolio Balance Widget */}
             <div className="p-4 border-t border-card-border/50">
-                <div className="bg-gradient-to-br from-indigo-900/40 to-purple-900/40 rounded-xl p-4 border border-white/5 relative overflow-hidden">
-                    <div className="absolute inset-0 bg-gradient-to-r from-neon-blue/10 to-neon-purple/10 opacity-50"></div>
+                <div
+                    className="rounded-xl p-4 relative overflow-hidden"
+                    style={{
+                        background: "rgba(18,20,30,0.8)",
+                        border: "1px solid rgba(0,242,255,0.12)",
+                        boxShadow: "0 0 20px rgba(0,242,255,0.04), inset 0 0 20px rgba(139,92,246,0.04)",
+                    }}
+                >
+                    {/* Corner glow */}
+                    <div className="absolute -top-4 -right-4 w-16 h-16 rounded-full bg-neon-purple/20 blur-xl pointer-events-none" />
                     <div className="relative z-10">
-                        <p className="text-xs text-indigo-300 font-medium mb-1">Portfolio Balance</p>
-                        <p className="text-xl font-bold text-white">0.00 SOL</p>
+                        <p className="text-[10px] text-neon-cyan/60 font-bold uppercase tracking-widest mb-1">Portfolio Balance</p>
+                        <p className="text-xl font-bold text-white font-mono">0.00 SOL</p>
                         <p className="text-[10px] text-text-secondary mt-1">~$0.00 USD</p>
                     </div>
                 </div>

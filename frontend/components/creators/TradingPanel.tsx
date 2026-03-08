@@ -207,19 +207,41 @@ export default function TradingPanel({
   const wallet = useWallet();
 
   return (
-    <div className="glass-panel p-6 rounded-2xl flex flex-col h-full">
-      <h2 className="font-bold text-xl mb-4 text-white">
-        {creator.status === "IPO_ACTIVE" ? "Buy IPO Shares" : "Trade"}
-      </h2>
+    <div className="glass-panel rounded-2xl flex flex-col h-full overflow-hidden">
+      {/* Terminal-style header */}
+      <div className="px-6 py-4 border-b border-white/5" style={{ background: "rgba(0,0,0,0.2)" }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div
+              className="w-1.5 h-4 rounded-full"
+              style={{
+                background: creator.status === "IPO_ACTIVE" ? "#00ff88" : "#8B5CF6",
+                boxShadow: `0 0 8px ${creator.status === "IPO_ACTIVE" ? "#00ff88" : "#8B5CF6"}`,
+              }}
+            />
+            <h2 className="font-bold text-base text-white tracking-tight">
+              {creator.status === "IPO_ACTIVE" ? "IPO — Fixed Price" : "Trade"}
+            </h2>
+          </div>
+          <span className="text-[10px] font-mono text-white/30 uppercase tracking-widest">
+            {creator.handle ? `$${creator.handle.toUpperCase().slice(0, 6)}` : "TOKEN"}
+          </span>
+        </div>
+      </div>
+
+      <div className="p-6 flex flex-col flex-1">
 
       {creator.status === "IPO_ACTIVE" && (
         <div className="space-y-4">
-          <div className="bg-green-500/10 border border-green-500/20 rounded-lg p-3 text-sm text-green-400">
-            IPO Active — Fixed Price
+          <div
+            className="rounded-lg p-3 text-sm font-semibold text-center"
+            style={{ background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.25)", color: "#00ff88" }}
+          >
+            IPO Active — Fixed Price Sale
           </div>
           {creator.ipoPricePerShareLamports && (
             <div className="text-center py-3">
-              <div className="text-3xl font-bold">
+              <div className="text-3xl font-bold font-mono text-neon-cyan" style={{ textShadow: "0 0 20px rgba(0,242,255,0.4)" }}>
                 {formatSOL(creator.ipoPricePerShareLamports)}
               </div>
               <div className="text-sm text-white/40">SOL per share</div>
@@ -459,19 +481,26 @@ export default function TradingPanel({
         </p>
       )}
 
-      <div className="mt-6 pt-4 border-t border-white/10 space-y-2 text-sm">
-        <div className="flex justify-between">
-          <span className="text-white/40">Total Supply</span>
-          <span>1,000,000,000</span>
+      {/* Token stats footer */}
+      <div className="mt-auto pt-4 border-t border-white/5">
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { label: "Supply", value: "1B" },
+            { label: "Offered", value: creator.offeredPct != null ? `${creator.offeredPct}%` : "—" },
+            { label: "Fee", value: "1%" },
+          ].map(({ label, value }) => (
+            <div
+              key={label}
+              className="text-center rounded-lg py-2"
+              style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}
+            >
+              <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-0.5">{label}</div>
+              <div className="text-sm font-mono text-white/70 font-semibold">{value}</div>
+            </div>
+          ))}
         </div>
-        <div className="flex justify-between">
-          <span className="text-white/40">Offered</span>
-          <span>{creator.offeredPct != null ? `${creator.offeredPct}%` : "—"}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-white/40">Transfer Fee</span>
-          <span>1%</span>
-        </div>
+      </div>
+
       </div>
     </div>
   );
