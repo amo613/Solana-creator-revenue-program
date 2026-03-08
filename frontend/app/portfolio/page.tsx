@@ -10,6 +10,8 @@ import { solscanTokenUrl } from "@/lib/explorer";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
 import InsiderScore from "@/components/InsiderScore";
+import { useWatchlist, usePriceAlerts } from "@/lib/hooks";
+import StatusBadge from "@/components/StatusBadge";
 
 interface TokenHolding {
   mint: string;
@@ -86,6 +88,8 @@ export default function PortfolioPage() {
   }, [publicKey, connected, connection]);
 
   const walletStr = publicKey?.toBase58() ?? "";
+  const { watchlist, toggle: toggleWatch } = useWatchlist();
+  const { alerts, deleteAlert } = usePriceAlerts();
 
   // ── Not connected ──────────────────────────────────────────────────────────
   if (!connected) {
@@ -279,6 +283,107 @@ export default function PortfolioPage() {
                     )}
                   </div>
                 </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Watchlist ─────────────────────────────────────────────────────────── */}
+      <div className="rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(251,191,36,0.2)" }}>
+        <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#fbbf24", boxShadow: "0 0 8px #fbbf24", display: "inline-block" }} />
+          <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Watchlist</span>
+          <span className="ml-auto text-[10px] text-amber-400/50 font-mono">{watchlist.length} creator{watchlist.length !== 1 ? "s" : ""}</span>
+        </div>
+
+        {watchlist.length === 0 ? (
+          <div className="px-5 py-8 text-center">
+            <p className="text-white/30 text-sm mb-3">No creators on your watchlist yet</p>
+            <Link href="/creators" className="text-[11px] font-bold text-amber-400/70 hover:text-amber-400 transition-colors">
+              Browse creators →
+            </Link>
+          </div>
+        ) : (
+          <div className="divide-y divide-white/[0.04]">
+            {watchlist.map((c) => (
+              <div key={c.handle} className="flex items-center gap-3 px-5 py-3 hover:bg-white/[0.02] transition-colors group">
+                <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
+                  style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
+                  {c.displayName?.[0]?.toUpperCase() ?? "?"}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <Link href={`/creators/${encodeURIComponent(c.handle)}`}
+                    className="text-sm font-semibold text-white hover:text-amber-300 transition-colors truncate block">
+                    {c.displayName}
+                  </Link>
+                  <span className="text-[10px] text-white/30 font-mono">@{c.handle}</span>
+                </div>
+                <StatusBadge status={c.status} />
+                {c.offeredPct != null && (
+                  <span className="text-[10px] text-white/25 font-mono hidden sm:block">{c.offeredPct}%</span>
+                )}
+                <button
+                  onClick={() => toggleWatch(c.handle)}
+                  title="Remove from watchlist"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity text-amber-400/60 hover:text-amber-400"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Active Price Alerts ──────────────────────────────────────────────── */}
+      <div className="rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(139,92,246,0.2)" }}>
+        <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
+          <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Active Price Alerts</span>
+          <span className="ml-auto text-[10px] text-violet-400/50 font-mono">{alerts.length} active</span>
+        </div>
+
+        {alerts.length === 0 ? (
+          <div className="px-5 py-8 text-center">
+            <p className="text-white/30 text-sm">No active price alerts</p>
+            <p className="text-[11px] text-white/20 mt-1">Set alerts from any creator&apos;s profile page</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-white/[0.04]">
+            {alerts.map((alert) => (
+              <div key={alert.id} className="flex items-center gap-3 px-5 py-3 hover:bg-white/[0.02] transition-colors group">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-0.5">
+                    <Link href={`/creators/${encodeURIComponent(alert.creatorHandle)}`}
+                      className="text-sm font-semibold text-white hover:text-violet-300 transition-colors">
+                      @{alert.creatorHandle}
+                    </Link>
+                    <span
+                      className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                      style={alert.direction === "ABOVE"
+                        ? { background: "rgba(0,255,136,0.1)", border: "1px solid rgba(0,255,136,0.3)", color: "#00ff88" }
+                        : { background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#f87171" }
+                      }
+                    >
+                      {alert.direction === "ABOVE" ? "▲" : "▼"} {alert.direction}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-white/35 font-mono">
+                    {(Number(alert.targetPrice) / 1e9).toFixed(8)} SOL
+                  </span>
+                </div>
+                <button
+                  onClick={() => deleteAlert(alert.id)}
+                  title="Delete alert"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity text-white/30 hover:text-red-400"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
+                </button>
               </div>
             ))}
           </div>

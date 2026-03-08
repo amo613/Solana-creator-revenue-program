@@ -332,4 +332,86 @@ export async function getBadges(wallet: string) {
   return fetchAPI<{ badges: any[] }>(`/api/badges/${wallet}`);
 }
 
+// Watchlist (B1)
+export async function getWatchlist() {
+  return fetchAPI<{ watchlist: CreatorSummary[] }>("/api/watchlist");
+}
+
+export async function addToWatchlist(handle: string) {
+  return fetchAPI<{ success: boolean }>(`/api/watchlist/${encodeURIComponent(handle)}`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function removeFromWatchlist(handle: string) {
+  return fetchAPI<{ success: boolean }>(`/api/watchlist/${encodeURIComponent(handle)}`, {
+    method: "DELETE",
+  });
+}
+
+// Announcements (B3)
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  minSharesRequired: string | null;
+  createdAt: string;
+}
+
+export async function getAnnouncements(handle: string) {
+  return fetchAPI<{ announcements: Announcement[] }>(
+    `/api/creators/${encodeURIComponent(handle)}/announcements`
+  );
+}
+
+export async function createAnnouncement(
+  handle: string,
+  data: { title: string; body: string; minSharesRequired?: number }
+) {
+  return fetchAPI<{ success: boolean; announcement: Announcement }>(
+    `/api/creators/${encodeURIComponent(handle)}/announcements`,
+    { method: "POST", body: JSON.stringify(data) }
+  );
+}
+
+export async function deleteAnnouncement(handle: string, announcementId: string) {
+  return fetchAPI<{ success: boolean }>(
+    `/api/creators/${encodeURIComponent(handle)}/announcements/${announcementId}`,
+    { method: "DELETE" }
+  );
+}
+
+// Price Alerts (B4)
+export interface PriceAlert {
+  id: string;
+  creatorMint: string;
+  creatorHandle: string;
+  targetPrice: string;
+  direction: "ABOVE" | "BELOW";
+  triggered: boolean;
+  triggeredAt: string | null;
+  createdAt: string;
+}
+
+export async function getPriceAlerts() {
+  return fetchAPI<{ alerts: PriceAlert[] }>("/api/alerts");
+}
+
+export async function createPriceAlert(data: {
+  creatorMint: string;
+  creatorHandle: string;
+  targetPriceSol: number;
+  direction: "ABOVE" | "BELOW";
+}) {
+  return fetchAPI<{ success: boolean; alert: PriceAlert }>("/api/alerts", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deletePriceAlert(id: string) {
+  return fetchAPI<{ success: boolean }>(`/api/alerts/${id}`, { method: "DELETE" });
+}
+
 export { API_BASE, getCsrfToken };

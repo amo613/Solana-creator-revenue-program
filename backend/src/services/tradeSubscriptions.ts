@@ -4,6 +4,7 @@ import prisma from "../config/database";
 import { connection, programIds } from "../config/solana";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity } from "./activityFeed";
+import { checkPriceAlerts } from "./alertService";
 
 // Raydium CPMM devnet — vault authority PDA is the owner of all pool token vaults
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
@@ -134,22 +135,33 @@ async function processSignatureForCreator(
 
   const phase = creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM";
 
-  await prisma.tradeEvent.upsert({
-    where: { txSignature: signature },
-    create: {
-      creatorMint: mint,
-      traderWallet: bestOwner,
-      isBuy,
-      tokenAmount: tokenAmountRaw,
-      solAmount,
-      pricePerToken,
-      phase,
-      txSignature: signature,
-      slot: BigInt(tx.slot ?? 0),
-      timestamp: tx.blockTime != null ? new Date(tx.blockTime * 1000) : new Date(),
-    },
-    update: {},
-  });
+  try {
+    await prisma.tradeEvent.upsert({
+      where: { txSignature: signature },
+      create: {
+        creatorMint: mint,
+        traderWallet: bestOwner,
+        isBuy,
+        tokenAmount: tokenAmountRaw,
+        solAmount,
+        pricePerToken,
+        phase,
+        txSignature: signature,
+        slot: BigInt(tx.slot ?? 0),
+        timestamp: tx.blockTime != null ? new Date(tx.blockTime * 1000) : new Date(),
+      },
+      update: {},
+    });
+  } catch (e: any) {
+    // P2002 = unique constraint — Helius webhook already wrote this tx, skip silently
+    if (e?.code === "P2002") return;
+    throw e;
+  }
+
+  // Event-based price alert check (second source: RPC subscription)
+  if (pricePerToken > 0n) {
+    checkPriceAlerts(mint, pricePerToken).catch(() => {});
+  }
 
   // Publish to live activity feed
   const solAmt = Number(solAmount) / 1e9;

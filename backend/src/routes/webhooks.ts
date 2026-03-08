@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import redis from "../config/redis";
 import { publishActivity } from "../services/activityFeed";
+import { checkPriceAlerts } from "../services/alertService";
 
 const HELIUS_AUTH_TOKEN = process.env.HELIUS_WEBHOOK_AUTH_TOKEN;
 
@@ -172,4 +173,15 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
     pipeline.set(`price:${mint}`, data, "EX", 60);
   }
   await pipeline.exec();
+
+  // Event-based price alert check — zero latency, no polling needed
+  for (const { mint, data } of priceUpdates) {
+    try {
+      const parsed = JSON.parse(data);
+      const price = BigInt(parsed.pricePerToken ?? "0");
+      if (price > 0n) {
+        checkPriceAlerts(mint, price).catch(() => {});
+      }
+    } catch { /* ignore parse errors */ }
+  }
 }

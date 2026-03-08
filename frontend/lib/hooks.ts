@@ -351,6 +351,207 @@ export function useDividends(creatorId: string | null) {
   return { data, loading, error, mutate: fetchRounds };
 }
 
+// Watchlist (B1)
+export function useWatchlist() {
+  const { authenticated } = useAuth();
+  const [watchlist, setWatchlist] = useState<api.CreatorSummary[]>([]);
+  const [watchedHandles, setWatchedHandles] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(false);
+
+  const refetch = useCallback(async () => {
+    if (!authenticated) {
+      setWatchlist([]);
+      setWatchedHandles(new Set());
+      return;
+    }
+    setLoading(true);
+    try {
+      const { watchlist: list } = await api.getWatchlist();
+      setWatchlist(list);
+      setWatchedHandles(new Set(list.map((c) => c.handle)));
+    } catch {
+      setWatchlist([]);
+      setWatchedHandles(new Set());
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticated]);
+
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  const toggle = useCallback(async (handle: string) => {
+    const isWatched = watchedHandles.has(handle);
+    // Optimistic update
+    setWatchedHandles((prev) => {
+      const next = new Set(prev);
+      isWatched ? next.delete(handle) : next.add(handle);
+      return next;
+    });
+    try {
+      if (isWatched) {
+        await api.removeFromWatchlist(handle);
+      } else {
+        await api.addToWatchlist(handle);
+      }
+      refetch();
+    } catch {
+      // Revert optimistic update
+      setWatchedHandles((prev) => {
+        const next = new Set(prev);
+        isWatched ? next.add(handle) : next.delete(handle);
+        return next;
+      });
+    }
+  }, [watchedHandles, refetch]);
+
+  return { watchlist, watchedHandles, loading, toggle, refetch };
+}
+
+// Announcements (B3)
+export function useAnnouncements(handle: string | null) {
+  const [announcements, setAnnouncements] = useState<api.Announcement[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!handle) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const { announcements: list } = await api.getAnnouncements(handle);
+      setAnnouncements(list);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load announcements");
+    } finally {
+      setLoading(false);
+    }
+  }, [handle]);
+
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  return { announcements, loading, error, refetch };
+}
+
+// Price Alerts (B4)
+export interface AlertNotification {
+  id: string;
+  creatorHandle: string;
+  targetPriceSol: string;
+  direction: "ABOVE" | "BELOW";
+  triggeredAt: number;
+}
+
+export function usePriceAlerts() {
+  const { authenticated } = useAuth();
+  const { publicKey } = useWallet();
+  const [alerts, setAlerts] = useState<api.PriceAlert[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [notifications, setNotifications] = useState<AlertNotification[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectRef = useRef<NodeJS.Timeout | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!authenticated) {
+      setAlerts([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const { alerts: list } = await api.getPriceAlerts();
+      setAlerts(list);
+    } catch {
+      setAlerts([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticated]);
+
+  useEffect(() => {
+    refetch();
+  }, [refetch]);
+
+  // WebSocket: real-time alert push
+  useEffect(() => {
+    if (!publicKey) return;
+    const walletStr = publicKey.toBase58();
+    const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+    let destroyed = false;
+
+    function connect() {
+      if (destroyed) return;
+      const ws = new WebSocket(`${WS_BASE}/api/alerts/ws?wallet=${walletStr}`);
+      wsRef.current = ws;
+
+      ws.onmessage = (e) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload.type === "PRICE_ALERT") {
+            // targetPrice is in lamports; convert to SOL for display
+            const solPrice = payload.targetPrice
+              ? (Number(payload.targetPrice) / 1e9).toFixed(8)
+              : "?";
+            const notif: AlertNotification = {
+              id: payload.alertId ?? String(Date.now()),
+              creatorHandle: payload.creatorHandle ?? "unknown",
+              targetPriceSol: solPrice,
+              direction: payload.direction ?? "ABOVE",
+              triggeredAt: Date.now(),
+            };
+            setNotifications((prev) => [notif, ...prev].slice(0, 5));
+            // Auto-dismiss after 8s
+            setTimeout(() => {
+              setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+            }, 8000);
+            // Refresh active alerts list
+            refetch();
+          }
+        } catch { /* ignore */ }
+      };
+
+      ws.onclose = () => {
+        if (!destroyed) reconnectRef.current = setTimeout(connect, 5000);
+      };
+      ws.onerror = () => ws.close();
+    }
+
+    connect();
+    return () => {
+      destroyed = true;
+      if (reconnectRef.current) clearTimeout(reconnectRef.current);
+      wsRef.current?.close();
+    };
+  }, [publicKey, refetch]);
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const createAlert = useCallback(
+    async (data: Parameters<typeof api.createPriceAlert>[0]) => {
+      const result = await api.createPriceAlert(data);
+      refetch();
+      return result;
+    },
+    [refetch]
+  );
+
+  const deleteAlert = useCallback(
+    async (id: string) => {
+      await api.deletePriceAlert(id);
+      setAlerts((prev) => prev.filter((a) => a.id !== id));
+    },
+    []
+  );
+
+  return { alerts, loading, notifications, dismissNotification, createAlert, deleteAlert, refetch };
+}
+
 /** Live countdown that re-renders every second. Returns "—" for invalid dates, "Ended" when past. */
 export function useCountdown(targetDate: string | Date | null | undefined): string {
   const [text, setText] = useState(() =>

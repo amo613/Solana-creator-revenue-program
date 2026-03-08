@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useAuth, useCreatorMe } from "@/lib/hooks";
+import { useAuth, useCreatorMe, useAnnouncements } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 
@@ -74,6 +74,12 @@ export default function CreatorDashboardPage() {
   const [showPreLaunchForm, setShowPreLaunchForm] = useState(false);
   const [preLaunchDate, setPreLaunchDate] = useState("");
   const [preLaunchTagline, setPreLaunchTagline] = useState("");
+  const { announcements, refetch: refetchAnnouncements } = useAnnouncements(creator?.handle ?? null);
+  const [annTitle, setAnnTitle] = useState("");
+  const [annBody, setAnnBody] = useState("");
+  const [annMinShares, setAnnMinShares] = useState("");
+  const [annSaving, setAnnSaving] = useState(false);
+  const [annMsg, setAnnMsg] = useState<string | null>(null);
 
   const handleCreateToken = async () => {
     if (!creator) return;
@@ -348,6 +354,123 @@ export default function CreatorDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* ── Announcements Panel ─────────────────────────────────────────────── */}
+      {creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED") && (
+        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.25)" }}>
+          <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
+            <span className="text-[11px] font-bold uppercase tracking-widest text-white/50">Post Update to Holders</span>
+          </div>
+
+          <div className="p-5 space-y-3">
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-white/30 block mb-1.5">Title (max 100 chars)</label>
+              <input
+                type="text"
+                maxLength={100}
+                placeholder="e.g. Q1 Revenue Update"
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
+                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.2)" }}
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-white/30 block mb-1.5">Message (max 2000 chars)</label>
+              <textarea
+                maxLength={2000}
+                rows={4}
+                placeholder="Write your update for shareholders…"
+                value={annBody}
+                onChange={(e) => setAnnBody(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none resize-none"
+                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.2)" }}
+              />
+              <div className="text-[10px] text-white/20 text-right mt-0.5">{annBody.length}/2000</div>
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-white/30 block mb-1.5">Min Shares Required (optional)</label>
+              <input
+                type="number"
+                min="0"
+                placeholder="Leave empty for public update"
+                value={annMinShares}
+                onChange={(e) => setAnnMinShares(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
+                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.2)" }}
+              />
+            </div>
+
+            {annMsg && (
+              <div className={`text-[11px] px-3 py-2 rounded-lg font-medium ${annMsg.startsWith("✅") ? "text-neon-green" : "text-red-400"}`}
+                style={{ background: annMsg.startsWith("✅") ? "rgba(0,255,136,0.08)" : "rgba(239,68,68,0.08)", border: `1px solid ${annMsg.startsWith("✅") ? "rgba(0,255,136,0.2)" : "rgba(239,68,68,0.2)"}` }}>
+                {annMsg}
+              </div>
+            )}
+
+            <button
+              disabled={annSaving || !annTitle.trim() || !annBody.trim()}
+              onClick={async () => {
+                if (!creator.handle || !annTitle.trim() || !annBody.trim()) return;
+                setAnnSaving(true);
+                setAnnMsg(null);
+                try {
+                  await api.createAnnouncement(creator.handle, {
+                    title: annTitle.trim(),
+                    body: annBody.trim(),
+                    ...(annMinShares ? { minSharesRequired: Number(annMinShares) } : {}),
+                  });
+                  setAnnMsg("✅ Update posted to your holders!");
+                  setAnnTitle("");
+                  setAnnBody("");
+                  setAnnMinShares("");
+                  refetchAnnouncements();
+                } catch (e: any) {
+                  setAnnMsg(e?.message || "Failed to post update");
+                } finally {
+                  setAnnSaving(false);
+                }
+              }}
+              className="w-full py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-40"
+              style={{ background: "linear-gradient(135deg, #8B5CF6, #7c3aed)", boxShadow: "0 0 20px rgba(139,92,246,0.3)", color: "white" }}
+            >
+              {annSaving ? "Posting…" : "Post Update"}
+            </button>
+          </div>
+
+          {/* Recent announcements */}
+          {announcements.length > 0 && (
+            <div className="border-t border-white/[0.06] divide-y divide-white/[0.04]">
+              <div className="px-5 py-2 text-[10px] font-bold uppercase tracking-widest text-white/25">Recent Posts</div>
+              {announcements.slice(0, 3).map((ann) => (
+                <div key={ann.id} className="flex items-start gap-3 px-5 py-3 group hover:bg-white/[0.02] transition-colors">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[12px] font-semibold text-white/80 mb-0.5">{ann.title}</div>
+                    <div className="text-[11px] text-white/35 truncate">{ann.body}</div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="text-[10px] text-white/20 font-mono">
+                      {new Date(ann.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    </span>
+                    <button
+                      onClick={async () => {
+                        await api.deleteAnnouncement(creator.handle, ann.id).catch(() => {});
+                        refetchAnnouncements();
+                      }}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity text-white/25 hover:text-red-400"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

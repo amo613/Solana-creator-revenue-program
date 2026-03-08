@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useCreators } from "@/lib/hooks";
+import { useCreators, useWatchlist, useAuth } from "@/lib/hooks";
 import { formatNumber } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
@@ -35,6 +35,8 @@ export default function CreatorsPage() {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortId>("newest");
   const { data, loading, error } = useCreators(page, sort);
+  const { authenticated } = useAuth();
+  const { watchedHandles, toggle: toggleWatch } = useWatchlist();
 
   function handleSort(newSort: SortId) {
     setSort(newSort);
@@ -120,8 +122,26 @@ export default function CreatorsPage() {
               const sparkPath = miniSparkline(creator.id || displayHandle);
               const isPositive = (creator as any).volume7dLamports ? true : Math.random() > 0.4;
 
+              const isWatched = watchedHandles.has(safeHandle);
+
               const CardInner = (
                 <div className="relative flex flex-col h-full">
+                  {/* Watchlist star (top-right absolute) */}
+                  {authenticated && safeHandle && (
+                    <button
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleWatch(safeHandle); }}
+                      title={isWatched ? "Remove from watchlist" : "Add to watchlist"}
+                      className="absolute top-0 right-0 z-10 p-1 rounded-full transition-all"
+                      style={isWatched
+                        ? { color: "#fbbf24", filter: "drop-shadow(0 0 4px rgba(251,191,36,0.7))" }
+                        : { color: "rgba(255,255,255,0.18)" }
+                      }
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill={isWatched ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                      </svg>
+                    </button>
+                  )}
                   {/* Top row: avatar + rank + price/volume */}
                   <div className="flex items-start justify-between mb-4">
                     <div className="relative">

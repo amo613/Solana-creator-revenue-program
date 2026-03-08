@@ -7,7 +7,8 @@ export type ActivityEventType =
     | "PRESALE_BUY"
     | "IPO_LAUNCHED"
     | "DIVIDEND_FUNDED"
-    | "NEW_CREATOR";
+    | "NEW_CREATOR"
+    | "ANNOUNCEMENT";
 
 export interface ActivityEvent {
     type: ActivityEventType;

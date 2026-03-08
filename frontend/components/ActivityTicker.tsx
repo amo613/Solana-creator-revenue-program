@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 
 interface ActivityEvent {
-    type: "BUY" | "SELL" | "PRESALE_BUY" | "IPO_LAUNCHED" | "DIVIDEND_FUNDED" | "NEW_CREATOR";
+    type: "BUY" | "SELL" | "PRESALE_BUY" | "IPO_LAUNCHED" | "DIVIDEND_FUNDED" | "NEW_CREATOR" | "ANNOUNCEMENT";
     handle: string;
     label: string;
     detail: string;
@@ -20,6 +20,7 @@ const EVENT_CONFIG: Record<
     IPO_LAUNCHED: { icon: "🚀", badgeClass: "bg-purple-500/20 text-purple-400 border border-purple-500/30", badgeText: "IPO" },
     DIVIDEND_FUNDED: { icon: "💰", badgeClass: "bg-amber-500/20 text-amber-400 border border-amber-500/30", badgeText: "DIVIDEND" },
     NEW_CREATOR: { icon: "✨", badgeClass: "bg-pink-500/20 text-pink-400 border border-pink-500/30", badgeText: "NEW" },
+    ANNOUNCEMENT: { icon: "📢", badgeClass: "bg-violet-500/20 text-violet-400 border border-violet-500/30", badgeText: "UPDATE" },
 };
 
 function timeAgo(ts: number): string {

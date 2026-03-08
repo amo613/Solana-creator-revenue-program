@@ -881,4 +881,97 @@ export async function creatorRoutes(app: FastifyInstance) {
       return { success: true, creator: updated };
     }
   );
+
+  // ── Creator Announcements ──────────────────────────────────────────────────
+
+  // GET /:handle/announcements — public, returns all announcements for a creator
+  app.get<{ Params: { handle: string } }>(
+    "/:handle/announcements",
+    async (request, reply) => {
+      const { handle } = request.params;
+      const creator = await prisma.creator.findUnique({
+        where: { handle },
+        select: { id: true },
+      });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+
+      const announcements = await prisma.creatorAnnouncement.findMany({
+        where: { creatorId: creator.id },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      });
+
+      return { announcements };
+    }
+  );
+
+  // POST /:handle/announcements — creator only
+  app.post<{
+    Params: { handle: string };
+    Body: { title: string; body: string; minSharesRequired?: number };
+  }>(
+    "/:handle/announcements",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { handle } = request.params;
+      const { title, body: bodyText, minSharesRequired } = request.body || {};
+
+      if (!title?.trim() || !bodyText?.trim()) {
+        return reply.code(400).send({ error: "title and body are required" });
+      }
+      if (title.length > 100) return reply.code(400).send({ error: "title max 100 chars" });
+      if (bodyText.length > 2000) return reply.code(400).send({ error: "body max 2000 chars" });
+
+      const creator = await prisma.creator.findUnique({ where: { handle } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) {
+        return reply.code(403).send({ error: "Not your creator profile" });
+      }
+
+      const announcement = await prisma.creatorAnnouncement.create({
+        data: {
+          creatorId: creator.id,
+          title: title.trim(),
+          body: bodyText.trim(),
+          minSharesRequired: minSharesRequired ? BigInt(minSharesRequired) : null,
+        },
+      });
+
+      // Broadcast to activity feed
+      publishActivity({
+        type: "ANNOUNCEMENT",
+        handle: creator.handle,
+        label: `@${creator.handle}`,
+        detail: title.trim(),
+        timestamp: Date.now(),
+      }).catch(() => {});
+
+      return { success: true, announcement };
+    }
+  );
+
+  // DELETE /:handle/announcements/:id — creator only
+  app.delete<{ Params: { handle: string; announcementId: string } }>(
+    "/:handle/announcements/:announcementId",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { handle, announcementId } = request.params;
+
+      const creator = await prisma.creator.findUnique({ where: { handle } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) {
+        return reply.code(403).send({ error: "Not your creator profile" });
+      }
+
+      const ann = await prisma.creatorAnnouncement.findUnique({ where: { id: announcementId } });
+      if (!ann || ann.creatorId !== creator.id) {
+        return reply.code(404).send({ error: "Announcement not found" });
+      }
+
+      await prisma.creatorAnnouncement.delete({ where: { id: announcementId } });
+      return { success: true };
+    }
+  );
 }

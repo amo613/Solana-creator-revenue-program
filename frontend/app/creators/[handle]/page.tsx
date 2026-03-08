@@ -9,6 +9,10 @@ import {
   useHolders,
   useTradeHistory,
   useDividends,
+  useWatchlist,
+  useAnnouncements,
+  usePriceAlerts,
+  useAuth,
 } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTokenUrl } from "@/lib/explorer";
@@ -58,6 +62,16 @@ export default function CreatorTradingPage({
   const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
   const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
   const prevHolderRankRef = useRef<number | null>(null);
+  const { authenticated } = useAuth();
+  const { watchedHandles, toggle: toggleWatch } = useWatchlist();
+  const isWatched = creator ? watchedHandles.has(creator.handle) : false;
+  const { announcements } = useAnnouncements(creator?.handle ?? null);
+  const { createAlert } = usePriceAlerts();
+  const [showAlertModal, setShowAlertModal] = useState(false);
+  const [alertPrice, setAlertPrice] = useState("");
+  const [alertDir, setAlertDir] = useState<"ABOVE" | "BELOW">("ABOVE");
+  const [alertSaving, setAlertSaving] = useState(false);
+  const [alertMsg, setAlertMsg] = useState<string | null>(null);
 
   // Holder milestone: notify when user enters top 10
   useEffect(() => {
@@ -369,6 +383,38 @@ export default function CreatorTradingPage({
                     <span className="material-symbols-outlined text-[12px]" style={{ fontFamily: "Material Symbols Outlined" }}>payments</span>
                     Dividends
                   </Link>
+                  {/* Watchlist star */}
+                  {authenticated && (
+                    <button
+                      onClick={() => toggleWatch(creator.handle)}
+                      title={isWatched ? "Remove from watchlist" : "Add to watchlist"}
+                      className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md font-medium transition-all"
+                      style={isWatched
+                        ? { background: "rgba(251,191,36,0.12)", border: "1px solid rgba(251,191,36,0.35)", color: "#fbbf24" }
+                        : { background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.07)", color: "rgba(255,255,255,0.35)" }
+                      }
+                    >
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill={isWatched ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                      </svg>
+                      {isWatched ? "Watching" : "Watch"}
+                    </button>
+                  )}
+                  {/* Price Alert bell */}
+                  {authenticated && creator.tokenMint && (
+                    <button
+                      onClick={() => { setShowAlertModal(true); setAlertMsg(null); }}
+                      title="Set price alert"
+                      className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md font-medium transition-all text-violet-400/70 hover:text-violet-300"
+                      style={{ background: "rgba(139,92,246,0.07)", border: "1px solid rgba(139,92,246,0.2)" }}
+                    >
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                      </svg>
+                      Alert
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -507,9 +553,158 @@ export default function CreatorTradingPage({
           />
         </div>
 
+        {/* Updates / Announcements */}
+        {announcements.length > 0 && (
+          <div className="mt-6 rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(139,92,246,0.2)" }}>
+            <div className="flex items-center gap-2 px-5 py-3 border-b border-white/[0.06]">
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
+              <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Creator Updates</span>
+              <span className="ml-auto text-[10px] text-violet-400/60 font-mono">{announcements.length} post{announcements.length !== 1 ? "s" : ""}</span>
+            </div>
+            <div className="divide-y divide-white/[0.04]">
+              {announcements.slice(0, 5).map((ann) => {
+                const minRequired = ann.minSharesRequired ? Number(ann.minSharesRequired) : 0;
+                const userShares = userSellBalanceShares ?? 0;
+                const isLocked = minRequired > 0 && userShares < minRequired;
+                return (
+                  <div key={ann.id} className="px-5 py-4 group hover:bg-white/[0.02] transition-colors">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-[13px] font-bold text-white/90 leading-snug">{ann.title}</span>
+                          {minRequired > 0 && (
+                            <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded" style={{ background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.3)", color: "#8B5CF6" }}>
+                              {minRequired.toLocaleString()}+ shares
+                            </span>
+                          )}
+                        </div>
+                        {isLocked ? (
+                          <div className="flex items-center gap-2 mt-1.5 px-3 py-2 rounded-lg" style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.15)" }}>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8B5CF6" strokeWidth="2" opacity="0.7">
+                              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                            </svg>
+                            <span className="text-[11px] text-violet-400/60">
+                              Hold {minRequired.toLocaleString()} shares to unlock this update
+                            </span>
+                          </div>
+                        ) : (
+                          <p className="text-[12px] text-white/45 leading-relaxed">{ann.body}</p>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-white/20 font-mono flex-shrink-0 mt-0.5">
+                        {new Date(ann.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Similar Creators */}
         <SimilarCreators handle={creator.handle} />
       </div>
+
+      {/* Price Alert Modal */}
+      {showAlertModal && creator.tokenMint && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(8px)" }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowAlertModal(false); }}
+        >
+          <div className="w-full max-w-sm rounded-2xl overflow-hidden" style={{ background: "rgba(8,8,20,0.98)", border: "1px solid rgba(139,92,246,0.35)", boxShadow: "0 0 60px rgba(139,92,246,0.2)" }}>
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
+              <div className="flex items-center gap-2">
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
+                <span className="text-[11px] font-bold uppercase tracking-widest text-white/50">Price Alert</span>
+              </div>
+              <button onClick={() => setShowAlertModal(false)} className="text-white/30 hover:text-white/60 transition-colors">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">Creator</div>
+                <div className="text-sm font-bold text-white">@{creator.handle}</div>
+              </div>
+
+              {/* Direction toggle */}
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">Condition</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["ABOVE", "BELOW"] as const).map((dir) => (
+                    <button
+                      key={dir}
+                      onClick={() => setAlertDir(dir)}
+                      className="py-2 rounded-lg text-[12px] font-bold transition-all"
+                      style={alertDir === dir
+                        ? { background: dir === "ABOVE" ? "rgba(0,255,136,0.15)" : "rgba(239,68,68,0.15)", border: `1px solid ${dir === "ABOVE" ? "rgba(0,255,136,0.4)" : "rgba(239,68,68,0.4)"}`, color: dir === "ABOVE" ? "#00ff88" : "#f87171" }
+                        : { background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.3)" }
+                      }
+                    >
+                      {dir === "ABOVE" ? "▲ Price rises above" : "▼ Price drops below"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Target price */}
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">Target Price (SOL)</div>
+                <input
+                  type="number"
+                  step="0.000001"
+                  min="0"
+                  placeholder="e.g. 0.00025"
+                  value={alertPrice}
+                  onChange={(e) => setAlertPrice(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm font-mono text-white placeholder-white/20 outline-none transition-all"
+                  style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.25)" }}
+                />
+              </div>
+
+              {alertMsg && (
+                <div className={`text-[11px] px-3 py-2 rounded-lg font-medium ${alertMsg.startsWith("✅") ? "text-neon-green" : "text-red-400"}`}
+                  style={{ background: alertMsg.startsWith("✅") ? "rgba(0,255,136,0.08)" : "rgba(239,68,68,0.08)", border: `1px solid ${alertMsg.startsWith("✅") ? "rgba(0,255,136,0.2)" : "rgba(239,68,68,0.2)"}` }}>
+                  {alertMsg}
+                </div>
+              )}
+
+              <button
+                disabled={alertSaving || !alertPrice || Number(alertPrice) <= 0}
+                onClick={async () => {
+                  if (!creator.tokenMint || !alertPrice || Number(alertPrice) <= 0) return;
+                  setAlertSaving(true);
+                  setAlertMsg(null);
+                  try {
+                    await createAlert({
+                      creatorMint: creator.tokenMint,
+                      creatorHandle: creator.handle,
+                      targetPriceSol: Number(alertPrice),
+                      direction: alertDir,
+                    });
+                    setAlertMsg("✅ Alert set! You'll be notified in real-time.");
+                    setAlertPrice("");
+                    setTimeout(() => setShowAlertModal(false), 2000);
+                  } catch (e: any) {
+                    setAlertMsg(e?.message || "Failed to create alert");
+                  } finally {
+                    setAlertSaving(false);
+                  }
+                }}
+                className="w-full py-3 rounded-xl text-sm font-bold transition-all disabled:opacity-40"
+                style={{ background: "linear-gradient(135deg, #8B5CF6, #7c3aed)", boxShadow: "0 0 20px rgba(139,92,246,0.3)", color: "white" }}
+              >
+                {alertSaving ? "Setting Alert…" : "Set Alert"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {tradePortal}
     </>
   );

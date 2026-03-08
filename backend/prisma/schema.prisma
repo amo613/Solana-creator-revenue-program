@@ -61,6 +61,7 @@ model Creator {
   metrics                     CreatorMetrics[]
   dividendRounds              DividendRound[]
   preLaunchSubscribers        PreLaunchSubscriber[]
+  announcements               CreatorAnnouncement[]
 
   createdAt                   DateTime       @default(now())
   updatedAt                   DateTime       @updatedAt
@@ -227,4 +228,49 @@ enum BadgeType {
   DIVIDEND_HUNTER
   DIVERSIFIED
   OG
+}
+
+// ─── B1: Watchlist ────────────────────────────────────────────────────────────
+model WatchlistEntry {
+  id            String   @id @default(cuid())
+  walletAddress String
+  creatorHandle String
+  createdAt     DateTime @default(now())
+
+  @@unique([walletAddress, creatorHandle])
+  @@index([walletAddress])
+}
+
+// ─── B3: Creator Announcements ────────────────────────────────────────────────
+model CreatorAnnouncement {
+  id                String   @id @default(cuid())
+  creatorId         String
+  creator           Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title             String
+  body              String
+  minSharesRequired BigInt?
+  createdAt         DateTime @default(now())
+
+  @@index([creatorId, createdAt])
+}
+
+// ─── B4: Price Alerts ─────────────────────────────────────────────────────────
+model PriceAlert {
+  id            String         @id @default(cuid())
+  walletAddress String
+  creatorMint   String
+  creatorHandle String
+  targetPrice   BigInt
+  direction     AlertDirection
+  triggered     Boolean        @default(false)
+  triggeredAt   DateTime?
+  createdAt     DateTime       @default(now())
+
+  @@index([walletAddress])
+  @@index([triggered, creatorMint])
+}
+
+enum AlertDirection {
+  ABOVE
+  BELOW
 }
