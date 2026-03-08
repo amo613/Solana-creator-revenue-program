@@ -16,6 +16,7 @@ export interface ActivityEvent {
     label: string;        // human-readable label e.g. "@mrBeast"
     detail: string;       // e.g. "+500 shares · 0.25 SOL"
     timestamp: number;    // unix ms
+    minSharesRequired?: number | null; // for ANNOUNCEMENT events: 0 or null = public
 }
 
 const CHANNEL = "activity:global";

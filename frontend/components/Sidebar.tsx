@@ -30,10 +30,10 @@ export default function Sidebar() {
     return (
         <aside className="w-64 glass-panel border-r border-card-border flex-shrink-0 flex flex-col z-20 h-full">
             {/* Logo */}
-            <div className="px-6 h-[96px] border-b border-card-border/50 flex items-center shrink-0">
+            <div className="px-6 h-16 border-b border-card-border/50 flex items-center shrink-0">
                 <Link href="/" className="flex items-start group">
-                    <h1 className="text-xl font-bold tracking-tight logo-shimmer">
-                        CreatorFi<span className="text-white/40 text-xs align-top ml-1">PRO</span>
+                    <h1 className="text-base font-bold tracking-tight logo-shimmer">
+                        CreatorFi<span className="text-white/40 text-[10px] align-top ml-1">PRO</span>
                     </h1>
                 </Link>
             </div>

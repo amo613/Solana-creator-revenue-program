@@ -938,14 +938,17 @@ export async function creatorRoutes(app: FastifyInstance) {
         },
       });
 
-      // Broadcast to activity feed
-      publishActivity({
-        type: "ANNOUNCEMENT",
-        handle: creator.handle,
-        label: `@${creator.handle}`,
-        detail: title.trim(),
-        timestamp: Date.now(),
-      }).catch(() => {});
+      // Broadcast to activity feed — only public announcements (minSharesRequired = 0)
+      if (!minSharesRequired || minSharesRequired === 0) {
+        publishActivity({
+          type: "ANNOUNCEMENT",
+          handle: creator.handle,
+          label: `@${creator.handle}`,
+          detail: title.trim(),
+          timestamp: Date.now(),
+          minSharesRequired: 0,
+        }).catch(() => {});
+      }
 
       return { success: true, announcement };
     }

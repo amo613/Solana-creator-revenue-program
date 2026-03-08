@@ -8,19 +8,20 @@ interface ActivityEvent {
     label: string;
     detail: string;
     timestamp: number;
+    minSharesRequired?: number | null;
 }
 
 const EVENT_CONFIG: Record<
     ActivityEvent["type"],
     { icon: string; badgeClass: string; badgeText: string }
 > = {
-    BUY: { icon: "▲", badgeClass: "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30", badgeText: "BUY" },
-    SELL: { icon: "▼", badgeClass: "bg-red-500/20 text-red-400 border border-red-500/30", badgeText: "SELL" },
-    PRESALE_BUY: { icon: "⚡", badgeClass: "bg-blue-500/20 text-blue-400 border border-blue-500/30", badgeText: "PRESALE" },
-    IPO_LAUNCHED: { icon: "🚀", badgeClass: "bg-purple-500/20 text-purple-400 border border-purple-500/30", badgeText: "IPO" },
-    DIVIDEND_FUNDED: { icon: "💰", badgeClass: "bg-amber-500/20 text-amber-400 border border-amber-500/30", badgeText: "DIVIDEND" },
-    NEW_CREATOR: { icon: "✨", badgeClass: "bg-pink-500/20 text-pink-400 border border-pink-500/30", badgeText: "NEW" },
-    ANNOUNCEMENT: { icon: "📢", badgeClass: "bg-violet-500/20 text-violet-400 border border-violet-500/30", badgeText: "UPDATE" },
+    BUY:             { icon: "▲", badgeClass: "badge-neon-buy",      badgeText: "BUY"      },
+    SELL:            { icon: "▼", badgeClass: "badge-neon-sell",     badgeText: "SELL"     },
+    PRESALE_BUY:     { icon: "⚡", badgeClass: "badge-neon-presale",  badgeText: "PRESALE"  },
+    IPO_LAUNCHED:    { icon: "🚀", badgeClass: "badge-neon-ipo",      badgeText: "IPO"      },
+    DIVIDEND_FUNDED: { icon: "💎", badgeClass: "badge-neon-dividend", badgeText: "DIVIDEND" },
+    NEW_CREATOR:     { icon: "✨", badgeClass: "badge-neon-new",      badgeText: "NEW"      },
+    ANNOUNCEMENT:    { icon: "📢", badgeClass: "badge-neon-announce", badgeText: "UPDATE"   },
 };
 
 function timeAgo(ts: number): string {
@@ -43,9 +44,20 @@ const MAX_EVENTS = 40;
 const MUTE_KEY = "activity_muted";
 const FLASH_DURATION_MS = 1200;
 
+const GLOW_CLASS: Record<ActivityEvent["type"], string> = {
+    BUY: "ticker-glow-buy",
+    SELL: "ticker-glow-sell",
+    PRESALE_BUY: "ticker-glow-presale",
+    IPO_LAUNCHED: "ticker-glow-ipo",
+    DIVIDEND_FUNDED: "ticker-glow-dividend",
+    NEW_CREATOR: "ticker-glow-new",
+    ANNOUNCEMENT: "ticker-glow-ipo",
+};
+
 export default function ActivityTicker() {
     const [events, setEvents] = useState<ActivityEvent[]>([]);
     const [connected, setConnected] = useState(false);
+    const [lastType, setLastType] = useState<ActivityEvent["type"]>("BUY");
     const [muted, setMuted] = useState<boolean>(() => {
         if (typeof window === "undefined") return false;
         return localStorage.getItem(MUTE_KEY) === "true";
@@ -92,6 +104,7 @@ export default function ActivityTicker() {
     const addLiveEvent = useCallback((ev: ActivityEvent) => {
         setEvents((prev) => [ev, ...prev].slice(0, MAX_EVENTS));
         setFlashKey(ev.timestamp);
+        setLastType(ev.type);
         playSound();
         // Clear flash after animation completes
         setTimeout(() => setFlashKey(null), FLASH_DURATION_MS);
@@ -143,10 +156,15 @@ export default function ActivityTicker() {
         };
     }, [addLiveEvent]);
 
+    // Filter out gated announcements (minSharesRequired > 0) from the public ticker
+    const visibleEvents = events.filter(
+        (ev) => ev.type !== "ANNOUNCEMENT" || !ev.minSharesRequired || ev.minSharesRequired === 0
+    );
+
     // Placeholder events when empty
     const displayEvents: ActivityEvent[] =
-        events.length > 0
-            ? events
+        visibleEvents.length > 0
+            ? visibleEvents
             : Array.from({ length: 8 }, (_, i) => ({
                 type: (["BUY", "SELL", "PRESALE_BUY", "DIVIDEND_FUNDED", "IPO_LAUNCHED"] as const)[i % 5],
                 handle: "—",
@@ -158,7 +176,7 @@ export default function ActivityTicker() {
     const looped = [...displayEvents, ...displayEvents];
 
     return (
-        <div className="activity-ticker-bar">
+        <div className={`activity-ticker-bar ${GLOW_CLASS[lastType]}`}>
             {/* LIVE dot */}
             <div className="activity-ticker-live">
                 <span className={`activity-ticker-dot ${connected ? "connected" : "disconnected"}`} />
@@ -178,7 +196,7 @@ export default function ActivityTicker() {
                                 className={`activity-ticker-item${isFlashing ? " ticker-flash" : ""}`}
                             >
                                 {/* Separator */}
-                                <span className="activity-ticker-sep">●</span>
+                                <span className="activity-ticker-sep" />
 
                                 {/* Badge */}
                                 <span className={`activity-ticker-badge ${cfg.badgeClass}`}>

@@ -10,9 +10,6 @@ const WalletMultiButton = dynamic(
     { ssr: false }
 );
 
-// We dynamically import the existing ticker to place it inside the topnav.
-const ActivityTicker = dynamic(() => import("@/components/ActivityTicker"), { ssr: false });
-
 export default function TopNav() {
     const { connection } = useConnection();
     const { publicKey } = useWallet();
@@ -50,12 +47,6 @@ export default function TopNav() {
                 </div>
             </header>
 
-            {/* Ticker Row (Bottom) */}
-            <div className="relative z-40 bg-black border-b border-card-border/50 flex items-center h-8 w-full">
-                <div className="flex-1 w-full overflow-hidden h-full">
-                    <ActivityTicker />
-                </div>
-            </div>
         </div>
     );
 }
