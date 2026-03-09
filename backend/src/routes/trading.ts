@@ -122,12 +122,14 @@ export async function tradingRoutes(app: FastifyInstance) {
     if (fromDate && toDate && fromDate > toDate) {
       return reply.code(400).send({ error: "'from' must not be after 'to'" });
     }
-    if (fromDate) timestampFilter.gte = fromDate;
-    if (toDate) timestampFilter.lte = toDate;
-    const hasTimeFilter = Object.keys(timestampFilter).length > 0;
     const roundMin = (d: Date | null | undefined) =>
-      d ? new Date(Math.floor(d.getTime() / 60_000) * 60_000).toISOString() : "";
-    const cacheKey = `history:${mint}:${limit}:${roundMin(fromDate)}:${roundMin(toDate)}`;
+      d ? new Date(Math.floor(d.getTime() / 60_000) * 60_000) : null;
+    const fromDateR = roundMin(fromDate);
+    const toDateR = roundMin(toDate);
+    if (fromDateR) timestampFilter.gte = fromDateR;
+    if (toDateR) timestampFilter.lte = toDateR;
+    const hasTimeFilter = Object.keys(timestampFilter).length > 0;
+    const cacheKey = `history:${mint}:${limit}:${fromDateR?.toISOString() ?? ""}:${toDateR?.toISOString() ?? ""}`;
     const cached = await redis.get(cacheKey);
     if (cached) {
       try {

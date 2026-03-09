@@ -7,7 +7,7 @@ interface Props {
   offeredShares: string | null | undefined;
   dividendRounds: DividendRoundData[];
   pricePerTokenLamports: string | null | undefined;
-  solUsdPrice: number;
+  solUsdPrice: number | null;
 }
 
 const TOTAL_SUPPLY = 1_000_000_000;
@@ -46,7 +46,7 @@ export default function DividendYieldCalculator({
   const pricePerShareSol =
     pricePerTokenLamports ? Number(pricePerTokenLamports) / 1e9 : null;
   const portfolioValueUsd =
-    pricePerShareSol !== null && sharesNum > 0
+    pricePerShareSol !== null && solUsdPrice !== null && sharesNum > 0
       ? sharesNum * pricePerShareSol * solUsdPrice
       : null;
   const annualYieldPct =

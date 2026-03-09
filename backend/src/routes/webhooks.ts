@@ -34,9 +34,14 @@ export async function webhookRoutes(app: FastifyInstance) {
       if (HELIUS_AUTH_TOKEN) {
         const authHeader = request.headers.authorization ?? "";
         const expected = `Bearer ${HELIUS_AUTH_TOKEN}`;
-        const a = Buffer.from(authHeader.padEnd(expected.length));
-        const b = Buffer.from(expected);
-        const match = a.length === b.length && timingSafeEqual(a, b);
+        // Pad both to the same max length so timingSafeEqual always runs
+        // (prevents timing side-channel when attacker sends a longer header).
+        const maxLen = Math.max(authHeader.length, expected.length);
+        const a = Buffer.alloc(maxLen);
+        const b = Buffer.alloc(maxLen);
+        Buffer.from(authHeader).copy(a);
+        Buffer.from(expected).copy(b);
+        const match = authHeader.length === expected.length && timingSafeEqual(a, b);
         if (!match) {
           return reply.code(401).send({ error: "Unauthorized webhook request" });
         }

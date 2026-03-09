@@ -26,15 +26,13 @@ export async function checkPriceAlerts(
 
   if (toTrigger.length === 0) return;
 
+  const triggeredAt = new Date();
+
   await prisma.priceAlert.updateMany({
     where: { id: { in: toTrigger.map((a) => a.id) } },
-    data: { triggered: true, triggeredAt: new Date() },
+    data: { triggered: true, triggeredAt },
   });
 
-  // Publish to Redis — each backend instance publishes to its own Redis,
-  // which is intentional: the WS subscriber on the same instance picks it up.
-  // The DB polling fallback in alerts.ts WS handler catches the case where
-  // the other backend instance triggered first.
   for (const alert of toTrigger) {
     redis
       .publish(
@@ -47,7 +45,7 @@ export async function checkPriceAlerts(
           targetPrice: alert.targetPrice.toString(),
           direction: alert.direction,
           currentPrice: currentPrice.toString(),
-          triggeredAt: new Date().toISOString(),
+          triggeredAt: triggeredAt.toISOString(),
         })
       )
       .catch((err) => logger.error({ err }, "[AlertService] publish error"));

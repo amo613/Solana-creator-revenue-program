@@ -11,7 +11,7 @@ const queue = new Queue(QUEUE_NAME, {
   defaultJobOptions: { removeOnComplete: 10, removeOnFail: 20 },
 });
 
-new Worker(
+export const vestingRetryWorker = new Worker(
   QUEUE_NAME,
   async () => {
     const creators = await prisma.creator.findMany({
