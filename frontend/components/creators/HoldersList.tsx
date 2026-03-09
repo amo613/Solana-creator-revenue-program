@@ -35,7 +35,7 @@ export default function HoldersList({
           <p className="text-white/40 text-sm animate-pulse">Loading holders…</p>
         </div>
       ) : holdersData?.holders?.length ? (
-        <div className="space-y-3 overflow-y-auto pr-2 max-h-[350px] custom-scrollbar">
+        <div className="space-y-3 overflow-y-auto max-h-[350px] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
           {holdersData.holders.map((h, i) => {
             const balanceShares = Number(h.balanceRaw); // Token has 0 decimals
             const percentage = ((balanceShares / TOTAL_SUPPLY) * 100).toFixed(2);

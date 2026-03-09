@@ -25,25 +25,21 @@ export default function TradeHistoryList({
   const trades = (historyData?.trades ?? [])
     .slice()
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, 30);
+    .slice(0, 20);
 
   return (
-    <div className="glass-panel rounded-2xl flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-white/5">
-        <div className="flex items-center gap-2">
-          <div className="w-1.5 h-4 rounded-full" style={{ background: "#00f2ff", boxShadow: "0 0 8px #00f2ff" }} />
-          <h2 className="font-bold text-base text-white tracking-tight">Recent Transactions</h2>
-        </div>
+    <div className="glass-panel p-6 rounded-2xl">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="font-bold text-xl text-white">Recent Transactions</h2>
         <span className="text-[10px] font-bold uppercase tracking-widest text-white/20">Live</span>
       </div>
 
       {historyLoading ? (
-        <div className="flex-1 flex items-center justify-center min-h-[200px]">
+        <div className="flex items-center justify-center min-h-[200px]">
           <p className="text-white/30 text-sm animate-pulse">Loading trades…</p>
         </div>
       ) : trades.length > 0 ? (
-        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04]">
+        <div className="space-y-2 overflow-y-auto max-h-[350px] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
           {trades.map((t, i) => {
             const isBuy = t.isBuy;
             const solAmount = Number(t.solAmount) / LAMPORTS_PER_SOL;
@@ -57,10 +53,10 @@ export default function TradeHistoryList({
             return (
               <div
                 key={rowKey}
-                className="relative flex items-center gap-3 px-5 py-3 hover:bg-white/[0.03] transition-colors"
+                className="relative flex items-center gap-3 px-4 py-3 rounded-xl border border-white/5 hover:bg-white/[0.06] transition-colors overflow-hidden"
                 style={{ background: accentBg }}
               >
-                {/* Left border indicator */}
+                {/* Left accent border */}
                 <div
                   className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
                   style={{ background: accentColor, boxShadow: `0 0 8px ${accentColor}80` }}
@@ -106,7 +102,7 @@ export default function TradeHistoryList({
           })}
         </div>
       ) : (
-        <div className="flex-1 flex items-center justify-center min-h-[200px]">
+        <div className="flex items-center justify-center min-h-[200px]">
           <p className="text-white/30 text-sm text-center">No trades recorded yet.</p>
         </div>
       )}

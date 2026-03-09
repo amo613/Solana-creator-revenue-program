@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from "fastify";
 import { PublicKey } from "@solana/web3.js";
 import nacl from "tweetnacl";
 import prisma from "../config/database";
+import logger from "../config/logger";
 
 export interface AuthenticatedRequest extends FastifyRequest {
   wallet?: string;
@@ -50,7 +51,7 @@ export async function requireAdmin(
         );
         adminPubkey = kp.publicKey.toBase58();
       } catch {
-        // ignore parse errors
+        logger.error("PLATFORM_ADMIN_KEYPAIR is malformed — admin auth will not work");
       }
     }
 

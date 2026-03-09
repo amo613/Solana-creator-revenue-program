@@ -330,7 +330,7 @@ export default function TradingPanel({
         <div className="space-y-4">
           {creator.raydiumPoolId && (
             <a
-              href={`https://raydium.io/swap/?inputMint=sol&outputMint=${creator.tokenMint}&cluster=devnet`}
+              href={`https://raydium.io/swap/?inputMint=sol&outputMint=${creator.tokenMint}${process.env.NEXT_PUBLIC_SOLANA_CLUSTER && process.env.NEXT_PUBLIC_SOLANA_CLUSTER !== "mainnet-beta" ? `&cluster=${process.env.NEXT_PUBLIC_SOLANA_CLUSTER}` : ""}`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-lg bg-[#00c853]/20 border border-[#00c853]/40 text-[#00c853] font-medium hover:bg-[#00c853]/30 transition"
@@ -461,7 +461,7 @@ export default function TradingPanel({
                 <p className="text-xs text-white/40 text-center">
                   Pool:{" "}
                   <a
-                    href={`https://raydium.io/pools/${creator.raydiumPoolId}?cluster=devnet`}
+                    href={`https://raydium.io/pools/${creator.raydiumPoolId}${process.env.NEXT_PUBLIC_SOLANA_CLUSTER && process.env.NEXT_PUBLIC_SOLANA_CLUSTER !== "mainnet-beta" ? `?cluster=${process.env.NEXT_PUBLIC_SOLANA_CLUSTER}` : ""}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="underline"

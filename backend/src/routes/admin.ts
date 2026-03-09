@@ -154,6 +154,9 @@ export async function adminRoutes(app: FastifyInstance) {
     }
 
     const solPriceUsd = await getSolPriceUsd();
+    if (!solPriceUsd) {
+      return reply.code(503).send({ error: "SOL price unavailable — CoinGecko is down, try again in a moment" });
+    }
     const valuation = await getCreatorValuation(id, solPriceUsd);
 
     try {

@@ -262,8 +262,12 @@ export async function dividendRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { roundId: string; wallet: string } }>(
     "/:roundId/proof/:wallet",
-    async (request, reply) => {
+    { preHandler: [requireWalletAuth] },
+    async (request: AuthenticatedRequest & { params: { roundId: string; wallet: string } }, reply) => {
       const { roundId, wallet } = request.params;
+      if (request.wallet !== wallet) {
+        return reply.code(403).send({ error: "You can only fetch your own proof" });
+      }
 
       const claim = await prisma.dividendClaim.findUnique({
         where: { roundId_holderWallet: { roundId, holderWallet: wallet } },

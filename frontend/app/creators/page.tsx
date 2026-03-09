@@ -39,7 +39,10 @@ export default function CreatorsPage() {
   const { watchedHandles, toggle: toggleWatch } = useWatchlist();
 
   const sparklineMap = useMemo(
-    () => new Map((data?.creators ?? []).map((c) => [c.handle, miniSparkline(c.handle)])),
+    () => new Map((data?.creators ?? []).map((c) => {
+      const seed = c.handle.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+      return [c.handle, { path: miniSparkline(c.handle), isPositive: seed % 5 !== 0 }];
+    })),
     [data?.creators]
   );
 
@@ -124,8 +127,7 @@ export default function CreatorsPage() {
               };
               const rankStyle = rank != null && rank <= 3 ? rankColors[rank] : null;
 
-              const sparkPath = sparklineMap.get(safeHandle) ?? "";
-              const isPositive = (creator as any).volume7dLamports ? true : Math.random() > 0.4;
+              const { path: sparkPath, isPositive } = sparklineMap.get(safeHandle) ?? { path: "", isPositive: true };
 
               const isWatched = watchedHandles.has(safeHandle);
 

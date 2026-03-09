@@ -161,7 +161,7 @@ export default function PortfolioPage() {
                 onClick={() => setShowAllBadges((v) => !v)}
                 className="text-xs text-primary-400 hover:text-primary-300 transition"
               >
-                {showAllBadges ? "Ausblenden" : `Alle ${6} anzeigen`}
+                {showAllBadges ? "Hide" : `Show all ${6}`}
               </button>
             )}
           </div>
@@ -185,7 +185,7 @@ export default function PortfolioPage() {
 
       {/* ── Holdings ─────────────────────────────────────────────────────────── */}
       <div>
-        <h2 className="text-lg font-semibold mb-4">Positionen</h2>
+        <h2 className="text-lg font-semibold mb-4">Holdings</h2>
 
         {loading ? (
           <div className="space-y-3">
@@ -195,9 +195,9 @@ export default function PortfolioPage() {
           </div>
         ) : loadError ? (
           <div className="card text-center py-12 border-red-500/20">
-            <p className="text-red-400 mb-4">Fehler: {loadError}</p>
+            <p className="text-red-400 mb-4">Error: {loadError}</p>
             <button type="button" onClick={() => window.location.reload()} className="btn-secondary">
-              Neu laden
+              Reload
             </button>
           </div>
         ) : holdings.length === 0 ? (
