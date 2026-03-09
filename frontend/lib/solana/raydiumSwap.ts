@@ -29,7 +29,7 @@ const WSOL_MINT = NATIVE_MINT;
 const DEFAULT_SLIPPAGE_BPS_BUY = 100;
 const DEFAULT_SLIPPAGE_BPS_SELL = 500;
 const POOL_FEE_BPS = 25;
-const CREATOR_TOKEN_DECIMALS = 6;
+const CREATOR_TOKEN_DECIMALS = 0;
 
 function deriveRaydiumPdas(
   ammConfig: PublicKey,

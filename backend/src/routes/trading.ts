@@ -125,7 +125,9 @@ export async function tradingRoutes(app: FastifyInstance) {
     if (fromDate) timestampFilter.gte = fromDate;
     if (toDate) timestampFilter.lte = toDate;
     const hasTimeFilter = Object.keys(timestampFilter).length > 0;
-    const cacheKey = `history:${mint}:${limit}:${fromDate?.toISOString() ?? ""}:${toDate?.toISOString() ?? ""}`;
+    const roundMin = (d: Date | null | undefined) =>
+      d ? new Date(Math.floor(d.getTime() / 60_000) * 60_000).toISOString() : "";
+    const cacheKey = `history:${mint}:${limit}:${roundMin(fromDate)}:${roundMin(toDate)}`;
     const cached = await redis.get(cacheKey);
     if (cached) {
       try {

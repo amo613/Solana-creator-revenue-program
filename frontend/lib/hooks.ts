@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import * as api from "./api";
 import { countdown } from "./format";
@@ -74,7 +74,7 @@ export function useCreators(page = 1, sort = "newest") {
       .finally(() => setLoading(false));
   }, [page, sort]);
 
-  return { data, loading, error };
+  return useMemo(() => ({ data, loading, error }), [data, loading, error]);
 }
 
 export function useCreator(handle: string) {
@@ -503,7 +503,9 @@ export function usePriceAlerts() {
               direction: payload.direction ?? "ABOVE",
               triggeredAt: Date.now(),
             };
-            setNotifications((prev) => [notif, ...prev].slice(0, 5));
+            setNotifications((prev) =>
+              prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev].slice(0, 5)
+            );
             // Auto-dismiss after 8s
             setTimeout(() => {
               setNotifications((prev) => prev.filter((n) => n.id !== notif.id));

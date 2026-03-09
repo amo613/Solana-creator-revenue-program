@@ -59,6 +59,7 @@ export default function CreatorTradingPage({
   const [userSellBalanceShares, setUserSellBalanceShares] = useState<number | null>(null);
   const [balanceRefreshKey, setBalanceRefreshKey] = useState(0);
   const [maxLoading, setMaxLoading] = useState(false);
+  const [tokenDecimals, setTokenDecimals] = useState(0);
   const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
   const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
   const prevHolderRankRef = useRef<number | null>(null);
@@ -93,7 +94,7 @@ export default function CreatorTradingPage({
     prevHolderRankRef.current = currentRank;
   }, [holdersData, wallet.publicKey]);
 
-  const [solUsdPrice, setSolUsdPrice] = useState<number>(145);
+  const [solUsdPrice, setSolUsdPrice] = useState<number | null>(null);
   useEffect(() => {
     fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
       .then(r => r.json())
@@ -104,7 +105,7 @@ export default function CreatorTradingPage({
   // API returns pricePerToken in Lamports. 
   // Formula: (Lamports / 1e9) SOL per share * 1e9 total shares = Market Cap in SOL. 
   // Thus, Market Cap in SOL precisely equals the Lamports per share value.
-  const marketCapUsd = price?.pricePerToken
+  const marketCapUsd = price?.pricePerToken && solUsdPrice !== null
     ? parseFloat(price.pricePerToken) * solUsdPrice
     : null;
 
@@ -240,7 +241,9 @@ export default function CreatorTradingPage({
       );
       const info = await connection.getTokenAccountBalance(ata);
       const raw = info.value.amount;
-      const shares = Number(raw) / 1e6;
+      const decimals = info.value.decimals;
+      setTokenDecimals(decimals);
+      const shares = Number(raw) / 10 ** decimals;
       if (shares > 0) {
         // Account for 1% transfer fee: selling "max" means the on-chain
         // transfer deducts 1%, so we reduce by 1% to avoid "insufficient balance" errors
@@ -280,7 +283,9 @@ export default function CreatorTradingPage({
         const info = await connection.getTokenAccountBalance(ata);
         if (cancelled) return;
         const raw = info.value.amount;
-        setUserSellBalanceShares(Number(raw) / 1e6);
+        const decimals = info.value.decimals;
+        setTokenDecimals(decimals);
+        setUserSellBalanceShares(Number(raw) / 10 ** decimals);
       } catch {
         if (!cancelled) setUserSellBalanceShares(null);
       }

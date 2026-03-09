@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useCreators, useWatchlist, useAuth } from "@/lib/hooks";
 import { formatNumber } from "@/lib/format";
@@ -37,6 +37,11 @@ export default function CreatorsPage() {
   const { data, loading, error } = useCreators(page, sort);
   const { authenticated } = useAuth();
   const { watchedHandles, toggle: toggleWatch } = useWatchlist();
+
+  const sparklineMap = useMemo(
+    () => new Map((data?.creators ?? []).map((c) => [c.id || c.handle, miniSparkline(c.id || c.handle)])),
+    [data?.creators]
+  );
 
   function handleSort(newSort: SortId) {
     setSort(newSort);
@@ -119,7 +124,7 @@ export default function CreatorsPage() {
               };
               const rankStyle = rank != null && rank <= 3 ? rankColors[rank] : null;
 
-              const sparkPath = miniSparkline(creator.id || displayHandle);
+              const sparkPath = sparklineMap.get(creator.id || displayHandle) ?? "";
               const isPositive = (creator as any).volume7dLamports ? true : Math.random() > 0.4;
 
               const isWatched = watchedHandles.has(safeHandle);

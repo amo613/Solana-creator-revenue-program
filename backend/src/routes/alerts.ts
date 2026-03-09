@@ -94,18 +94,31 @@ export async function alertRoutes(app: FastifyInstance) {
 
     const channel = `alerts:${wallet}`;
 
-    // We need a dedicated subscriber connection per socket
     const sub = redis.duplicate();
     let closed = false;
+
+    // Dedup: prevent sending the same alert twice (e.g. if Redis delivers it and
+    // the client reconnects within the same session).
+    const sentIds = new Set<string>();
+
+    function sendAlert(message: string) {
+      if (closed || socket.readyState !== socket.OPEN) return;
+      try {
+        const payload = JSON.parse(message);
+        if (payload.alertId) {
+          if (sentIds.has(payload.alertId)) return;
+          sentIds.add(payload.alertId);
+        }
+      } catch { /* ignore */ }
+      socket.send(message);
+    }
 
     sub.subscribe(channel, (err) => {
       if (err) logger.error({ err }, "[AlertsWS] subscribe error");
     });
 
     sub.on("message", (_ch: string, message: string) => {
-      if (!closed && socket.readyState === socket.OPEN) {
-        socket.send(message);
-      }
+      sendAlert(message);
     });
 
     socket.on("close", () => {

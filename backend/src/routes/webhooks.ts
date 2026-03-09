@@ -3,6 +3,7 @@ import prisma from "../config/database";
 import redis from "../config/redis";
 import { publishActivity } from "../services/activityFeed";
 import { checkPriceAlerts } from "../services/alertService";
+import { timingSafeEqual } from "crypto";
 
 const HELIUS_AUTH_TOKEN = process.env.HELIUS_WEBHOOK_AUTH_TOKEN;
 
@@ -31,8 +32,12 @@ export async function webhookRoutes(app: FastifyInstance) {
     "/helius",
     async (request, reply) => {
       if (HELIUS_AUTH_TOKEN) {
-        const authHeader = request.headers.authorization;
-        if (authHeader !== `Bearer ${HELIUS_AUTH_TOKEN}`) {
+        const authHeader = request.headers.authorization ?? "";
+        const expected = `Bearer ${HELIUS_AUTH_TOKEN}`;
+        const a = Buffer.from(authHeader.padEnd(expected.length));
+        const b = Buffer.from(expected);
+        const match = a.length === b.length && timingSafeEqual(a, b);
+        if (!match) {
           return reply.code(401).send({ error: "Unauthorized webhook request" });
         }
       }

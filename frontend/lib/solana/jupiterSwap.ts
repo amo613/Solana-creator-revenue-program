@@ -99,7 +99,7 @@ export async function sendJupiterBuyTx(
   return sig;
 }
 
-const TOKEN_DECIMALS = 6;
+const TOKEN_DECIMALS = 0;
 
 /**
  * Sell creator token for SOL (Jupiter swap: creator mint → SOL).

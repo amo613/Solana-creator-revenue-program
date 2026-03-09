@@ -108,7 +108,7 @@ export default function DividendsPage({
         data,
       });
 
-      const toAccount = keys[4]?.pubkey;
+      const toAccount = getAssociatedTokenAddressSync(USDC_MINT, publicKey, false, TOKEN_PROGRAM_ID);
       const createAtaIxs: TransactionInstruction[] = [];
       if (toAccount) {
         const info = await connection.getAccountInfo(toAccount);

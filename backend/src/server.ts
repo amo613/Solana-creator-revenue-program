@@ -9,6 +9,7 @@ import { scheduleSnapshotJob } from "./jobs/snapshotJob";
 import { ensureWebhook } from "./services/heliusWebhookService";
 import { startPreLaunchJob } from "./jobs/preLaunchJob";
 import { startBadgeJob } from "./jobs/badgeJob";
+import { startVestingRetryJob } from "./jobs/vestingRetryJob";
 import "./jobs/metricsJob";
 import "./jobs/snapshotJob";
 
@@ -42,6 +43,10 @@ async function main() {
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 
+  if (!process.env.HELIUS_WEBHOOK_AUTH_TOKEN) {
+    logger.warn("HELIUS_WEBHOOK_AUTH_TOKEN is not set — webhook endpoint accepts unauthenticated requests. Set this before going to mainnet.");
+  }
+
   try {
     startTradeSubscriptions();
     await app.listen({ port, host: "0.0.0.0" });
@@ -55,6 +60,9 @@ async function main() {
       });
       startPreLaunchJob();
       startBadgeJob();
+      startVestingRetryJob().catch((err) => {
+        app.log.error("Failed to start vesting retry job:", err);
+      });
     });
     setImmediate(() => {
       ensureWebhook()
