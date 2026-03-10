@@ -554,6 +554,46 @@ export function usePriceAlerts() {
   return { alerts, loading, notifications, dismissNotification, createAlert, deleteAlert, refetch };
 }
 
+// Portfolio Stats
+export function usePortfolioStats(wallet: string | null) {
+  const [data, setData] = useState<api.PortfolioStatsData | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!wallet) { setData(null); return; }
+    setLoading(true);
+    api.getPortfolioStats(wallet)
+      .then(setData)
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [wallet]);
+
+  return { data, loading };
+}
+
+// Milestones
+export function useMilestones(handle: string | null) {
+  const [data, setData] = useState<{ milestones: api.MilestoneData[] } | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const refetch = useCallback(async () => {
+    if (!handle) { setData(null); return; }
+    setLoading(true);
+    try {
+      const res = await api.getMilestones(handle);
+      setData(res);
+    } catch {
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [handle]);
+
+  useEffect(() => { refetch(); }, [refetch]);
+
+  return { data, loading, refetch };
+}
+
 /** Live countdown that re-renders every second. Returns "—" for invalid dates, "Ended" when past. */
 export function useCountdown(targetDate: string | Date | null | undefined): string {
   const [text, setText] = useState(() =>

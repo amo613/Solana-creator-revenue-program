@@ -977,4 +977,34 @@ export async function creatorRoutes(app: FastifyInstance) {
       return { success: true };
     }
   );
+
+  // PATCH /api/creator/community-links — update Discord/Telegram links + min shares gate
+  app.patch(
+    "/community-links",
+    { preHandler: requireWalletAuth },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { discordLink, telegramLink, communityMinShares } = request.body as {
+        discordLink?: string;
+        telegramLink?: string;
+        communityMinShares?: number | null;
+      };
+
+      const creator = await prisma.creator.findUnique({ where: { walletAddress: req.wallet } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+
+      const updated = await prisma.creator.update({
+        where: { id: creator.id },
+        data: {
+          discordLink: discordLink !== undefined ? (discordLink || null) : undefined,
+          telegramLink: telegramLink !== undefined ? (telegramLink || null) : undefined,
+          communityMinShares: communityMinShares !== undefined
+            ? (communityMinShares != null ? BigInt(communityMinShares) : null)
+            : undefined,
+        },
+      });
+
+      return { success: true, creator: updated };
+    }
+  );
 }

@@ -45,11 +45,24 @@ export async function tradingRoutes(app: FastifyInstance) {
         }),
         prisma.creator.findUnique({
           where: { tokenMint: mint },
-          select: { ipoPricePerShareLamports: true, status: true },
+          select: { ipoPricePerShareLamports: true, status: true, offeredShares: true },
         }),
       ]);
 
-      const price = latestTrade
+      const isPresale = creator?.status === "IPO_ACTIVE" && !latestTrade;
+      const isPresalePhase = latestTrade?.phase === "PRESALE" || isPresale;
+
+      // For presale: compute shares sold so IPO page progress bar can be driven from WS
+      let presaleSharesSold: number | null = null;
+      if (isPresalePhase && latestTrade?.phase === "PRESALE") {
+        const agg = await prisma.tradeEvent.aggregate({
+          where: { creatorMint: mint, phase: "PRESALE", isBuy: true },
+          _sum: { tokenAmount: true },
+        });
+        presaleSharesSold = Number(agg._sum.tokenAmount ?? 0n);
+      }
+
+      const price: Record<string, unknown> = latestTrade
         ? {
           mint,
           pricePerToken: latestTrade.pricePerToken.toString(),
@@ -64,6 +77,19 @@ export async function tradingRoutes(app: FastifyInstance) {
             timestamp: null,
           }
           : { mint, pricePerToken: "0", phase: null, timestamp: null };
+
+      // Attach presale extras for WS broadcast → IPO page live feed
+      if (isPresalePhase) {
+        price.presaleSharesSold = presaleSharesSold;
+        if (latestTrade) {
+          price.lastTrade = {
+            wallet: latestTrade.traderWallet,
+            amount: latestTrade.tokenAmount.toString(),
+            isBuy: latestTrade.isBuy,
+            timestamp: latestTrade.timestamp,
+          };
+        }
+      }
 
       await redis.set(`price:${mint}`, JSON.stringify(price), "EX", 10);
 
@@ -362,6 +388,115 @@ export async function tradingRoutes(app: FastifyInstance) {
     }
   );
 
+  // Portfolio stats — aggregated from TradeEvent + DividendClaim
+  app.get<{ Querystring: { wallet?: string } }>(
+    "/portfolio/stats",
+    async (request, reply) => {
+      const { wallet } = request.query;
+      if (!wallet) return reply.code(400).send({ error: "wallet query param required" });
+
+      // Aggregate all trades for this wallet, grouped by mint
+      const trades = await prisma.tradeEvent.findMany({
+        where: { traderWallet: wallet },
+        select: { creatorMint: true, isBuy: true, tokenAmount: true, solAmount: true },
+      });
+
+      type MintStats = {
+        totalBought: bigint; totalSold: bigint;
+        totalSpentLamports: bigint; totalReceivedLamports: bigint;
+        totalDividendsUsdcClaimed: bigint;
+      };
+      const perMint = new Map<string, MintStats>();
+      for (const t of trades) {
+        const s = perMint.get(t.creatorMint) ?? {
+          totalBought: 0n, totalSold: 0n,
+          totalSpentLamports: 0n, totalReceivedLamports: 0n,
+          totalDividendsUsdcClaimed: 0n,
+        };
+        if (t.isBuy) {
+          s.totalBought += t.tokenAmount;
+          s.totalSpentLamports += t.solAmount;
+        } else {
+          s.totalSold += t.tokenAmount;
+          s.totalReceivedLamports += t.solAmount;
+        }
+        perMint.set(t.creatorMint, s);
+      }
+
+      // Aggregate claimed dividends, grouped by mint via round join
+      const claims = await prisma.dividendClaim.findMany({
+        where: { holderWallet: wallet, claimed: true },
+        select: { claimAmountUsdc: true, round: { select: { creator: { select: { tokenMint: true } } } } },
+      });
+      for (const c of claims) {
+        const mint = c.round.creator.tokenMint;
+        if (!mint) continue;
+        const s = perMint.get(mint) ?? {
+          totalBought: 0n, totalSold: 0n,
+          totalSpentLamports: 0n, totalReceivedLamports: 0n,
+          totalDividendsUsdcClaimed: 0n,
+        };
+        s.totalDividendsUsdcClaimed += c.claimAmountUsdc;
+        perMint.set(mint, s);
+      }
+
+      // Compute per-mint derived values and summary
+      let winsCount = 0; let lossesCount = 0; let totalTradeCount = 0;
+      let totalDividendsUsdcClaimed = 0n; let bestDividendMint: string | null = null;
+      let bestDividendAmt = 0n;
+
+      const result: Record<string, unknown> = {};
+      for (const [mint, s] of perMint) {
+        const avgBuyPriceLamports = s.totalBought > 0n
+          ? s.totalSpentLamports * 1_000_000n / s.totalBought / 1_000_000n
+          : 0n;
+        // Realized PnL only on sold portion
+        const costOfSold = s.totalBought > 0n
+          ? s.totalSpentLamports * s.totalSold / s.totalBought
+          : 0n;
+        const realizedPnlLamports = s.totalSold > 0n
+          ? s.totalReceivedLamports - costOfSold
+          : 0n;
+        if (s.totalSold > 0n) {
+          realizedPnlLamports > 0n ? winsCount++ : lossesCount++;
+        }
+        totalTradeCount += (s.totalBought > 0n ? 1 : 0) + (s.totalSold > 0n ? 1 : 0);
+        totalDividendsUsdcClaimed += s.totalDividendsUsdcClaimed;
+        if (s.totalDividendsUsdcClaimed > bestDividendAmt) {
+          bestDividendAmt = s.totalDividendsUsdcClaimed;
+          bestDividendMint = mint;
+        }
+        result[mint] = {
+          totalBought: s.totalBought.toString(),
+          totalSold: s.totalSold.toString(),
+          totalSpentLamports: s.totalSpentLamports.toString(),
+          totalReceivedLamports: s.totalReceivedLamports.toString(),
+          avgBuyPriceLamports: avgBuyPriceLamports.toString(),
+          realizedPnlLamports: realizedPnlLamports.toString(),
+          totalDividendsUsdcClaimed: s.totalDividendsUsdcClaimed.toString(),
+        };
+      }
+
+      const totalPositions = perMint.size;
+      const winRate = winsCount + lossesCount > 0
+        ? Math.round((winsCount / (winsCount + lossesCount)) * 1000) / 10
+        : null;
+
+      return {
+        perMint: result,
+        summary: {
+          totalPositions,
+          totalTradeCount,
+          winsCount,
+          lossesCount,
+          winRate,
+          totalDividendsUsdcClaimed: totalDividendsUsdcClaimed.toString(),
+          bestDividendMint,
+        },
+      };
+    }
+  );
+
   // WebSocket: Live price stream
   // Shared per-mint polling: one Redis read per mint, broadcast to all subscribers
   const WS_PING_INTERVAL_MS = 25_000;
@@ -371,6 +506,40 @@ export async function tradingRoutes(app: FastifyInstance) {
   type WebSocketLike = { readyState: number; send: (data: string) => void; ping: () => void; terminate: () => void; on: (event: string, cb: (...args: any[]) => void) => void };
   const mintSubscribers = new Map<string, { sockets: Set<WebSocketLike>; interval: NodeJS.Timeout }>();
 
+  /** Build price payload for a mint (same logic as GET /:mint/price, used by WS when cache is cold). */
+  async function buildAndCachePricePayload(mint: string): Promise<string | null> {
+    try {
+      const [latestTrade, creator] = await Promise.all([
+        prisma.tradeEvent.findFirst({ where: { creatorMint: mint }, orderBy: { timestamp: "desc" } }),
+        prisma.creator.findUnique({ where: { tokenMint: mint }, select: { ipoPricePerShareLamports: true, status: true } }),
+      ]);
+      const isPresalePhase = latestTrade?.phase === "PRESALE" || (creator?.status === "IPO_ACTIVE" && !latestTrade);
+      let presaleSharesSold: number | null = null;
+      if (isPresalePhase && latestTrade?.phase === "PRESALE") {
+        const agg = await prisma.tradeEvent.aggregate({
+          where: { creatorMint: mint, phase: "PRESALE", isBuy: true }, _sum: { tokenAmount: true },
+        });
+        presaleSharesSold = Number(agg._sum.tokenAmount ?? 0n);
+      }
+      const price: Record<string, unknown> = latestTrade
+        ? { mint, pricePerToken: latestTrade.pricePerToken.toString(), phase: latestTrade.phase, timestamp: latestTrade.timestamp }
+        : creator?.ipoPricePerShareLamports != null
+          ? { mint, pricePerToken: creator.ipoPricePerShareLamports.toString(), phase: "PRESALE", timestamp: null }
+          : { mint, pricePerToken: "0", phase: null, timestamp: null };
+      if (isPresalePhase) {
+        price.presaleSharesSold = presaleSharesSold;
+        if (latestTrade) {
+          price.lastTrade = { wallet: latestTrade.traderWallet, amount: latestTrade.tokenAmount.toString(), isBuy: latestTrade.isBuy, timestamp: latestTrade.timestamp };
+        }
+      }
+      const serialized = JSON.stringify(price);
+      await redis.set(`price:${mint}`, serialized, "EX", 10);
+      return serialized;
+    } catch {
+      return null;
+    }
+  }
+
   function joinMintChannel(mint: string, socket: WebSocketLike) {
     let channel = mintSubscribers.get(mint);
     if (!channel) {
@@ -379,7 +548,9 @@ export async function tradingRoutes(app: FastifyInstance) {
         const ch = mintSubscribers.get(mint);
         if (!ch || ch.sockets.size === 0) return;
         try {
-          const cached = await redis.get(`price:${mint}`);
+          let cached = await redis.get(`price:${mint}`);
+          // Cache miss → build fresh payload so WS is self-sufficient without requiring a REST hit first
+          if (!cached) cached = await buildAndCachePricePayload(mint);
           if (!cached) return;
           for (const s of ch.sockets) {
             if (s.readyState === 1) s.send(cached);

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useAuth, useCreatorMe, useAnnouncements } from "@/lib/hooks";
+import { useAuth, useCreatorMe, useAnnouncements, useMilestones } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 
@@ -80,6 +80,23 @@ export default function CreatorDashboardPage() {
   const [annMinShares, setAnnMinShares] = useState("");
   const [annSaving, setAnnSaving] = useState(false);
   const [annMsg, setAnnMsg] = useState<string | null>(null);
+
+  // Community links
+  const [discordLink, setDiscordLink] = useState("");
+  const [telegramLink, setTelegramLink] = useState("");
+  const [communityMinShares, setCommunityMinShares] = useState("");
+  const [commSaving, setCommSaving] = useState(false);
+  const [commMsg, setCommMsg] = useState<string | null>(null);
+
+  // Milestones
+  const { data: milestonesData, refetch: refetchMilestones } = useMilestones(creator?.handle ?? null);
+  const [msTitle, setMsTitle] = useState("");
+  const [msDesc, setMsDesc] = useState("");
+  const [msMetric, setMsMetric] = useState("SUBSCRIBERS");
+  const [msTarget, setMsTarget] = useState("");
+  const [msDeadline, setMsDeadline] = useState("");
+  const [msSaving, setMsSaving] = useState(false);
+  const [msMsg, setMsMsg] = useState<string | null>(null);
 
   const handleCreateToken = async () => {
     if (!creator) return;
@@ -357,6 +374,7 @@ export default function CreatorDashboardPage() {
 
       {/* ── Announcements Panel ─────────────────────────────────────────────── */}
       {creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED") && (
+        <>
         <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.25)" }}>
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
@@ -470,6 +488,204 @@ export default function CreatorDashboardPage() {
             </div>
           )}
         </div>
+
+        {/* ── Community Links ─────────────────────────────────────────────────── */}
+        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(0,242,255,0.15)" }}>
+          <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00f2ff", boxShadow: "0 0 8px #00f2ff", display: "inline-block" }} />
+            <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Community Links</span>
+          </div>
+          <div className="p-5 space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Discord Invite URL</label>
+              <input
+                type="url"
+                placeholder="https://discord.gg/..."
+                value={discordLink}
+                onChange={(e) => setDiscordLink(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
+                style={{ background: "rgba(88,101,242,0.08)", border: "1px solid rgba(88,101,242,0.25)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Telegram Group URL</label>
+              <input
+                type="url"
+                placeholder="https://t.me/..."
+                value={telegramLink}
+                onChange={(e) => setTelegramLink(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
+                style={{ background: "rgba(0,136,204,0.08)", border: "1px solid rgba(0,136,204,0.25)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Min Shares to Access (0 = public)</label>
+              <input
+                type="number"
+                min="0"
+                placeholder="e.g. 50000"
+                value={communityMinShares}
+                onChange={(e) => setCommunityMinShares(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm font-mono text-white placeholder-white/20 outline-none"
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+              />
+            </div>
+            {commMsg && (
+              <div className={`text-[11px] px-3 py-2 rounded-lg ${commMsg.startsWith("✅") ? "text-neon-green" : "text-red-400"}`}
+                style={{ background: commMsg.startsWith("✅") ? "rgba(0,255,136,0.08)" : "rgba(239,68,68,0.08)" }}>
+                {commMsg}
+              </div>
+            )}
+            <button
+              disabled={commSaving}
+              onClick={async () => {
+                setCommSaving(true); setCommMsg(null);
+                try {
+                  await api.updateCommunityLinks({
+                    discordLink: discordLink || undefined,
+                    telegramLink: telegramLink || undefined,
+                    communityMinShares: communityMinShares ? Number(communityMinShares) : null,
+                  });
+                  setCommMsg("✅ Saved!");
+                  setTimeout(() => setCommMsg(null), 3000);
+                } catch (e: any) {
+                  setCommMsg(e?.message || "Failed to save");
+                } finally {
+                  setCommSaving(false);
+                }
+              }}
+              className="w-full py-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-40"
+              style={{ background: "rgba(0,242,255,0.1)", border: "1px solid rgba(0,242,255,0.3)", color: "#00f2ff" }}
+            >
+              {commSaving ? "Saving…" : "Save Community Links"}
+            </button>
+          </div>
+        </div>
+
+        {/* ── Milestones ──────────────────────────────────────────────────────── */}
+        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(251,191,36,0.15)" }}>
+          <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#fbbf24", boxShadow: "0 0 8px #fbbf24", display: "inline-block" }} />
+            <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Milestones & Goals</span>
+          </div>
+          <div className="p-5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Title</label>
+                <input
+                  type="text"
+                  placeholder="Reach 1M subscribers"
+                  value={msTitle}
+                  onChange={(e) => setMsTitle(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
+                  style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Metric</label>
+                <select
+                  value={msMetric}
+                  onChange={(e) => setMsMetric(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm text-white outline-none"
+                  style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                >
+                  <option value="SUBSCRIBERS">Subscribers</option>
+                  <option value="AVG_VIEWS">Avg Views</option>
+                  <option value="WATCH_TIME_HOURS">Watch Time (h)</option>
+                  <option value="REVENUE_USD">Revenue (USD)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Target Value</label>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="1000000"
+                  value={msTarget}
+                  onChange={(e) => setMsTarget(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm font-mono text-white placeholder-white/20 outline-none"
+                  style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Deadline (date &amp; time)</label>
+                <input
+                  type="datetime-local"
+                  value={msDeadline}
+                  onChange={(e) => setMsDeadline(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg text-sm text-white outline-none"
+                  style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Description (optional)</label>
+              <textarea
+                rows={2}
+                placeholder="Additional context for shareholders…"
+                value={msDesc}
+                onChange={(e) => setMsDesc(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none resize-none"
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+              />
+            </div>
+            {msMsg && (
+              <div className={`text-[11px] px-3 py-2 rounded-lg ${msMsg.startsWith("✅") ? "text-neon-green" : "text-red-400"}`}
+                style={{ background: msMsg.startsWith("✅") ? "rgba(0,255,136,0.08)" : "rgba(239,68,68,0.08)" }}>
+                {msMsg}
+              </div>
+            )}
+            <button
+              disabled={msSaving || !msTitle || !msTarget || !msDeadline}
+              onClick={async () => {
+                setMsSaving(true); setMsMsg(null);
+                try {
+                  await api.createMilestone({
+                    title: msTitle,
+                    description: msDesc || undefined,
+                    metricType: msMetric,
+                    targetValue: Number(msTarget),
+                    deadline: new Date(msDeadline).toISOString(),
+                  });
+                  setMsMsg("✅ Milestone created!");
+                  setMsTitle(""); setMsDesc(""); setMsTarget(""); setMsDeadline("");
+                  refetchMilestones();
+                } catch (e: any) {
+                  setMsMsg(e?.message || "Failed to create milestone");
+                } finally {
+                  setMsSaving(false);
+                }
+              }}
+              className="w-full py-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-40"
+              style={{ background: "rgba(251,191,36,0.1)", border: "1px solid rgba(251,191,36,0.3)", color: "#fbbf24" }}
+            >
+              {msSaving ? "Creating…" : "Create Milestone"}
+            </button>
+
+            {/* Existing milestones list */}
+            {milestonesData && milestonesData.milestones.length > 0 && (
+              <div className="border-t border-white/[0.06] pt-3 space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-white/25 mb-2">Your Milestones</div>
+                {milestonesData.milestones.map((m) => {
+                  const statusColor: Record<string, string> = { VOTING: "#fbbf24", ACCEPTED: "#00ff88", REJECTED: "#f87171", COMPLETED: "#00f2ff", FAILED: "#6b7280" };
+                  return (
+                    <div key={m.id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[12px] font-semibold text-white/80 truncate">{m.title}</div>
+                        <div className="text-[10px] text-white/30 font-mono">{m.totalVotes} vote{m.totalVotes !== 1 ? "s" : ""} · {new Date(m.deadline).toLocaleDateString()}</div>
+                      </div>
+                      <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
+                        style={{ background: `${statusColor[m.status]}18`, border: `1px solid ${statusColor[m.status]}40`, color: statusColor[m.status] }}>
+                        {m.status}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+        </>
       )}
     </div>
   );

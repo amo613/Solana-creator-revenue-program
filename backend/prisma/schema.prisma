@@ -60,8 +60,14 @@ model Creator {
 
   metrics                     CreatorMetrics[]
   dividendRounds              DividendRound[]
+  // Community links (Discord / Telegram)
+  discordLink                 String?
+  telegramLink                String?
+  communityMinShares          BigInt?
+
   preLaunchSubscribers        PreLaunchSubscriber[]
   announcements               CreatorAnnouncement[]
+  milestones                  CreatorMilestone[]
 
   createdAt                   DateTime       @default(now())
   updatedAt                   DateTime       @updatedAt
@@ -273,4 +279,52 @@ model PriceAlert {
 enum AlertDirection {
   ABOVE
   BELOW
+}
+
+// ─── Milestones & Community Voting ────────────────────────────────────────────
+model CreatorMilestone {
+  id              String          @id @default(cuid())
+  creatorId       String
+  creator         Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title           String
+  description     String?
+  metricType      MilestoneMetric
+  targetValue     BigInt
+  deadline        DateTime
+  status          MilestoneStatus @default(VOTING)
+  acceptedAt      DateTime?
+  completedAt     DateTime?
+  verifiedByAdmin String?
+  createdAt       DateTime        @default(now())
+  votes           MilestoneVote[]
+
+  @@index([creatorId, status])
+}
+
+model MilestoneVote {
+  id            String           @id @default(cuid())
+  milestoneId   String
+  milestone     CreatorMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  walletAddress String
+  vote          Boolean
+  sharesAtVote  BigInt
+  createdAt     DateTime         @default(now())
+
+  @@unique([milestoneId, walletAddress])
+  @@index([milestoneId])
+}
+
+enum MilestoneMetric {
+  SUBSCRIBERS
+  AVG_VIEWS
+  WATCH_TIME_HOURS
+  REVENUE_USD
+}
+
+enum MilestoneStatus {
+  VOTING
+  ACCEPTED
+  REJECTED
+  COMPLETED
+  FAILED
 }

@@ -17,6 +17,7 @@ import { preLaunchRoutes } from "./routes/preLaunch";
 import { badgeRoutes } from "./routes/badges";
 import { watchlistRoutes } from "./routes/watchlist";
 import { alertRoutes } from "./routes/alerts";
+import { milestoneRoutes } from "./routes/milestones";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -126,6 +127,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(badgeRoutes, { prefix: "/api/badges" });
   await app.register(watchlistRoutes, { prefix: "/api/watchlist" });
   await app.register(alertRoutes, { prefix: "/api/alerts" });
+  await app.register(milestoneRoutes, { prefix: "/api/milestones" });
 
   return app;
 }

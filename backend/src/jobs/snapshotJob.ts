@@ -68,7 +68,7 @@ export const snapshotWorker = new Worker(
         include: { creator: true },
       });
 
-      if (!round || !round.creator.tokenMint) {
+      if (!round?.creator?.tokenMint) {
         throw new Error("Round or creator token not found");
       }
 
@@ -92,9 +92,27 @@ export const snapshotWorker = new Worker(
       }
 
       const creatorMint = new PublicKey(round.creator.tokenMint);
-      const excludeWallets = [new PublicKey(round.creator.walletAddress)];
 
-      logger.info(`[SnapshotJob] Taking holder snapshot for ${round.creator.handle}...`);
+      // Raydium CPMM vault authority PDA — owns all pool token vaults
+      const RAYDIUM_CPMM_DEVNET = new PublicKey("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
+      const raydiumVaultAuthority = PublicKey.findProgramAddressSync(
+        [Buffer.from("vault_and_lp_mint_auth_seed")],
+        RAYDIUM_CPMM_DEVNET
+      )[0];
+
+      const excludeWallets: PublicKey[] = [
+        new PublicKey(round.creator.walletAddress), // creator treasury
+        raydiumVaultAuthority,                       // Raydium pool vault
+      ];
+
+      // Also exclude vesting vault PDA if creator has vesting
+      if (round.creator.vestingAccountPda) {
+        excludeWallets.push(new PublicKey(round.creator.vestingAccountPda));
+      }
+
+      logger.info(
+        `[SnapshotJob] Taking holder snapshot for ${round.creator.handle} (excluding ${excludeWallets.length} system accounts)...`
+      );
       const holders = await takeHolderSnapshot(creatorMint, excludeWallets);
 
       logger.info(
@@ -110,6 +128,10 @@ export const snapshotWorker = new Worker(
         holders,
         totalPayoutUsdc,
         new Set(excludeWallets.map((w) => w.toBase58()))
+      );
+
+      logger.info(
+        `[SnapshotJob] Excluded system accounts: ${excludeWallets.map((w) => w.toBase58().slice(0, 8)).join(", ")}`
       );
 
       if (allocations.length === 0) {

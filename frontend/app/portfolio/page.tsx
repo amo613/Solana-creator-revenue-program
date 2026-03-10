@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { formatShares, shortenAddress } from "@/lib/format";
+import { formatShares, shortenAddress, formatSOL } from "@/lib/format";
 import { getCreatorsByMints, getBadges } from "@/lib/api";
 import { solscanTokenUrl } from "@/lib/explorer";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
 import InsiderScore from "@/components/InsiderScore";
-import { useWatchlist, usePriceAlerts } from "@/lib/hooks";
+import { useWatchlist, usePriceAlerts, usePortfolioStats } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 
 interface TokenHolding {
@@ -90,6 +90,7 @@ export default function PortfolioPage() {
   const walletStr = publicKey?.toBase58() ?? "";
   const { watchlist, toggle: toggleWatch } = useWatchlist();
   const { alerts, deleteAlert } = usePriceAlerts();
+  const { data: portfolioStats } = usePortfolioStats(connected ? walletStr : null);
 
   // ── Not connected ──────────────────────────────────────────────────────────
   if (!connected) {
@@ -183,108 +184,206 @@ export default function PortfolioPage() {
       {/* ── Insider Score ───────────────────────────────────────────────────── */}
       <InsiderScore badges={badges} />
 
+      {/* ── Portfolio Stats Bar ──────────────────────────────────────────────── */}
+      {connected && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            {
+              label: "Positions",
+              value: loading ? "—" : String(holdings.length),
+              color: "#00f2ff",
+              dot: "#00f2ff",
+            },
+            {
+              label: "Win Rate",
+              value: portfolioStats ? (portfolioStats.summary.winRate != null ? `${Math.round(portfolioStats.summary.winRate)}%` : "—") : "—",
+              color: "#00ff88",
+              dot: "#00ff88",
+            },
+            {
+              label: "Total Dividends",
+              value: portfolioStats
+                ? `$${(Number(portfolioStats.summary.totalDividendsUsdcClaimed) / 1_000_000).toFixed(2)}`
+                : "—",
+              color: "#fbbf24",
+              dot: "#fbbf24",
+            },
+            {
+              label: "Total Trades",
+              value: portfolioStats ? String(portfolioStats.summary.totalTradeCount) : "—",
+              color: "#8B5CF6",
+              dot: "#8B5CF6",
+            },
+          ].map(({ label, value, color, dot }) => (
+            <div
+              key={label}
+              className="rounded-xl px-4 py-3.5 flex flex-col gap-1"
+              style={{ background: "rgba(6,6,16,0.85)", border: `1px solid ${dot}30` }}
+            >
+              <div className="flex items-center gap-1.5">
+                <span
+                  style={{ width: 6, height: 6, borderRadius: "50%", background: dot, boxShadow: `0 0 6px ${dot}`, display: "inline-block", flexShrink: 0 }}
+                />
+                <span className="text-[10px] font-bold uppercase tracking-widest text-white/35">{label}</span>
+              </div>
+              <div className="text-xl font-black font-mono leading-none" style={{ color }}>{value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* ── Holdings ─────────────────────────────────────────────────────────── */}
-      <div>
-        <h2 className="text-lg font-semibold mb-4">Holdings</h2>
+      <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(0,242,255,0.15)" }}>
+        {/* Header */}
+        <div className="flex items-center gap-2 px-5 py-4 border-b border-white/[0.06]">
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00f2ff", boxShadow: "0 0 8px #00f2ff", display: "inline-block", flexShrink: 0 }} />
+          <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Holdings</span>
+          <span className="ml-auto text-[10px] text-cyan-400/50 font-mono">
+            {loading ? "…" : `${holdings.length} position${holdings.length !== 1 ? "s" : ""}`}
+          </span>
+        </div>
 
         {loading ? (
-          <div className="space-y-3">
+          <div className="divide-y divide-white/[0.04]">
             {[...Array(3)].map((_, i) => (
-              <div key={i} className="card animate-pulse h-16" />
+              <div key={i} className="flex items-center gap-4 px-5 py-4">
+                <div className="w-9 h-9 rounded-full bg-white/5 animate-pulse flex-shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 bg-white/5 rounded animate-pulse w-32" />
+                  <div className="h-2.5 bg-white/5 rounded animate-pulse w-20" />
+                </div>
+                <div className="h-3 bg-white/5 rounded animate-pulse w-16" />
+              </div>
             ))}
           </div>
         ) : loadError ? (
-          <div className="card text-center py-12 border-red-500/20">
-            <p className="text-red-400 mb-4">Error: {loadError}</p>
-            <button type="button" onClick={() => window.location.reload()} className="btn-secondary">
+          <div className="px-5 py-10 text-center">
+            <p className="text-red-400 text-sm mb-4">Error: {loadError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="text-[11px] font-bold px-4 py-2 rounded-xl transition-all"
+              style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#f87171" }}
+            >
               Reload
             </button>
           </div>
         ) : holdings.length === 0 ? (
-          <div className="card text-center py-12">
-            <p className="text-white/40 text-lg mb-4">Keine Shares gefunden</p>
-            <Link href="/ipo" className="btn-primary">IPOs durchsuchen</Link>
+          <div className="px-5 py-10 text-center">
+            <p className="text-white/30 text-sm mb-3">No shares found</p>
+            <Link
+              href="/ipo"
+              className="text-[11px] font-bold text-cyan-400/70 hover:text-cyan-400 transition-colors"
+            >
+              Browse IPOs →
+            </Link>
           </div>
         ) : (
-          <div className="space-y-2">
-            {holdings.map((token) => (
-              <div
-                key={token.mint}
-                className="card flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 hover:border-white/15 transition-colors"
-              >
-                <div className="flex items-center gap-4">
-                  {/* Creator avatar */}
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ring-1 ring-white/10"
-                    style={{ background: walletGradient(token.mint) }}
-                  >
-                    {token.creator?.displayName?.[0]?.toUpperCase() ?? "?"}
+          <div className="divide-y divide-white/[0.04]">
+            {holdings.map((token) => {
+              const stats = portfolioStats?.perMint[token.mint];
+              return (
+                <div
+                  key={token.mint}
+                  className="flex flex-col sm:flex-row sm:items-center gap-4 px-5 py-4 hover:bg-white/[0.02] transition-colors"
+                >
+                  {/* Left: avatar + name */}
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black flex-shrink-0 ring-1 ring-white/10"
+                      style={{ background: walletGradient(token.mint) }}
+                    >
+                      {token.creator?.displayName?.[0]?.toUpperCase() ?? "?"}
+                    </div>
+                    <div className="min-w-0">
+                      {token.creator ? (
+                        <>
+                          <Link
+                            href={`/creators/${encodeURIComponent(token.creator.handle)}`}
+                            className="text-sm font-bold text-white hover:text-cyan-300 transition-colors block truncate"
+                          >
+                            {token.creator.displayName}
+                          </Link>
+                          <div className="text-[10px] text-white/30 font-mono">@{token.creator.handle}</div>
+                        </>
+                      ) : (
+                        <>
+                          <a
+                            href={solscanTokenUrl(token.mint)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-sm text-white/70 hover:text-cyan-300 transition-colors"
+                          >
+                            {shortenAddress(token.mint, 6)}
+                          </a>
+                          <div className="text-[10px] text-white/30">Unknown Token</div>
+                        </>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="min-w-0">
-                    {token.creator ? (
-                      <>
-                        <Link
-                          href={`/creators/${encodeURIComponent(token.creator.handle)}`}
-                          className="font-semibold hover:text-primary-400 transition block truncate"
-                        >
-                          {token.creator.displayName}
-                        </Link>
-                        <div className="text-xs text-white/35">@{token.creator.handle} · Creator Shares</div>
-                      </>
-                    ) : (
-                      <>
-                        <a
-                          href={solscanTokenUrl(token.mint)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-sm hover:text-primary-400 transition"
-                        >
-                          {shortenAddress(token.mint, 6)}
-                        </a>
-                        <div className="text-xs text-white/35">Creator Shares</div>
-                      </>
+                  {/* Right: stats + actions */}
+                  <div className="flex items-center gap-5 sm:gap-6 flex-shrink-0">
+                    {/* Shares */}
+                    <div className="text-right">
+                      <div className="text-sm font-bold font-mono tabular-nums text-white/90">{formatShares(token.balance)}</div>
+                      <div className="text-[10px] text-white/30 uppercase tracking-wider">shares</div>
+                    </div>
+
+                    {/* Avg buy */}
+                    {stats && (
+                      <div className="text-right hidden sm:block">
+                        <div className="text-sm font-mono tabular-nums text-white/60">
+                          {formatSOL(Number(stats.avgBuyPriceLamports))}
+                        </div>
+                        <div className="text-[10px] text-white/30 uppercase tracking-wider">avg buy</div>
+                      </div>
                     )}
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-4 sm:gap-6">
-                  <div className="text-right">
-                    <div className="font-semibold tabular-nums">{formatShares(token.balance)}</div>
-                    <div className="text-xs text-white/40">shares</div>
-                  </div>
+                    {/* Dividends */}
+                    {stats && (
+                      <div className="text-right hidden sm:block">
+                        <div className="text-sm font-mono tabular-nums" style={{ color: "#fbbf24" }}>
+                          ${(Number(stats.totalDividendsUsdcClaimed) / 1_000_000).toFixed(2)}
+                        </div>
+                        <div className="text-[10px] text-white/30 uppercase tracking-wider">dividends</div>
+                      </div>
+                    )}
 
-                  <div className="flex flex-wrap gap-2 shrink-0">
+                    {/* Action buttons */}
                     {token.creator && (
-                      <>
+                      <div className="flex items-center gap-2 flex-shrink-0">
                         <Link
                           href={`/creators/${encodeURIComponent(token.creator.handle)}`}
-                          className="btn-secondary text-sm py-1.5 px-3"
+                          className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all"
+                          style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.6)" }}
                         >
                           View
                         </Link>
-                        {token.creator.status === "IPO_ACTIVE" && (
-                          <Link href={`/ipo/${encodeURIComponent(token.creator.handle)}`} className="btn-primary text-sm py-1.5 px-3">
-                            Buy more
-                          </Link>
-                        )}
-                        {token.creator.status === "LISTED" && (
-                          <Link href={`/creators/${encodeURIComponent(token.creator.handle)}`} className="btn-primary text-sm py-1.5 px-3">
-                            Trade
+                        {(token.creator.status === "IPO_ACTIVE" || token.creator.status === "LISTED") && (
+                          <Link
+                            href={token.creator.status === "IPO_ACTIVE"
+                              ? `/ipo/${encodeURIComponent(token.creator.handle)}`
+                              : `/creators/${encodeURIComponent(token.creator.handle)}`}
+                            className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all"
+                            style={{ background: "rgba(0,242,255,0.08)", border: "1px solid rgba(0,242,255,0.25)", color: "#00f2ff" }}
+                          >
+                            {token.creator.status === "IPO_ACTIVE" ? "Buy more" : "Trade"}
                           </Link>
                         )}
                         <Link
                           href={`/creators/${encodeURIComponent(token.creator.handle)}/dividends`}
-                          className="btn-secondary text-sm py-1.5 px-3"
+                          className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all"
+                          style={{ background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)", color: "#fbbf24" }}
                         >
                           Dividends
                         </Link>
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -392,9 +491,9 @@ export default function PortfolioPage() {
 
       {/* ── Footer hint ──────────────────────────────────────────────────────── */}
       <p className="text-center text-white/20 text-xs">
-        Zeigt Token-2022 Holdings ·{" "}
+        Shows Token-2022 Holdings ·{" "}
         <Link href="/creators" className="text-primary-400 hover:underline">
-          Alle Creators ansehen
+          Browse Creators
         </Link>
       </p>
     </div>

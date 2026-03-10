@@ -1,15 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useCreator, useTradingStats, useCountdown } from "@/lib/hooks";
 import { useAuth } from "@/lib/hooks";
-import { formatSOL, formatNumber } from "@/lib/format";
+import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTxUrl } from "@/lib/explorer";
 import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
+
+interface LiveEntry {
+  key: string;
+  wallet: string;
+  amount: string;
+  isBuy: boolean;
+  timestamp: Date;
+}
 
 export default function IpoParticipationPage({
   params,
@@ -28,6 +36,52 @@ export default function IpoParticipationPage({
   const [txSig, setTxSig] = useState<string | null>(null);
   const countdownText = useCountdown(creator?.ipoEndAt);
   const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
+  const [livePresaleSold, setLivePresaleSold] = useState<number | null>(null);
+  const [liveEntries, setLiveEntries] = useState<LiveEntry[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    if (!creator?.tokenMint) return;
+    const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+    let destroyed = false;
+
+    function connect() {
+      if (destroyed) return;
+      const ws = new WebSocket(`${WS_BASE}/api/trading/ws/${creator!.tokenMint}`);
+      wsRef.current = ws;
+      ws.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.presaleSharesSold != null) {
+            setLivePresaleSold(Number(msg.presaleSharesSold));
+          }
+          if (msg.lastTrade) {
+            const entry: LiveEntry = {
+              key: `${msg.lastTrade.wallet}-${msg.lastTrade.timestamp}`,
+              wallet: msg.lastTrade.wallet,
+              amount: msg.lastTrade.amount,
+              isBuy: msg.lastTrade.isBuy,
+              timestamp: new Date(msg.lastTrade.timestamp),
+            };
+            setLiveEntries((prev) => {
+              if (prev.length > 0 && prev[0].key === entry.key) return prev;
+              return [entry, ...prev].slice(0, 8);
+            });
+          }
+        } catch { /* ignore */ }
+      };
+      ws.onclose = () => { if (!destroyed) setTimeout(connect, 5000); };
+      ws.onerror = () => ws.close();
+    }
+
+    connect();
+    return () => {
+      destroyed = true;
+      wsRef.current?.close();
+    };
+  }, [creator?.tokenMint]);
 
   async function handleBuy() {
     if (!creator?.tokenMint || !connected || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -78,8 +132,9 @@ export default function IpoParticipationPage({
   const costLamports = shares * pricePerShare;
   const feeLamports = Math.floor(costLamports * 0.01);
 
-  const progressPct = stats?.presaleSharesSold != null && creator?.offeredShares != null && Number(creator.offeredShares) > 0
-    ? Math.min(100, (Number(stats.presaleSharesSold) / Number(creator.offeredShares)) * 100)
+  const soldCount = livePresaleSold ?? stats?.presaleSharesSold ?? 0;
+  const progressPct = creator?.offeredShares != null && Number(creator.offeredShares) > 0
+    ? Math.min(100, (soldCount / Number(creator.offeredShares)) * 100)
     : 0;
 
   return (
@@ -270,6 +325,42 @@ export default function IpoParticipationPage({
             )}
           </div>
         </div>
+        {/* Live Activity Feed */}
+        {liveEntries.length > 0 && (
+          <div className="rounded-2xl overflow-hidden mt-5" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
+            <div className="px-5 py-3 border-b border-white/[0.06] flex items-center gap-2" style={{ background: "rgba(0,0,0,0.25)" }}>
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style={{ background: "#00ff88" }} />
+                <span className="relative inline-flex rounded-full h-2 w-2" style={{ background: "#00ff88" }} />
+              </span>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Live Activity</span>
+            </div>
+            <div className="divide-y divide-white/[0.04]">
+              {liveEntries.map((entry, i) => (
+                <div
+                  key={entry.key}
+                  className="flex items-center gap-3 px-5 py-2.5"
+                  style={{ background: i === 0 ? "rgba(0,255,136,0.03)" : "transparent", opacity: 1 - i * 0.1 }}
+                >
+                  <span
+                    className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
+                    style={{ background: "rgba(0,200,83,0.12)", border: "1px solid rgba(0,200,83,0.3)", color: "#00c853" }}
+                  >
+                    BUY
+                  </span>
+                  <span className="font-mono text-[11px] text-white/50 flex-shrink-0">{shortenAddress(entry.wallet, 4)}</span>
+                  <span className="font-mono text-sm font-bold text-white flex-1">
+                    +{formatNumber(Number(entry.amount))}
+                    <span className="text-white/30 font-normal text-[10px] ml-1">shares</span>
+                  </span>
+                  <span className="text-[10px] text-white/25 flex-shrink-0 font-mono">
+                    {entry.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
       {tradePortal}
     </>

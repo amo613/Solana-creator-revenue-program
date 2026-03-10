@@ -101,6 +101,9 @@ export interface Creator extends CreatorSummary {
   preLaunchAt?: string | null;
   preLaunchTagline?: string | null;
   totalVerifiedRevenueUsdc?: string | null;
+  discordLink?: string | null;
+  telegramLink?: string | null;
+  communityMinShares?: string | null;
 }
 
 export async function getCreators(page = 1, limit = 20, status?: string, sort?: string) {
@@ -412,6 +415,91 @@ export async function createPriceAlert(data: {
 
 export async function deletePriceAlert(id: string) {
   return fetchAPI<{ success: boolean }>(`/api/alerts/${id}`, { method: "DELETE" });
+}
+
+// Portfolio Stats
+export interface PortfolioStatsMint {
+  totalBought: string;
+  totalSold: string;
+  totalSpentLamports: string;
+  totalReceivedLamports: string;
+  avgBuyPriceLamports: string;
+  realizedPnlLamports: string;
+  totalDividendsUsdcClaimed: string;
+}
+
+export interface PortfolioStatsData {
+  perMint: Record<string, PortfolioStatsMint>;
+  summary: {
+    totalPositions: number;
+    totalTradeCount: number;
+    winRate: number | null;
+    totalDividendsUsdcClaimed: string;
+    bestDividendMint: string | null;
+  };
+}
+
+export async function getPortfolioStats(wallet: string) {
+  return fetchAPI<PortfolioStatsData>(
+    `/api/trading/portfolio/stats?wallet=${encodeURIComponent(wallet)}`
+  );
+}
+
+// Milestones
+export interface MilestoneData {
+  id: string;
+  creatorId: string;
+  title: string;
+  description: string | null;
+  metricType: "SUBSCRIBERS" | "AVG_VIEWS" | "WATCH_TIME_HOURS" | "REVENUE_USD";
+  targetValue: string;
+  deadline: string;
+  status: "VOTING" | "ACCEPTED" | "REJECTED" | "COMPLETED" | "FAILED";
+  acceptedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  yesShares: string;
+  noShares: string;
+  totalVotes: number;
+  userVote: boolean | null;
+}
+
+export async function getMilestones(handle: string) {
+  return fetchAPI<{ milestones: MilestoneData[] }>(
+    `/api/milestones/${encodeURIComponent(handle)}`
+  );
+}
+
+export async function createMilestone(data: {
+  title: string;
+  description?: string;
+  metricType: string;
+  targetValue: number;
+  deadline: string;
+}) {
+  return fetchAPI<{ success: boolean; milestone: MilestoneData }>("/api/milestones", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function voteMilestone(id: string, vote: boolean) {
+  return fetchAPI<{ success: boolean; milestone: MilestoneData }>(
+    `/api/milestones/${id}/vote`,
+    { method: "POST", body: JSON.stringify({ vote }) }
+  );
+}
+
+// Community links
+export async function updateCommunityLinks(data: {
+  discordLink?: string;
+  telegramLink?: string;
+  communityMinShares?: number | null;
+}) {
+  return fetchAPI<{ success: boolean; creator: Creator }>(
+    "/api/creators/community-links",
+    { method: "PATCH", body: JSON.stringify(data) }
+  );
 }
 
 export { API_BASE, getCsrfToken };

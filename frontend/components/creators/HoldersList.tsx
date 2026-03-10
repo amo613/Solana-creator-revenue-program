@@ -20,68 +20,74 @@ export default function HoldersList({
   holdersLoading,
 }: HoldersListProps) {
   return (
-    <div className="glass-panel p-6 rounded-2xl flex flex-col h-full">
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <h2 className="font-bold text-xl text-white">Top Holders</h2>
+    <div className="rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.15)" }}>
+      {/* Header */}
+      <div className="flex items-center gap-2 px-5 py-4 border-b border-white/[0.06] flex-shrink-0">
+        <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block", flexShrink: 0 }} />
+        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Top Holders</span>
         {holdersData?.totalHolders != null && holdersData.totalHolders > 0 && (
-          <span className="text-xs font-semibold text-accent-cyan bg-accent-cyan/10 px-2 py-1 rounded">
-            {holdersData.totalHolders} Total
-          </span>
+          <span className="ml-auto text-[10px] text-violet-400/50 font-mono">{holdersData.totalHolders} total</span>
         )}
       </div>
 
       {holdersLoading ? (
-        <div className="flex-1 flex items-center justify-center min-h-[200px]">
-          <p className="text-white/40 text-sm animate-pulse">Loading holders…</p>
+        <div className="divide-y divide-white/[0.04]">
+          {[...Array(5)].map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-5 py-3">
+              <div className="w-5 h-3 bg-white/5 rounded animate-pulse flex-shrink-0" />
+              <div className="flex-1 space-y-1.5">
+                <div className="h-2.5 bg-white/5 rounded animate-pulse w-28" />
+                <div className="h-2 bg-white/5 rounded animate-pulse w-16" />
+              </div>
+              <div className="h-3 bg-white/5 rounded animate-pulse w-14" />
+            </div>
+          ))}
         </div>
       ) : holdersData?.holders?.length ? (
-        <div className="space-y-3 overflow-y-auto max-h-[350px] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
+        <div className="divide-y divide-white/[0.04] overflow-y-auto max-h-[350px] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
           {holdersData.holders.map((h, i) => {
-            const balanceShares = Number(h.balanceRaw); // Token has 0 decimals
+            const balanceShares = Number(h.balanceRaw);
             const percentage = ((balanceShares / TOTAL_SUPPLY) * 100).toFixed(2);
-
-            // Highlight top 3 ranks
-            const rankStyle =
-              i === 0 ? "text-yellow-400 font-bold" :
-                i === 1 ? "text-gray-300 font-bold" :
-                  i === 2 ? "text-orange-400 font-bold" :
-                    "text-white/40 text-xs";
+            const rankColor =
+              i === 0 ? "#fbbf24" :
+              i === 1 ? "#d1d5db" :
+              i === 2 ? "#fb923c" :
+              "rgba(255,255,255,0.25)";
 
             return (
               <div
                 key={h.wallet}
-                className="flex items-center justify-between py-3 px-4 bg-white/5 hover:bg-white/10 rounded-xl border border-white/5 transition-colors group"
+                className="flex items-center gap-3 px-5 py-3 hover:bg-white/[0.02] transition-colors"
               >
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className={`w-5 text-center shrink-0 ${rankStyle}`}>
-                    #{i + 1}
-                  </div>
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-white font-mono text-sm truncate" title={h.wallet}>
-                      {shortenAddress(h.wallet)}
-                    </span>
-                    {h.label && (
-                      <span className="text-accent-cyan/80 text-[10px] font-semibold tracking-wider uppercase">{h.label}</span>
-                    )}
-                  </div>
+                {/* Rank */}
+                <div className="w-5 text-center flex-shrink-0 text-[11px] font-black" style={{ color: rankColor }}>
+                  #{i + 1}
                 </div>
-                <div className="text-right shrink-0 ml-2">
-                  <div className="text-white font-bold font-mono">
-                    {formatShares(balanceShares)}
+
+                {/* Wallet + label */}
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-sm text-white/80 truncate" title={h.wallet}>
+                    {shortenAddress(h.wallet)}
                   </div>
-                  <div className="text-white/40 text-xs mt-0.5 font-mono">
-                    {percentage}%
-                  </div>
+                  {h.label && (
+                    <div className="text-[10px] font-bold uppercase tracking-wider mt-0.5" style={{ color: "#00f2ff", opacity: 0.7 }}>
+                      {h.label}
+                    </div>
+                  )}
+                </div>
+
+                {/* Balance + % */}
+                <div className="text-right flex-shrink-0">
+                  <div className="text-sm font-bold font-mono text-white/90">{formatShares(balanceShares)}</div>
+                  <div className="text-[10px] font-mono text-white/30">{percentage}%</div>
                 </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="flex-1 flex items-center justify-center min-h-[200px]">
-          <p className="text-white/40 text-sm text-center">
-            No holders yet. After the IPO or first trades, top holders will appear here.
-          </p>
+        <div className="flex-1 flex items-center justify-center min-h-[180px] px-6">
+          <p className="text-white/25 text-sm text-center">No holders yet — appears after first trades.</p>
         </div>
       )}
     </div>

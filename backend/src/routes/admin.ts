@@ -3,6 +3,7 @@ import logger from "../config/logger";
 import prisma from "../config/database";
 import { requireAdmin, AuthenticatedRequest } from "../middleware/auth";
 import { getCreatorValuation } from "../services/valuationService";
+import { adminCompleteMilestone } from "./milestones";
 import {
   createCreatorToken,
   setIpoPrice,
@@ -348,4 +349,62 @@ export async function adminRoutes(app: FastifyInstance) {
       roundId,
     };
   });
+
+  // POST /api/admin/milestones/:id/complete — mark accepted milestone as completed
+  app.post<{ Params: { id: string } }>(
+    "/milestones/:id/complete",
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const { id } = request.params;
+      try {
+        const result = await adminCompleteMilestone(id);
+        return {
+          success: true,
+          vestingTx: result.vestingTx ?? null,
+          vestingError: result.vestingError ?? null,
+        };
+      } catch (err: any) {
+        return reply.code(400).send({ error: err.message });
+      }
+    }
+  );
+
+  // GET /api/admin/milestones/pending — all ACCEPTED milestones awaiting completion
+  app.get(
+    "/milestones/pending",
+    { preHandler: requireAdmin },
+    async (_request, _reply) => {
+      // Show ALL accepted milestones — admin can complete at any time after acceptance
+      const milestones = await prisma.creatorMilestone.findMany({
+        where: {
+          status: "ACCEPTED",
+          completedAt: null,
+        },
+        include: {
+          creator: { select: { handle: true, displayName: true } },
+          votes: true,
+        },
+        orderBy: { deadline: "asc" },
+      });
+
+      const now = Date.now();
+      return {
+        milestones: milestones.map((m) => {
+          const windowEnd = m.deadline.getTime() + 60 * 60 * 1000; // deadline + 1h
+          const canComplete = now <= windowEnd; // available until 1h after deadline
+          return {
+            id: m.id,
+            title: m.title,
+            metricType: m.metricType,
+            targetValue: m.targetValue.toString(),
+            deadline: m.deadline.toISOString(),
+            windowEndsAt: new Date(windowEnd).toISOString(),
+            canComplete,
+            creator: m.creator,
+            totalVotes: m.votes.length,
+          };
+        }),
+      };
+    }
+  );
 }
