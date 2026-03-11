@@ -85,23 +85,32 @@ export default function InsiderScore({ badges }: Props) {
   const breakdown = Object.entries(SCORE_MAP) as [BadgeType, number][];
 
   return (
-    <div className="glass-panel rounded-2xl p-6 relative overflow-hidden">
-      <div className="absolute inset-0 bg-gradient-to-br from-neon-blue/5 via-transparent to-neon-purple/5 pointer-events-none" />
+    <div
+      className="rounded-2xl overflow-hidden relative"
+      style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.2)" }}
+    >
+      {/* Subtle corner glow */}
+      <div className="absolute -top-16 -right-16 w-40 h-40 rounded-full blur-3xl pointer-events-none" style={{ background: "rgba(139,92,246,0.1)" }} />
 
-      <div className="relative z-10">
-        <h3 className="text-white font-bold text-lg mb-5">Insider Score</h3>
+      {/* Header */}
+      <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06] relative z-10">
+        <span
+          style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block", flexShrink: 0 }}
+        />
+        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Insider Score</span>
+        <span className="ml-auto font-mono font-black text-sm" style={{ color: "#00f2ff" }}>{score} <span className="text-white/20 font-normal text-xs">/ 100</span></span>
+      </div>
 
+      <div className="relative z-10 p-5">
         <div className="flex items-center gap-6">
-          {/* Gauge */}
           <div className="relative shrink-0">
             <ScoreArc score={score} />
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-black text-white tabular-nums leading-none">{score}</span>
-              <span className="text-white/30 text-[10px] font-semibold uppercase tracking-widest mt-0.5">/ 100</span>
+              <span className="text-3xl font-black tabular-nums leading-none" style={{ color: "#00f2ff" }}>{score}</span>
+              <span className="text-white/25 text-[10px] font-semibold uppercase tracking-widest mt-0.5">pts</span>
             </div>
           </div>
 
-          {/* Breakdown */}
           <div className="flex-1 min-w-0">
             <p className={`font-bold text-sm mb-3 ${color}`}>{label}</p>
             <div className="space-y-2">
@@ -111,16 +120,20 @@ export default function InsiderScore({ badges }: Props) {
                 return (
                   <div key={type} className="flex items-center gap-2">
                     <span className={`text-base leading-none ${earned ? "" : "opacity-25"}`}>{cfg.emoji}</span>
-                    <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                    <div
+                      className="flex-1 h-1 rounded-full overflow-hidden"
+                      style={{ background: "rgba(255,255,255,0.05)" }}
+                    >
                       <div
                         className="h-full rounded-full transition-all duration-700"
                         style={{
                           width: earned ? "100%" : "0%",
                           background: earned ? "linear-gradient(90deg,#3b82f6,#8b5cf6)" : "transparent",
+                          boxShadow: earned ? "0 0 6px rgba(139,92,246,0.5)" : "none",
                         }}
                       />
                     </div>
-                    <span className={`text-[11px] font-mono tabular-nums w-8 text-right ${earned ? "text-white/70" : "text-white/20"}`}>
+                    <span className={`text-[11px] font-mono tabular-nums w-8 text-right ${earned ? "text-white/60" : "text-white/15"}`}>
                       +{pts}
                     </span>
                   </div>
@@ -131,7 +144,7 @@ export default function InsiderScore({ badges }: Props) {
         </div>
 
         {score === 0 && (
-          <p className="text-white/25 text-xs text-center mt-4">
+          <p className="text-white/20 text-xs text-center mt-4">
             Earn badges by trading, holding, and claiming dividends to build your score.
           </p>
         )}

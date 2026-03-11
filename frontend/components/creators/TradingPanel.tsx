@@ -70,7 +70,7 @@ function SlippageSettings({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-gray-900 border border-white/10 rounded-lg shadow-xl p-3 space-y-3">
+        <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-xl shadow-xl p-3 space-y-3" style={{ background: "rgba(8,8,20,0.98)", border: "1px solid rgba(255,255,255,0.1)", backdropFilter: "blur(16px)" }}>
           <div className="text-xs text-white/60 font-medium">
             Slippage Tolerance
           </div>
@@ -85,10 +85,11 @@ function SlippageSettings({
                   setCustomValue("");
                   setOpen(false);
                 }}
-                className={`text-xs py-1.5 rounded transition font-medium ${slippageBps === bps
-                  ? "bg-primary-500 text-white"
-                  : "bg-white/10 text-white/70 hover:bg-white/20"
+                className={`text-xs py-1.5 rounded-lg transition font-medium ${slippageBps === bps
+                  ? "text-black font-bold"
+                  : "bg-white/6 text-white/60 hover:bg-white/12"
                   }`}
+                style={slippageBps === bps ? { background: "linear-gradient(135deg,#00f2ff,#8B5CF6)", boxShadow: "0 0 10px rgba(0,242,255,0.3)" } : {}}
               >
                 {(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%
               </button>
@@ -106,10 +107,11 @@ function SlippageSettings({
                 step="0.1"
                 min="0.1"
                 max="50"
-                className={`w-full text-xs px-2 py-1.5 rounded bg-white/10 border text-white placeholder:text-white/30 outline-none focus:border-primary-500 ${isCustom
-                  ? "border-primary-500"
+                className={`w-full text-xs px-2 py-1.5 rounded-lg text-white placeholder:text-white/30 outline-none transition-all ${isCustom
+                  ? "border-neon-purple"
                   : "border-white/10"
                   }`}
+              style={{ background: "rgba(255,255,255,0.05)", border: isCustom ? "1px solid rgba(139,92,246,0.5)" : "1px solid rgba(255,255,255,0.1)" }}
               />
               <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-white/40">
                 %
@@ -135,10 +137,11 @@ function SlippageSettings({
               setCustomValue("");
               setOpen(false);
             }}
-            className={`w-full text-xs py-1.5 rounded font-medium transition ${isMax
-              ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
-              : "bg-white/10 text-white/70 hover:bg-white/20"
+            className={`w-full text-xs py-1.5 rounded-lg font-medium transition ${isMax
+              ? "text-yellow-400 border border-yellow-500/30"
+              : "text-white/60 hover:text-white/90"
               }`}
+            style={isMax ? { background: "rgba(234,179,8,0.12)" } : { background: "rgba(255,255,255,0.05)" }}
           >
             Max (no limit)
           </button>
@@ -275,7 +278,10 @@ export default function TradingPanel({
                 const feeLamports = Math.floor(subtotal * 0.01);
                 const totalLamports = subtotal + feeLamports;
                 return (
-                  <div className="bg-white/5 rounded-lg p-3 space-y-1 text-sm">
+                  <div
+                    className="rounded-xl p-3 space-y-1 text-sm"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
+                  >
                     <div className="flex justify-between text-white/70">
                       <span>Subtotal</span>
                       <span>{formatSOL(subtotal)} SOL</span>
@@ -293,12 +299,12 @@ export default function TradingPanel({
                 );
               })()}
               {ipoError && (
-                <div className="p-2 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+                <div className="p-3 rounded-xl text-sm" style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", color: "#f87171" }}>
                   {ipoError}
                 </div>
               )}
               {ipoSuccessSig && (
-                <div className="p-2 rounded bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
+                <div className="p-3 rounded-xl text-sm" style={{ background: "rgba(0,255,136,0.07)", border: "1px solid rgba(0,255,136,0.25)", color: "#00ff88" }}>
                   Sent!{" "}
                   <a
                     href={solscanTxUrl(ipoSuccessSig)}
@@ -359,7 +365,7 @@ export default function TradingPanel({
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Neon Buy Block */}
-                <div className="bg-[#00c853]/5 border border-[#00c853]/20 hover:border-[#00c853]/40 rounded-xl p-5 flex flex-col space-y-4 shadow-[0_0_15px_rgba(0,200,83,0.05)] transition-all">
+                <div className="bg-[#00c853]/5 border border-[#00c853]/25 hover:border-[#00c853]/50 rounded-xl p-5 flex flex-col space-y-4 shadow-[0_0_20px_rgba(0,200,83,0.06)] transition-all" style={{ background: "rgba(0,200,83,0.04)" }}>
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-white text-base">Buy</h3>
                     <span className="text-xs text-[#00c853] font-medium bg-[#00c853]/10 px-2 py-1 rounded">Pay SOL</span>
@@ -389,7 +395,7 @@ export default function TradingPanel({
                 </div>
 
                 {/* Neon Sell Block */}
-                <div className="bg-red-500/5 border border-red-500/20 hover:border-red-500/40 rounded-xl p-5 flex flex-col space-y-4 shadow-[0_0_15px_rgba(239,68,68,0.05)] transition-all">
+                <div className="bg-red-500/5 border border-red-500/25 hover:border-red-500/50 rounded-xl p-5 flex flex-col space-y-4 shadow-[0_0_20px_rgba(239,68,68,0.06)] transition-all" style={{ background: "rgba(239,68,68,0.04)" }}>
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-white text-base">Sell</h3>
                     <span className="text-xs text-red-500 font-medium bg-red-500/10 px-2 py-1 rounded">Get SOL</span>
@@ -438,13 +444,14 @@ export default function TradingPanel({
               {ammError && (
                 <div
                   ref={ammErrorRef}
-                  className="p-2 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-sm"
+                  className="p-3 rounded-xl text-sm"
+                  style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", color: "#f87171" }}
                 >
                   {ammError}
                 </div>
               )}
               {ammSig && (
-                <div className="p-2 rounded bg-green-500/10 border border-green-500/20 text-green-400 text-sm">
+                <div className="p-3 rounded-xl text-sm" style={{ background: "rgba(0,255,136,0.07)", border: "1px solid rgba(0,255,136,0.25)", color: "#00ff88" }}>
                   Trade sent!{" "}
                   <a
                     href={solscanTxUrl(ammSig)}

@@ -154,18 +154,23 @@ export default function PortfolioPage() {
         </div>
 
         {/* ── Badge showcase strip ─────────────────────────────────────────── */}
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-white/60 uppercase tracking-wider">Badges</h2>
+        <div className="pt-5 border-t border-white/[0.06]">
+          <div className="flex items-center gap-2 mb-3">
+            <span
+              style={{ width: 7, height: 7, borderRadius: "50%", background: "rgba(255,255,255,0.45)", display: "inline-block", flexShrink: 0 }}
+            />
+            <h2 className="text-[11px] font-bold uppercase tracking-widest text-white/35">Badges</h2>
             {badges.length > 0 && (
               <button
                 onClick={() => setShowAllBadges((v) => !v)}
-                className="text-xs text-primary-400 hover:text-primary-300 transition"
+                className="ml-auto text-[10px] font-bold uppercase tracking-widest transition"
+                style={{ color: "#00f2ff" }}
               >
                 {showAllBadges ? "Hide" : `Show all ${6}`}
               </button>
             )}
           </div>
+
 
           {badgesLoading ? (
             <div className="flex gap-4">

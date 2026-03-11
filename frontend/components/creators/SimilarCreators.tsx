@@ -28,13 +28,22 @@ export default function SimilarCreators({ handle }: Props) {
   if (loading) {
     return (
       <div className="mt-6">
-        <h3 className="text-lg font-bold text-white mb-4">Similar Creators</h3>
+        <div className="flex items-center gap-2 mb-4">
+          <span
+            style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }}
+          />
+          <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Similar Creators</span>
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="glass-panel rounded-xl p-4 animate-pulse">
-              <div className="w-10 h-10 rounded-full bg-white/10 mb-3" />
-              <div className="h-3 bg-white/10 rounded w-3/4 mb-2" />
-              <div className="h-2.5 bg-white/5 rounded w-1/2" />
+            <div
+              key={i}
+              className="rounded-xl p-4 animate-pulse"
+              style={{ background: "rgba(8,8,20,0.92)", border: "1px solid rgba(139,92,246,0.08)" }}
+            >
+              <div className="w-10 h-10 rounded-full bg-white/8 mb-3" />
+              <div className="h-3 bg-white/6 rounded w-3/4 mb-2" />
+              <div className="h-2.5 bg-white/4 rounded w-1/2" />
             </div>
           ))}
         </div>
@@ -46,9 +55,13 @@ export default function SimilarCreators({ handle }: Props) {
 
   return (
     <div className="mt-6">
-      <div className="flex items-center gap-3 mb-4">
-        <h3 className="text-lg font-bold text-white">Similar Creators</h3>
-        <span className="text-white/30 text-xs">You might also like</span>
+      {/* Section header */}
+      <div className="flex items-center gap-2 mb-4">
+        <span
+          style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block", flexShrink: 0 }}
+        />
+        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Similar Creators</span>
+        <span className="ml-auto text-[10px] text-white/20">You might also like</span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -59,33 +72,51 @@ export default function SimilarCreators({ handle }: Props) {
             <Link
               key={creator.id}
               href={`/creators/${encodeURIComponent(safeHandle)}`}
-              className="glass-panel rounded-xl p-4 hover:bg-white/8 border border-white/5 hover:border-neon-purple/20 transition-all group relative overflow-hidden"
+              className="rounded-xl p-4 flex flex-col group transition-all"
+              style={{
+                background: "rgba(8,8,20,0.92)",
+                border: "1px solid rgba(139,92,246,0.1)",
+              }}
+              onMouseEnter={(e) => {
+                (e.currentTarget as HTMLElement).style.border = "1px solid rgba(0,242,255,0.22)";
+                (e.currentTarget as HTMLElement).style.boxShadow = "0 0 18px rgba(0,242,255,0.06)";
+              }}
+              onMouseLeave={(e) => {
+                (e.currentTarget as HTMLElement).style.border = "1px solid rgba(139,92,246,0.1)";
+                (e.currentTarget as HTMLElement).style.boxShadow = "none";
+              }}
             >
-              <div className="absolute inset-0 bg-gradient-to-br from-neon-purple/0 group-hover:from-neon-purple/5 to-transparent transition-all pointer-events-none" />
-              <div className="relative z-10">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-neon-blue via-neon-purple to-accent-cyan flex items-center justify-center text-sm font-bold mb-3 shadow-glow-purple group-hover:shadow-[0_0_15px_rgba(139,92,246,0.4)] transition-shadow">
+              {/* Avatar */}
+              <div
+                className="w-10 h-10 rounded-full p-[2px] flex-shrink-0 mb-3"
+                style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}
+              >
+                <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-sm font-black text-white">
                   {safeHandle[0]?.toUpperCase() || "?"}
                 </div>
+              </div>
 
-                <div className="flex items-start justify-between gap-1 mb-1">
-                  <p className="text-white text-sm font-semibold leading-tight truncate">
-                    {creator.displayName}
-                  </p>
-                  {creator.revenueVerificationLevel && creator.revenueVerificationLevel !== "NONE" && (
-                    <RevenueVerifiedBadge level={creator.revenueVerificationLevel} size="sm" />
-                  )}
-                </div>
-                <p className="text-white/35 text-xs mb-2 truncate">@{safeHandle}</p>
-
-                <StatusBadge status={creator.status} />
-
-                {metric && (
-                  <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between">
-                    <span className="text-white/40 text-[10px]">{formatNumber(metric.subscribers)} subs</span>
-                    <span className="text-accent-cyan text-[10px] font-mono">{(metric.engagementRate * 100).toFixed(1)}%</span>
-                  </div>
+              {/* Name + verified */}
+              <div className="flex items-start justify-between gap-1 mb-0.5">
+                <p className="text-white text-sm font-semibold leading-tight truncate group-hover:text-cyan-300 transition-colors">
+                  {creator.displayName}
+                </p>
+                {creator.revenueVerificationLevel && creator.revenueVerificationLevel !== "NONE" && (
+                  <RevenueVerifiedBadge level={creator.revenueVerificationLevel} size="sm" />
                 )}
               </div>
+              <p className="text-white/30 text-[10px] mb-2 font-mono truncate">@{safeHandle}</p>
+
+              <StatusBadge status={creator.status} />
+
+              {metric && (
+                <div className="mt-2.5 pt-2.5 border-t border-white/[0.06] flex items-center justify-between">
+                  <span className="text-white/35 text-[10px] font-mono">{formatNumber(metric.subscribers)} subs</span>
+                  <span className="text-[10px] font-mono font-bold" style={{ color: "#00f2ff" }}>
+                    {(metric.engagementRate * 100).toFixed(1)}%
+                  </span>
+                </div>
+              )}
             </Link>
           );
         })}

@@ -553,17 +553,66 @@ export default function CreatorTradingPage({
           <TradeHistoryList historyData={historyData} historyLoading={historyLoading} />
         </div>
 
-        {/* Dividend Yield Calculator */}
-        <div className="mt-6">
+        {/* Dividend Yield Calculator + Community Links — side by side */}
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6 items-start">
+          {/* Left: Dividend Calculator */}
           <DividendYieldCalculator
             offeredShares={creator.offeredShares}
             dividendRounds={dividendsData?.rounds ?? []}
             pricePerTokenLamports={price?.pricePerToken ?? null}
             solUsdPrice={solUsdPrice}
           />
+
+          {/* Right: Community Links (only if present, otherwise col collapses) */}
+          {(creator.discordLink || creator.telegramLink) && (
+            <div className="rounded-2xl overflow-hidden h-full" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(0,242,255,0.15)" }}>
+              <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00f2ff", boxShadow: "0 0 8px #00f2ff", display: "inline-block", flexShrink: 0 }} />
+                <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Community</span>
+              </div>
+              <div className="p-4 space-y-2">
+                {[
+                  creator.discordLink && { href: creator.discordLink, label: "Join Discord", color: "#5865F2", icon: (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057.099 18.08.112 18.102.13 18.115a19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/></svg>
+                  )},
+                  creator.telegramLink && { href: creator.telegramLink, label: "Join Telegram", color: "#0088cc", icon: (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.96 6.504-1.356 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+                  )},
+                ].filter(Boolean).map((item: any) => {
+                  const minShares = creator.communityMinShares ? Number(creator.communityMinShares) : 0;
+                  const userShares = userSellBalanceShares ?? 0;
+                  const isLocked = minShares > 0 && userShares < minShares;
+                  return (
+                    <div key={item.label} className="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all"
+                      style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <span style={{ color: item.color }}>{item.icon}</span>
+                      <span className="flex-1 text-sm font-medium text-white/70">{item.label}</span>
+                      {isLocked ? (
+                        <div className="flex items-center gap-1.5 text-[10px] text-white/30">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                          {minShares.toLocaleString()}+ shares
+                        </div>
+                      ) : (
+                        <a href={item.href} target="_blank" rel="noopener noreferrer"
+                          className="text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all"
+                          style={{ background: `${item.color}18`, border: `1px solid ${item.color}40`, color: item.color }}>
+                          Join →
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+                {(creator.communityMinShares ? Number(creator.communityMinShares) : 0) > 0 && (
+                  <p className="text-[10px] text-white/20 text-center pt-1">
+                    Hold {Number(creator.communityMinShares).toLocaleString()} shares to unlock community access
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Updates / Announcements */}
+        {/* Updates / Announcements — full width */}
         {announcements.length > 0 && (
           <div className="mt-6 rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(139,92,246,0.2)" }}>
             <div className="flex items-center gap-2 px-5 py-3 border-b border-white/[0.06]">
@@ -612,54 +661,6 @@ export default function CreatorTradingPage({
           </div>
         )}
 
-        {/* Community Links */}
-        {(creator.discordLink || creator.telegramLink) && (
-          <div className="mt-6 rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(0,242,255,0.15)" }}>
-            <div className="flex items-center gap-2 px-5 py-3 border-b border-white/[0.06]">
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00f2ff", boxShadow: "0 0 8px #00f2ff", display: "inline-block" }} />
-              <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Community</span>
-            </div>
-            <div className="p-4 space-y-2">
-              {[
-                creator.discordLink && { href: creator.discordLink, label: "Join Discord", color: "#5865F2", icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057.099 18.08.112 18.102.13 18.115a19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/></svg>
-                )},
-                creator.telegramLink && { href: creator.telegramLink, label: "Join Telegram", color: "#0088cc", icon: (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.96 6.504-1.356 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
-                )},
-              ].filter(Boolean).map((item: any) => {
-                const minShares = creator.communityMinShares ? Number(creator.communityMinShares) : 0;
-                const userShares = userSellBalanceShares ?? 0;
-                const isLocked = minShares > 0 && userShares < minShares;
-                return (
-                  <div key={item.label} className="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all"
-                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                    <span style={{ color: item.color }}>{item.icon}</span>
-                    <span className="flex-1 text-sm font-medium text-white/70">{item.label}</span>
-                    {isLocked ? (
-                      <div className="flex items-center gap-1.5 text-[10px] text-white/30">
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        {minShares.toLocaleString()}+ shares
-                      </div>
-                    ) : (
-                      <a href={item.href} target="_blank" rel="noopener noreferrer"
-                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg transition-all"
-                        style={{ background: `${item.color}18`, border: `1px solid ${item.color}40`, color: item.color }}>
-                        Join →
-                      </a>
-                    )}
-                  </div>
-                );
-              })}
-              {(creator.communityMinShares ? Number(creator.communityMinShares) : 0) > 0 && (
-                <p className="text-[10px] text-white/20 text-center pt-1">
-                  Hold {Number(creator.communityMinShares).toLocaleString()} shares to unlock community access
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Milestones & Goals */}
         {milestonesData && milestonesData.milestones.length > 0 && (
           <div className="mt-6 rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(251,191,36,0.15)" }}>
@@ -704,6 +705,9 @@ export default function CreatorTradingPage({
                           {" · "}
                           {isPast ? "Ended" : `Deadline: ${deadlineDate.toLocaleDateString()}`}
                         </p>
+                        {m.description && (
+                          <p className="text-[11px] text-white/45 mt-1 leading-relaxed">{m.description}</p>
+                        )}
                       </div>
                     </div>
 

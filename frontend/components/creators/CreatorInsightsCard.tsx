@@ -19,101 +19,171 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
   }> | undefined;
 
   return (
-    <div className="glass-panel p-6 rounded-2xl flex flex-col h-full">
-      <h2 className="font-bold text-xl mb-4 text-white">Creator Insights</h2>
-      {creator.walletAddress && (
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-6">
-          <div className="text-xs text-white/50 mb-1 font-semibold uppercase tracking-wider">Verified Wallet</div>
-          <a
-            href={`https://explorer.solana.com/address/${creator.walletAddress}?cluster=devnet`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-mono text-[13px] text-accent-cyan break-all hover:text-white transition-colors"
+    <div
+      className="rounded-2xl overflow-hidden flex flex-col h-full"
+      style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.18)" }}
+    >
+      {/* Header */}
+      <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
+        <span
+          style={{
+            width: 8, height: 8, borderRadius: "50%",
+            background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6",
+            display: "inline-block", flexShrink: 0,
+          }}
+        />
+        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">
+          Creator Insights
+        </span>
+      </div>
+
+      <div className="p-5 flex flex-col flex-1">
+        {creator.walletAddress && (
+          <div
+            className="rounded-xl p-3.5 mb-5"
+            style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
           >
-            {creator.walletAddress}
-          </a>
-        </div>
-      )}
-      {(metrics?.length ?? 0) > 0 ? (
-        <div className="space-y-8">
-          {metrics?.filter((m) => m.platform === "YOUTUBE").map((m, i) => (
-            <div key={`yt-${i}`} className="space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <span className="text-red-500 font-bold text-lg">▶ YouTube</span>
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#00c853] bg-[#00c853]/10 border border-[#00c853]/20 px-2 py-1 rounded">
-                  API Verified
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white/5 hover:bg-white/10 transition-colors border border-white/5 rounded-xl p-4">
-                  <div className="text-xs text-white/50 mb-2 font-medium">Subscribers</div>
-                  <div className="text-2xl font-bold font-mono text-white tracking-tight shadow-glow-white">
-                    {formatNumber(m.subscribers ?? 0)}
-                  </div>
-                </div>
-
-                <div className="bg-[#00c853]/5 border border-[#00c853]/20 hover:bg-[#00c853]/10 transition-colors rounded-xl p-4">
-                  <div className="text-xs text-[#00c853]/70 mb-2 font-medium">Est. Revenue (30d)</div>
-                  <div className="text-2xl font-bold font-mono text-[#00c853] tracking-tight shadow-[0_0_10px_rgba(0,200,83,0.3)]">
-                    ${m.estimatedRevenueUsd ? (m.estimatedRevenueUsd / 3).toLocaleString(undefined, { maximumFractionDigits: 0 }) : "0"}
-                  </div>
-                </div>
-
-                <div className="bg-white/5 hover:bg-white/10 transition-colors border border-white/5 rounded-xl p-4">
-                  <div className="text-xs text-white/50 mb-2 font-medium">Avg Views (30d)</div>
-                  <div className="text-xl font-bold font-mono text-white/90 tracking-tight">
-                    {formatNumber(m.avgViews ?? 0)}
-                  </div>
-                </div>
-
-                <div className="bg-white/5 hover:bg-white/10 transition-colors border border-white/5 rounded-xl p-4">
-                  <div className="text-xs text-white/50 mb-2 font-medium">Engagement Rate</div>
-                  <div className="text-xl font-bold font-mono text-accent-cyan tracking-tight">
-                    {((m.engagementRate ?? 0) * 100).toFixed(2)}%
-                  </div>
-                </div>
-
-                <div className="bg-white/5 hover:bg-white/10 transition-colors border border-white/5 rounded-xl p-4">
-                  <div className="text-xs text-white/50 mb-2 font-medium">RPM (Est.)</div>
-                  <div className="text-xl font-bold font-mono text-white/90 tracking-tight">
-                    ${m.rpmUsd ? m.rpmUsd.toFixed(2) : "0.00"}
-                  </div>
-                </div>
-
-                <div className="bg-white/5 hover:bg-white/10 transition-colors border border-white/5 rounded-xl p-4">
-                  <div className="text-xs text-white/50 mb-2 font-medium">Watchtime (Hours)</div>
-                  <div className="text-xl font-bold font-mono text-white/90 tracking-tight">
-                    {formatNumber(m.watchTimeHours ?? 0)}
-                  </div>
-                </div>
-              </div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">
+              Verified Wallet
             </div>
-          ))}
+            <a
+              href={`https://explorer.solana.com/address/${creator.walletAddress}?cluster=devnet`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-mono text-[11px] text-cyan-400/70 hover:text-cyan-300 break-all transition-colors"
+            >
+              {creator.walletAddress}
+            </a>
+          </div>
+        )}
 
-          <div className="flex gap-4 pt-4 border-t border-white/10">
-            <div className="flex-1 bg-gradient-to-tr from-pink-500/10 to-orange-400/10 border border-white/5 rounded-xl p-3 flex items-center justify-between opacity-50 grayscale">
-              <span className="font-bold text-sm text-pink-400">Instagram</span>
-              <span className="text-[10px] uppercase font-bold text-white/40">Soon</span>
-            </div>
-            <div className="flex-1 bg-gradient-to-tr from-cyan-400/10 to-blue-500/10 border border-white/5 rounded-xl p-3 flex items-center justify-between opacity-50 grayscale">
-              <span className="font-bold text-sm text-cyan-400">TikTok</span>
-              <span className="text-[10px] uppercase font-bold text-white/40">Soon</span>
+        {(metrics?.length ?? 0) > 0 ? (
+          <div className="space-y-5 flex-1">
+            {metrics?.filter((m) => m.platform === "YOUTUBE").map((m, i) => (
+              <div key={`yt-${i}`} className="space-y-3">
+                {/* Platform header */}
+                <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
+                  <div className="flex items-center gap-2">
+                    <span style={{ color: "#ef4444", fontSize: "11px" }}>▶</span>
+                    <span className="font-bold text-sm text-white/80">YouTube</span>
+                  </div>
+                  <span
+                    className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded"
+                    style={{
+                      color: "#00ff88",
+                      background: "rgba(0,255,136,0.08)",
+                      border: "1px solid rgba(0,255,136,0.2)",
+                    }}
+                  >
+                    API Verified
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {/* Subscribers */}
+                  <div
+                    className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Subscribers</div>
+                    <div className="text-xl font-black font-mono text-white/90 tabular-nums leading-none">
+                      {formatNumber(m.subscribers ?? 0)}
+                    </div>
+                  </div>
+
+                  {/* Est. Revenue */}
+                  <div
+                    className="rounded-xl p-3.5 transition-colors hover:bg-green-500/[0.04]"
+                    style={{ background: "rgba(0,255,136,0.04)", border: "1px solid rgba(0,255,136,0.15)" }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-green-400/50 mb-1.5">
+                      Est. Revenue (30d)
+                    </div>
+                    <div className="text-xl font-black font-mono tabular-nums leading-none" style={{ color: "#00ff88" }}>
+                      ${m.estimatedRevenueUsd
+                        ? (m.estimatedRevenueUsd / 3).toLocaleString(undefined, { maximumFractionDigits: 0 })
+                        : "0"}
+                    </div>
+                  </div>
+
+                  {/* Avg Views */}
+                  <div
+                    className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Avg Views</div>
+                    <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                      {formatNumber(m.avgViews ?? 0)}
+                    </div>
+                  </div>
+
+                  {/* Engagement */}
+                  <div
+                    className="rounded-xl p-3.5 transition-colors hover:bg-cyan-500/[0.03]"
+                    style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.12)" }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-400/50 mb-1.5">Engagement</div>
+                    <div className="text-xl font-black font-mono tabular-nums leading-none" style={{ color: "#00f2ff" }}>
+                      {((m.engagementRate ?? 0) * 100).toFixed(2)}%
+                    </div>
+                  </div>
+
+                  {/* RPM */}
+                  <div
+                    className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">RPM (Est.)</div>
+                    <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                      ${m.rpmUsd ? m.rpmUsd.toFixed(2) : "0.00"}
+                    </div>
+                  </div>
+
+                  {/* Watch Time */}
+                  <div
+                    className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Watch Time (h)</div>
+                    <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                      {formatNumber(m.watchTimeHours ?? 0)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {/* Future platforms */}
+            <div className="flex gap-3 pt-3 border-t border-white/[0.06]">
+              {[
+                { label: "Instagram", color: "#ec4899" },
+                { label: "TikTok", color: "#22d3ee" },
+              ].map(({ label, color }) => (
+                <div
+                  key={label}
+                  className="flex-1 rounded-xl px-3 py-2.5 flex items-center justify-between opacity-40"
+                  style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}
+                >
+                  <span className="text-sm font-bold" style={{ color }}>{label}</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/25">Soon</span>
+                </div>
+              ))}
             </div>
           </div>
-        </div>
-      ) : (
-        <div className="flex-1 flex flex-col items-center justify-center min-h-[200px] text-center space-y-3">
-          <p className="text-white/40 text-sm">Social metrics will appear here once connected.</p>
-          {creator.offeredPct != null && (
-            <div className="text-white/60 text-sm px-4 py-2 bg-white/5 rounded-full">
-              Offered: <span className="text-white font-bold">{creator.offeredPct}%</span>
-            </div>
-          )}
-        </div>
-      )}
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center min-h-[200px] text-center space-y-3">
+            <p className="text-white/30 text-sm">Social metrics will appear here once connected.</p>
+            {creator.offeredPct != null && (
+              <div
+                className="text-sm px-4 py-2 rounded-xl"
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.5)" }}
+              >
+                Offered: <span className="text-white font-bold">{creator.offeredPct}%</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
