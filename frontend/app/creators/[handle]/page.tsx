@@ -71,6 +71,7 @@ export default function CreatorTradingPage({
   const { announcements } = useAnnouncements(creator?.handle ?? null);
   const { data: milestonesData, refetch: refetchMilestones } = useMilestones(creator?.handle ?? null);
   const [votingId, setVotingId] = useState<string | null>(null);
+  const [voteError, setVoteError] = useState<{ milestoneId: string; message: string } | null>(null);
   const { createAlert } = usePriceAlerts();
   const [showAlertModal, setShowAlertModal] = useState(false);
   const [alertPrice, setAlertPrice] = useState("");
@@ -735,7 +736,15 @@ export default function CreatorTradingPage({
                               disabled={votingId === m.id}
                               onClick={async () => {
                                 setVotingId(m.id);
-                                try { await voteMilestone(m.id, true); refetchMilestones(); } catch { } finally { setVotingId(null); }
+                                setVoteError(null);
+                                try {
+                                  await voteMilestone(m.id, true);
+                                  await refetchMilestones();
+                                } catch (e: any) {
+                                  setVoteError({ milestoneId: m.id, message: e?.message || "Vote failed. Please try again." });
+                                } finally {
+                                  setVotingId(null);
+                                }
                               }}
                               className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all disabled:opacity-40"
                               style={{ background: "rgba(0,255,136,0.1)", border: "1px solid rgba(0,255,136,0.3)", color: "#00ff88" }}
@@ -746,13 +755,24 @@ export default function CreatorTradingPage({
                               disabled={votingId === m.id}
                               onClick={async () => {
                                 setVotingId(m.id);
-                                try { await voteMilestone(m.id, false); refetchMilestones(); } catch { } finally { setVotingId(null); }
+                                setVoteError(null);
+                                try {
+                                  await voteMilestone(m.id, false);
+                                  await refetchMilestones();
+                                } catch (e: any) {
+                                  setVoteError({ milestoneId: m.id, message: e?.message || "Vote failed. Please try again." });
+                                } finally {
+                                  setVotingId(null);
+                                }
                               }}
                               className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all disabled:opacity-40"
                               style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", color: "#f87171" }}
                             >
                               ✗ NO
                             </button>
+                            {voteError?.milestoneId === m.id && votingId === null && (
+                              <span className="text-[10px] text-red-400 font-medium ml-1">{voteError.message}</span>
+                            )}
                           </>
                         )}
                       </div>

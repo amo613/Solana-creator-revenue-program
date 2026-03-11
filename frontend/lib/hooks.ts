@@ -482,11 +482,17 @@ export function usePriceAlerts() {
       .replace(/^http/, "ws")
       .replace(/\/$/, "");
     let destroyed = false;
+    let reconnectAttempts = 0;
+    const MAX_RECONNECT_ATTEMPTS = 10;
 
     function connect() {
       if (destroyed) return;
       const ws = new WebSocket(`${WS_BASE}/api/alerts/ws?wallet=${walletStr}`);
       wsRef.current = ws;
+
+      ws.onopen = () => {
+        reconnectAttempts = 0; // reset on successful connection
+      };
 
       ws.onmessage = (e) => {
         try {
@@ -517,7 +523,15 @@ export function usePriceAlerts() {
       };
 
       ws.onclose = () => {
-        if (!destroyed) reconnectRef.current = setTimeout(connect, 5000);
+        if (!destroyed && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+          // Exponential backoff with jitter: 1s, 2s, 4s, ..., capped at 30s
+          const delay = Math.min(
+            1000 * Math.pow(2, reconnectAttempts) + Math.random() * 500,
+            30_000
+          );
+          reconnectAttempts++;
+          reconnectRef.current = setTimeout(connect, delay);
+        }
       };
       ws.onerror = () => ws.close();
     }

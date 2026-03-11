@@ -8,13 +8,17 @@ import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { syncRecentTradesFromRpc } from "../services/rpcIndexerService";
 import { TOKEN_DECIMALS } from "../constants";
 
-// Raydium CPMM (devnet): single authority PDA owns all pool token vaults — shows as large holder on every Raydium token
-const RAYDIUM_CPMM_DEVNET = new PublicKey(
-  "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
+// Use the correct Raydium CPMM program ID for the active cluster.
+// Mainnet: CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C
+// Devnet:  CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW
+const RAYDIUM_CPMM_PROGRAM = new PublicKey(
+  process.env.SOLANA_CLUSTER === "mainnet-beta"
+    ? "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
+    : "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
 );
 const RAYDIUM_VAULT_AUTHORITY = PublicKey.findProgramAddressSync(
   [Buffer.from("vault_and_lp_mint_auth_seed")],
-  RAYDIUM_CPMM_DEVNET
+  RAYDIUM_CPMM_PROGRAM
 )[0];
 
 export async function tradingRoutes(app: FastifyInstance) {
@@ -395,11 +399,20 @@ export async function tradingRoutes(app: FastifyInstance) {
       const { wallet } = request.query;
       if (!wallet) return reply.code(400).send({ error: "wallet query param required" });
 
-      // Aggregate all trades for this wallet, grouped by mint
-      const trades = await prisma.tradeEvent.findMany({
-        where: { traderWallet: wallet },
-        select: { creatorMint: true, isBuy: true, tokenAmount: true, solAmount: true },
-      });
+      // Use groupBy instead of findMany to avoid loading every trade row into memory
+      const [buyGroups, sellGroups, actualTradeCount] = await Promise.all([
+        prisma.tradeEvent.groupBy({
+          by: ["creatorMint"],
+          where: { traderWallet: wallet, isBuy: true },
+          _sum: { tokenAmount: true, solAmount: true },
+        }),
+        prisma.tradeEvent.groupBy({
+          by: ["creatorMint"],
+          where: { traderWallet: wallet, isBuy: false },
+          _sum: { tokenAmount: true, solAmount: true },
+        }),
+        prisma.tradeEvent.count({ where: { traderWallet: wallet } }),
+      ]);
 
       type MintStats = {
         totalBought: bigint; totalSold: bigint;
@@ -407,20 +420,27 @@ export async function tradingRoutes(app: FastifyInstance) {
         totalDividendsUsdcClaimed: bigint;
       };
       const perMint = new Map<string, MintStats>();
-      for (const t of trades) {
-        const s = perMint.get(t.creatorMint) ?? {
+
+      for (const row of buyGroups) {
+        const s = perMint.get(row.creatorMint) ?? {
           totalBought: 0n, totalSold: 0n,
           totalSpentLamports: 0n, totalReceivedLamports: 0n,
           totalDividendsUsdcClaimed: 0n,
         };
-        if (t.isBuy) {
-          s.totalBought += t.tokenAmount;
-          s.totalSpentLamports += t.solAmount;
-        } else {
-          s.totalSold += t.tokenAmount;
-          s.totalReceivedLamports += t.solAmount;
-        }
-        perMint.set(t.creatorMint, s);
+        s.totalBought += row._sum.tokenAmount ?? 0n;
+        s.totalSpentLamports += row._sum.solAmount ?? 0n;
+        perMint.set(row.creatorMint, s);
+      }
+
+      for (const row of sellGroups) {
+        const s = perMint.get(row.creatorMint) ?? {
+          totalBought: 0n, totalSold: 0n,
+          totalSpentLamports: 0n, totalReceivedLamports: 0n,
+          totalDividendsUsdcClaimed: 0n,
+        };
+        s.totalSold += row._sum.tokenAmount ?? 0n;
+        s.totalReceivedLamports += row._sum.solAmount ?? 0n;
+        perMint.set(row.creatorMint, s);
       }
 
       // Aggregate claimed dividends, grouped by mint via round join
@@ -441,14 +461,19 @@ export async function tradingRoutes(app: FastifyInstance) {
       }
 
       // Compute per-mint derived values and summary
-      let winsCount = 0; let lossesCount = 0; let totalTradeCount = 0;
+      let winsCount = 0; let lossesCount = 0;
       let totalDividendsUsdcClaimed = 0n; let bestDividendMint: string | null = null;
       let bestDividendAmt = 0n;
 
       const result: Record<string, unknown> = {};
+      // Scale factor to convert raw token units → human-readable units.
+      // Matches the formula used in the trade history endpoint:
+      //   pricePerTokenLamports = (solAmount * decimalsMultiplier) / tokenAmount
+      const decimalsMultiplier = 10n ** BigInt(TOKEN_DECIMALS);
       for (const [mint, s] of perMint) {
+        // Price per human-readable token: scale numerator to preserve precision
         const avgBuyPriceLamports = s.totalBought > 0n
-          ? s.totalSpentLamports * 1_000_000n / s.totalBought / 1_000_000n
+          ? (s.totalSpentLamports * decimalsMultiplier) / s.totalBought
           : 0n;
         // Realized PnL only on sold portion
         const costOfSold = s.totalBought > 0n
@@ -460,7 +485,6 @@ export async function tradingRoutes(app: FastifyInstance) {
         if (s.totalSold > 0n) {
           realizedPnlLamports > 0n ? winsCount++ : lossesCount++;
         }
-        totalTradeCount += (s.totalBought > 0n ? 1 : 0) + (s.totalSold > 0n ? 1 : 0);
         totalDividendsUsdcClaimed += s.totalDividendsUsdcClaimed;
         if (s.totalDividendsUsdcClaimed > bestDividendAmt) {
           bestDividendAmt = s.totalDividendsUsdcClaimed;
@@ -486,7 +510,7 @@ export async function tradingRoutes(app: FastifyInstance) {
         perMint: result,
         summary: {
           totalPositions,
-          totalTradeCount,
+          totalTradeCount: actualTradeCount,
           winsCount,
           lossesCount,
           winRate,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth, useCreatorMe, useAnnouncements, useMilestones } from "@/lib/hooks";
@@ -97,6 +97,18 @@ export default function CreatorDashboardPage() {
   const [msDeadline, setMsDeadline] = useState("");
   const [msSaving, setMsSaving] = useState(false);
   const [msMsg, setMsMsg] = useState<string | null>(null);
+
+  // Populate community link fields from existing creator data when loaded
+  useEffect(() => {
+    if (!creator) return;
+    setDiscordLink((creator as any).discordLink ?? "");
+    setTelegramLink((creator as any).telegramLink ?? "");
+    setCommunityMinShares(
+      (creator as any).communityMinShares != null
+        ? String((creator as any).communityMinShares)
+        : ""
+    );
+  }, [creator?.id]);
 
   const handleCreateToken = async () => {
     if (!creator) return;

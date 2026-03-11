@@ -7,10 +7,17 @@ import { connection } from "../config/solana";
 import { releaseVestingTranche } from "../services/solanaService";
 
 const TOTAL_SUPPLY = 1_000_000_000n;
-const RAYDIUM_CPMM_DEVNET = new PublicKey("CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW");
+// Use the correct Raydium CPMM program ID for the active cluster.
+// Mainnet: CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C
+// Devnet:  CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW
+const RAYDIUM_CPMM_PROGRAM = new PublicKey(
+  process.env.SOLANA_CLUSTER === "mainnet-beta"
+    ? "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
+    : "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
+);
 const raydiumVaultAuthority = PublicKey.findProgramAddressSync(
   [Buffer.from("vault_and_lp_mint_auth_seed")],
-  RAYDIUM_CPMM_DEVNET
+  RAYDIUM_CPMM_PROGRAM
 )[0];
 
 /** Fetch a wallet's balance for a given SPL Token-2022 mint. Returns 0n if no account. */
@@ -141,6 +148,11 @@ export async function milestoneRoutes(app: FastifyInstance) {
 
       if (!title || !metricType || !targetValue || !deadline) {
         return reply.code(400).send({ error: "title, metricType, targetValue, deadline are required" });
+      }
+
+      const targetNum = Number(targetValue);
+      if (!Number.isFinite(targetNum) || targetNum <= 0 || !Number.isInteger(targetNum)) {
+        return reply.code(400).send({ error: "targetValue must be a positive integer" });
       }
 
       const validMetrics = ["SUBSCRIBERS", "AVG_VIEWS", "WATCH_TIME_HOURS", "REVENUE_USD"];
@@ -290,31 +302,45 @@ export async function milestoneRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: "System accounts cannot vote" });
       }
 
-      // Upsert the vote
-      await prisma.milestoneVote.upsert({
-        where: { milestoneId_walletAddress: { milestoneId: id, walletAddress: voterWallet } },
-        create: { milestoneId: id, walletAddress: voterWallet, vote, sharesAtVote },
-        update: { vote, sharesAtVote },
+      // Atomically: upsert vote + tally + conditional status update in one transaction
+      const { yesShares, noShares, newStatus } = await prisma.$transaction(async (tx) => {
+        await tx.milestoneVote.upsert({
+          where: { milestoneId_walletAddress: { milestoneId: id, walletAddress: voterWallet } },
+          create: { milestoneId: id, walletAddress: voterWallet, vote, sharesAtVote },
+          update: { vote, sharesAtVote },
+        });
+
+        const [yesAgg, noAgg] = await Promise.all([
+          tx.milestoneVote.aggregate({
+            where: { milestoneId: id, vote: true },
+            _sum: { sharesAtVote: true },
+          }),
+          tx.milestoneVote.aggregate({
+            where: { milestoneId: id, vote: false },
+            _sum: { sharesAtVote: true },
+          }),
+        ]);
+        const yes = yesAgg._sum.sharesAtVote ?? 0n;
+        const no = noAgg._sum.sharesAtVote ?? 0n;
+        let status = milestone.status;
+
+        if (yes >= threshold) {
+          const r = await tx.creatorMilestone.updateMany({
+            where: { id, status: "VOTING" },
+            data: { status: "ACCEPTED", acceptedAt: new Date() },
+          });
+          if (r.count > 0) status = "ACCEPTED";
+        } else if (no >= threshold) {
+          const r = await tx.creatorMilestone.updateMany({
+            where: { id, status: "VOTING" },
+            data: { status: "REJECTED" },
+          });
+          if (r.count > 0) status = "REJECTED";
+        }
+        return { yesShares: yes, noShares: no, newStatus: status };
       });
 
-      // Tally and check threshold
-      const { yesShares, noShares, totalVotes } = await tallyVotes(id);
-
-      let newStatus: string = milestone.status;
-      if (yesShares >= threshold) {
-        newStatus = "ACCEPTED";
-        await prisma.creatorMilestone.update({
-          where: { id },
-          data: { status: "ACCEPTED", acceptedAt: new Date() },
-        });
-      } else if (noShares >= threshold) {
-        newStatus = "REJECTED";
-        await prisma.creatorMilestone.update({
-          where: { id },
-          data: { status: "REJECTED" },
-        });
-      }
-
+      const totalVotes = await prisma.milestoneVote.count({ where: { milestoneId: id } });
       const updated = await prisma.creatorMilestone.findUnique({ where: { id } });
       return {
         success: true,
@@ -342,21 +368,17 @@ export async function adminCompleteMilestone(
   const windowEnd = milestone.deadline.getTime() + 60 * 60 * 1000;
   if (now > windowEnd) throw new Error("Verification window has expired (1h after deadline)");
 
-  await prisma.creatorMilestone.update({
-    where: { id: milestoneId },
-    data: { status: "COMPLETED", completedAt: new Date() },
-  });
-
-  // Release one vesting tranche for the creator — surface error to admin
+  // Attempt vesting BEFORE marking as COMPLETED so a vesting failure does not
+  // result in a milestone that appears completed without the tranche being released.
   const creator = milestone.creator;
   if (creator.tokenMint && creator.vestingAccountPda) {
     // Milestone releases use year=0 as a dedicated namespace so they never collide
     // with dividend-funded tranches (which use the real calendar year).
-    // round = total COMPLETED milestones for this creator (1-based, already includes this one).
+    // round = total COMPLETED milestones for this creator (1-based, excludes this one until success).
     const completedCount = await prisma.creatorMilestone.count({
       where: { creatorId: milestone.creatorId, status: "COMPLETED" },
     });
-    const round = completedCount; // 1 for first, 2 for second, etc.
+    const round = completedCount + 1; // will be 1 for first, 2 for second, etc.
     const year = 0;
     try {
       const vestingTx = await releaseVestingTranche({
@@ -366,13 +388,25 @@ export async function adminCompleteMilestone(
         round,
         year,
       });
+      // Vesting succeeded — now mark as COMPLETED
+      await prisma.creatorMilestone.update({
+        where: { id: milestoneId },
+        data: { status: "COMPLETED", completedAt: new Date() },
+      });
       return { vestingTx };
     } catch (err: any) {
       const msg: string = err?.logs?.join("\n") || err?.message || String(err);
       console.error("[Milestone] Vesting tranche release failed:", msg);
+      // Status stays ACCEPTED — admin can retry
       return { vestingError: msg };
     }
   }
+
+  // No vesting configured — mark COMPLETED directly
+  await prisma.creatorMilestone.update({
+    where: { id: milestoneId },
+    data: { status: "COMPLETED", completedAt: new Date() },
+  });
   return {};
 }
 

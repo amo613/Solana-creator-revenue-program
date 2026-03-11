@@ -196,21 +196,21 @@ export default function PortfolioPage() {
             },
             {
               label: "Win Rate",
-              value: portfolioStats ? (portfolioStats.summary.winRate != null ? `${Math.round(portfolioStats.summary.winRate)}%` : "—") : "—",
+              value: portfolioStats ? (portfolioStats.summary?.winRate != null ? `${Math.round(portfolioStats.summary.winRate)}%` : "—") : "—",
               color: "#00ff88",
               dot: "#00ff88",
             },
             {
               label: "Total Dividends",
               value: portfolioStats
-                ? `$${(Number(portfolioStats.summary.totalDividendsUsdcClaimed) / 1_000_000).toFixed(2)}`
+                ? `$${(Number(portfolioStats.summary?.totalDividendsUsdcClaimed ?? 0) / 1_000_000).toFixed(2)}`
                 : "—",
               color: "#fbbf24",
               dot: "#fbbf24",
             },
             {
               label: "Total Trades",
-              value: portfolioStats ? String(portfolioStats.summary.totalTradeCount) : "—",
+              value: portfolioStats ? String(portfolioStats.summary?.totalTradeCount ?? 0) : "—",
               color: "#8B5CF6",
               dot: "#8B5CF6",
             },
@@ -281,7 +281,7 @@ export default function PortfolioPage() {
         ) : (
           <div className="divide-y divide-white/[0.04]">
             {holdings.map((token) => {
-              const stats = portfolioStats?.perMint[token.mint];
+              const stats = portfolioStats?.perMint?.[token.mint];
               return (
                 <div
                   key={token.mint}

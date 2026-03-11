@@ -999,7 +999,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           discordLink: discordLink !== undefined ? (discordLink || null) : undefined,
           telegramLink: telegramLink !== undefined ? (telegramLink || null) : undefined,
           communityMinShares: communityMinShares !== undefined
-            ? (communityMinShares != null ? BigInt(communityMinShares) : null)
+            ? (communityMinShares != null ? BigInt(Math.round(Number(communityMinShares))) : null)
             : undefined,
         },
       });
