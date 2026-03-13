@@ -18,7 +18,7 @@ interface TokenHolding {
   balance: string;
   balanceRaw: string;
   decimals: number;
-  creator?: { handle: string; displayName: string; status: string } | null;
+  creator?: { handle: string; displayName: string; status: string; avatarUrl?: string | null } | null;
 }
 
 function walletGradient(wallet: string): string {
