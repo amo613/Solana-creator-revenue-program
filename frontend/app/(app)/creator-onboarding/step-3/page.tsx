@@ -16,7 +16,14 @@ export default function OnboardingStep3() {
       router.push("/creator-onboarding/step-1");
       return;
     }
-    setOnboarding(JSON.parse(stored));
+    let parsed: any;
+    try {
+      parsed = JSON.parse(stored);
+    } catch {
+      router.push("/creator-onboarding/step-1");
+      return;
+    }
+    setOnboarding(parsed);
   }, [router]);
 
   const totalSupply = 1_000_000_000;
@@ -24,6 +31,7 @@ export default function OnboardingStep3() {
   const retainedShares = totalSupply - offeredShares;
 
   function handleNext() {
+    if (!onboarding) return;
     const data = { ...onboarding, offeredPct };
     localStorage.setItem("onboarding", JSON.stringify(data));
     router.push("/creator-onboarding/step-4");

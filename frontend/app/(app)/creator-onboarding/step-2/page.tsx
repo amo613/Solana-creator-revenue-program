@@ -41,7 +41,8 @@ function Step2Content() {
   }, [router, searchParams]);
 
   const handleFileSelect = useCallback(async (file: File) => {
-    if (!file.type.startsWith("image/")) {
+    const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!ALLOWED_TYPES.has(file.type)) {
       setUploadError("Please select a JPG, PNG, or WebP image.");
       return;
     }

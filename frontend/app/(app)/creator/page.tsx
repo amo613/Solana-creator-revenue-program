@@ -150,7 +150,7 @@ export default function CreatorDashboardPage() {
 
   const handleCancelPreLaunch = async () => {
     if (!creator) return;
-    if (!confirm("Pre-Launch wirklich abbrechen?")) return;
+    if (!confirm("Cancel pre-launch? This cannot be undone.")) return;
     setActionLoading("cancel-prelaunch"); setActionError(null);
     try { await api.cancelPreLaunch(creator.id); await refetch(); }
     catch (e) { setActionError(e instanceof Error ? e.message : "Cancel failed"); }
@@ -457,7 +457,7 @@ export default function CreatorDashboardPage() {
                   await api.createAnnouncement(creator.handle, {
                     title: annTitle.trim(),
                     body: annBody.trim(),
-                    ...(annMinShares ? { minSharesRequired: Number(annMinShares) } : {}),
+                    ...(annMinShares ? { minSharesRequired: parseInt(annMinShares, 10) || 0 } : {}),
                   });
                   setAnnMsg("✅ Update posted to your holders!");
                   setAnnTitle("");
@@ -493,8 +493,12 @@ export default function CreatorDashboardPage() {
                     </span>
                     <button
                       onClick={async () => {
-                        await api.deleteAnnouncement(creator.handle, ann.id).catch(() => {});
-                        refetchAnnouncements();
+                        try {
+                          await api.deleteAnnouncement(creator.handle, ann.id);
+                          refetchAnnouncements();
+                        } catch (e: any) {
+                          setAnnMsg(e?.message || "Failed to delete announcement");
+                        }
                       }}
                       className="opacity-0 group-hover:opacity-100 transition-opacity text-white/25 hover:text-red-400"
                     >
@@ -559,16 +563,23 @@ export default function CreatorDashboardPage() {
             <button
               disabled={commSaving}
               onClick={async () => {
+                const parsedCommShares = communityMinShares ? parseInt(communityMinShares, 10) : null;
+                if (communityMinShares && (isNaN(parsedCommShares!) || parsedCommShares! < 0)) {
+                  setCommMsg("Min shares must be a positive number");
+                  return;
+                }
                 setCommSaving(true); setCommMsg(null);
+                let commTimer: ReturnType<typeof setTimeout> | null = null;
                 try {
                   await api.updateCommunityLinks({
                     discordLink: discordLink || undefined,
                     telegramLink: telegramLink || undefined,
-                    communityMinShares: communityMinShares ? Number(communityMinShares) : null,
+                    communityMinShares: parsedCommShares,
                   });
                   setCommMsg("✅ Saved!");
-                  setTimeout(() => setCommMsg(null), 3000);
+                  commTimer = setTimeout(() => setCommMsg(null), 3000);
                 } catch (e: any) {
+                  if (commTimer) clearTimeout(commTimer);
                   setCommMsg(e?.message || "Failed to save");
                 } finally {
                   setCommSaving(false);
@@ -658,14 +669,24 @@ export default function CreatorDashboardPage() {
             <button
               disabled={msSaving || !msTitle || !msTarget || !msDeadline}
               onClick={async () => {
+                const parsedTarget = Number(msTarget);
+                const parsedDeadline = new Date(msDeadline);
+                if (isNaN(parsedTarget) || parsedTarget <= 0) {
+                  setMsMsg("Target value must be a positive number");
+                  return;
+                }
+                if (isNaN(parsedDeadline.getTime())) {
+                  setMsMsg("Deadline is not a valid date");
+                  return;
+                }
                 setMsSaving(true); setMsMsg(null);
                 try {
                   await api.createMilestone({
                     title: msTitle,
                     description: msDesc || undefined,
                     metricType: msMetric,
-                    targetValue: Number(msTarget),
-                    deadline: new Date(msDeadline).toISOString(),
+                    targetValue: parsedTarget,
+                    deadline: parsedDeadline.toISOString(),
                   });
                   setMsMsg("✅ Milestone created!");
                   setMsTitle(""); setMsDesc(""); setMsTarget(""); setMsDeadline("");

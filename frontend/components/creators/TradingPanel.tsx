@@ -424,8 +424,7 @@ export default function TradingPanel({
                       type="button"
                       disabled={
                         ammLoading === "sell" ||
-                        (!(Math.floor(parseFloat(ammSellAmount) || 0) > 0) &&
-                          !(userSellBalanceShares != null && userSellBalanceShares > 0))
+                        !(Math.floor(parseFloat(ammSellAmount) || 0) > 0)
                       }
                       onClick={onAmmSell}
                       className="w-full bg-red-500 hover:bg-red-400 text-white font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(239,68,68,0.4)] disabled:opacity-50 disabled:shadow-none transition-all"

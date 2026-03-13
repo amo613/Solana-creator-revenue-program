@@ -22,8 +22,8 @@ interface TokenHolding {
 }
 
 function walletGradient(wallet: string): string {
-  // Generate a consistent gradient from the wallet address
-  const h1 = parseInt(wallet.slice(2, 6), 16) % 360;
+  // Use charCodeAt sum — Base58 addresses contain non-hex chars, parseInt(,16) produces NaN
+  const h1 = [...wallet.slice(0, 4)].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
   const h2 = (h1 + 60) % 360;
   return `linear-gradient(135deg, hsl(${h1},70%,50%), hsl(${h2},60%,35%))`;
 }
@@ -166,7 +166,7 @@ export default function PortfolioPage() {
                 className="ml-auto text-[10px] font-bold uppercase tracking-widest transition"
                 style={{ color: "#00f2ff" }}
               >
-                {showAllBadges ? "Hide" : `Show all ${6}`}
+                {showAllBadges ? "Hide" : `Show all ${badges.length}`}
               </button>
             )}
           </div>

@@ -191,10 +191,7 @@ export default function CreatorTradingPage({
       setAmmError("Wallet not connected or cannot send transactions.");
       return;
     }
-    let numShares = Math.floor(parseFloat(ammSellAmount) || 0);
-    if (numShares <= 0 && userSellBalanceShares != null && userSellBalanceShares > 0) {
-      numShares = Math.floor(userSellBalanceShares * 100) / 100;
-    }
+    const numShares = Math.floor(parseFloat(ammSellAmount) || 0);
     if (numShares <= 0) {
       setAmmError("Enter a valid number of shares to sell, or use Max.");
       return;

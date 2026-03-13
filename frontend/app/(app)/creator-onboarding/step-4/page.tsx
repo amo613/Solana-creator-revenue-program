@@ -21,11 +21,26 @@ export default function OnboardingStep4() {
       router.push("/creator-onboarding/step-1");
       return;
     }
-    setOnboarding(JSON.parse(stored));
+    let parsed: any;
+    try {
+      parsed = JSON.parse(stored);
+    } catch {
+      router.push("/creator-onboarding/step-1");
+      return;
+    }
+    setOnboarding(parsed);
   }, [router]);
 
   async function handleSubmit() {
     if (!onboarding) return;
+    if (!onboarding.creatorId) {
+      setError("Session expired. Please restart onboarding.");
+      return;
+    }
+    if (!onboarding.offeredPct) {
+      setError("Float percentage is missing. Please go back to step 3.");
+      return;
+    }
     setSubmitting(true);
     setError("");
 
@@ -106,7 +121,8 @@ export default function OnboardingStep4() {
   if (!onboarding) return null;
 
   const totalSupply = 1_000_000_000;
-  const offeredShares = Math.floor(totalSupply * (onboarding.offeredPct / 100));
+  const offeredPct: number = onboarding.offeredPct ?? 20;
+  const offeredShares = Math.floor(totalSupply * (offeredPct / 100));
   const retainedShares = totalSupply - offeredShares;
 
   const reviewRows = [
@@ -114,7 +130,7 @@ export default function OnboardingStep4() {
     { label: "Display Name", value: onboarding.displayName },
     { label: "Wallet", value: publicKey ? `${publicKey.toBase58().slice(0, 8)}…${publicKey.toBase58().slice(-6)}` : "—", mono: true },
     { label: "Monthly Revenue", value: `$${((onboarding.monthlyRevenueCents || 0) / 100).toLocaleString()}` },
-    { label: "Float Offered", value: `${onboarding.offeredPct}%`, accent: "#00f2ff" },
+    { label: "Float Offered", value: `${offeredPct}%`, accent: "#00f2ff" },
     { label: "Investor Shares", value: formatNumber(offeredShares), accent: "#00f2ff" },
     { label: "Creator Treasury", value: formatNumber(retainedShares) },
     { label: "Total Supply", value: "1,000,000,000" },
