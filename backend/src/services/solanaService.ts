@@ -55,7 +55,8 @@ export async function createCreatorToken(
   creatorWalletAddress: string,
   handle: string,
   symbol: string,
-  offeredPct: number
+  offeredPct: number,
+  metadataUri: string = ""
 ): Promise<{ mint: string; creatorProfile: string }> {
   const provider = getProvider();
   const program = getTokenFactoryProgram(provider);
@@ -110,7 +111,7 @@ export async function createCreatorToken(
     .createCreatorToken(
       handle,
       symbol,
-      "", // uri — metadata URI (optional placeholder)
+      metadataUri, // ipfs:// URI from Pinata, or "" if not configured
       offeredPct
     )
     .accounts({

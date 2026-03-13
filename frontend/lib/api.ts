@@ -80,6 +80,7 @@ export interface CreatorSummary {
   id: string;
   handle: string;
   displayName: string;
+  avatarUrl?: string | null;
   status: string;
   offeredPct?: number | null;
   offeredShares?: string | null;
@@ -131,6 +132,7 @@ export interface CreatorByMint {
   id: string;
   handle: string;
   displayName: string;
+  avatarUrl?: string | null;
   tokenMint: string;
   status: string;
   raydiumPoolId: string | null;
@@ -157,6 +159,58 @@ export async function initCreator(data: {
   return fetchAPI<Creator>("/api/creators/init", {
     method: "POST",
     body: JSON.stringify(data),
+  });
+}
+
+export async function uploadAvatar(file: File): Promise<{ avatarUrl: string }> {
+  // 1) Try direct-to-R2 upload via presigned URL, then save avatarUrl in DB
+  try {
+    const presign = await fetchAPI<{ uploadUrl: string; avatarUrl: string }>(
+      `/api/creators/avatar-upload-url?contentType=${encodeURIComponent(file.type)}`
+    );
+
+    const putRes = await fetch(presign.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+
+    if (!putRes.ok) {
+      throw new Error(`Direct upload failed: ${putRes.status}`);
+    }
+
+    await saveAvatarUrl(presign.avatarUrl);
+    return { avatarUrl: presign.avatarUrl };
+  } catch {
+    // 2) Fallback to backend upload (multipart)
+    const formData = new FormData();
+    formData.append("avatar", file);
+
+    // Use raw fetch (not fetchAPI) because Content-Type must be multipart boundary-set by browser
+    const url = `${API_BASE}/api/creators/avatar-upload`;
+    const csrf = getCsrfToken();
+    const headers: Record<string, string> = {};
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+
+    const res = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `Upload failed: ${res.status}`);
+    }
+    return res.json();
+  }
+}
+
+export async function saveAvatarUrl(avatarUrl: string) {
+  return fetchAPI<{ success: boolean; creator: Creator }>("/api/creators/avatar", {
+    method: "PATCH",
+    body: JSON.stringify({ avatarUrl }),
   });
 }
 

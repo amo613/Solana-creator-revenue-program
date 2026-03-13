@@ -351,7 +351,17 @@ export default function CreatorTradingPage({
                   style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff, #d946ef)", boxShadow: "0 0 28px rgba(139,92,246,0.45)" }}
                 >
                   <div className="h-full w-full rounded-full bg-[#08080f] flex items-center justify-center">
-                    <span className="text-white font-black text-2xl">{(creator.handle ?? "")[0]?.toUpperCase() || "?"}</span>
+                    {creator.avatarUrl ? (
+                      <img
+                        src={creator.avatarUrl}
+                        alt={creator.displayName}
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-white font-black text-2xl">
+                        {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#08080f]"

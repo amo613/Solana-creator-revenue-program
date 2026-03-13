@@ -9,6 +9,7 @@ import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity } from "../services/activityFeed";
+import axios from "axios";
 
 // TODO: Change the values before mainnet launch
 const REV_VERIFIED_MIN_USDC = 5n * 1_000_000n;   // $5 USDC
@@ -174,6 +175,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           id: true,
           handle: true,
           displayName: true,
+          avatarUrl: true,
           tokenMint: true,
           status: true,
           raydiumPoolId: true,
@@ -205,6 +207,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           id: true,
           handle: true,
           displayName: true,
+          avatarUrl: true,
           tokenMint: true,
           status: true,
           raydiumPoolId: true,
@@ -648,6 +651,143 @@ export async function creatorRoutes(app: FastifyInstance) {
     }
   );
 
+  // ── Avatar upload endpoint ──────────────────────────────────────────────────
+  // PATCH /api/creators/avatar  { avatarUrl: string }
+  app.patch<{
+    Body: { avatarUrl: string };
+  }>(
+    "/avatar",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const wallet = req.wallet!;
+      const { avatarUrl } = request.body;
+
+      if (!avatarUrl || typeof avatarUrl !== "string") {
+        return reply.code(400).send({ error: "avatarUrl is required" });
+      }
+
+      // Only allow URLs from known R2 origins to prevent XSS/SSRF
+      const allowedOrigins = [
+        process.env.R2_PUBLIC_URL,
+        process.env.R2_ACCOUNT_ID
+          ? `https://${process.env.R2_BUCKET_NAME || "creator-economy-uploads"}.${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
+          : null,
+      ].filter(Boolean) as string[];
+
+      if (allowedOrigins.length > 0 && !allowedOrigins.some((origin) => avatarUrl.startsWith(origin))) {
+        return reply.code(400).send({ error: "Invalid avatar URL origin" });
+      }
+
+      const creator = await prisma.creator.findFirst({ where: { walletAddress: wallet } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+
+      const updated = await prisma.creator.update({
+        where: { id: creator.id },
+        data: { avatarUrl },
+      });
+
+      return { success: true, creator: updated };
+    }
+  );
+
+  // ── Presigned avatar upload URL (direct R2 upload) ─────────────────────────
+  // GET /api/creators/avatar-upload-url?contentType=image/png
+  app.get<{ Querystring: { contentType?: string } }>(
+    "/avatar-upload-url",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const wallet = req.wallet!;
+      const contentType = request.query.contentType || "";
+
+      const creator = await prisma.creator.findFirst({ where: { walletAddress: wallet } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found. Complete step 1 first." });
+
+      const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
+      if (!allowed.has(contentType)) {
+        return reply.code(400).send({ error: "Only JPG, PNG and WebP images are allowed" });
+      }
+
+      const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      const key = `avatars/${wallet.slice(0, 6)}_${Date.now()}.${ext}`;
+
+      try {
+        const uploadUrl = await getPresignedUploadUrl(key, contentType);
+        const publicBase = process.env.R2_PUBLIC_URL;
+        const accountId = process.env.R2_ACCOUNT_ID;
+        const bucket = process.env.R2_BUCKET_NAME || "creator-economy-uploads";
+        const avatarUrl = publicBase
+          ? `${publicBase}/${key}`
+          : `https://${bucket}.${accountId}.r2.cloudflarestorage.com/${key}`;
+        return { uploadUrl, avatarUrl };
+      } catch (err: any) {
+        logger.error({ err }, "[Creator] Presigned avatar upload URL failed");
+        return reply.code(500).send({ error: err.message || "Failed to create upload URL" });
+      }
+    }
+  );
+
+  // ── Direct multipart avatar upload ─────────────────────────────────────────
+  // POST /api/creators/avatar-upload  (multipart/form-data, field: "avatar")
+  app.post(
+    "/avatar-upload",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const wallet = req.wallet!;
+
+      const creator = await prisma.creator.findFirst({ where: { walletAddress: wallet } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found. Complete step 1 first." });
+
+      let data: import("@fastify/multipart").MultipartFile;
+      try {
+        data = await (request as any).file();
+      } catch {
+        return reply.code(400).send({ error: "No file uploaded" });
+      }
+
+      if (!data) return reply.code(400).send({ error: "No file uploaded" });
+
+      const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
+      const contentType = data.mimetype;
+      if (!allowed.has(contentType)) {
+        return reply.code(400).send({ error: "Only JPG, PNG and WebP images are allowed" });
+      }
+
+      const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      const key = `avatars/${wallet.slice(0, 6)}_${Date.now()}.${ext}`;
+
+      // Read file into buffer with early size abort to prevent OOM
+      const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
+      let totalSize = 0;
+      const chunks: Buffer[] = [];
+      for await (const chunk of data.file) {
+        totalSize += (chunk as Buffer).length;
+        if (totalSize > MAX_SIZE) {
+          return reply.code(400).send({ error: "Image must be under 10 MB" });
+        }
+        chunks.push(chunk as Buffer);
+      }
+      const buffer = Buffer.concat(chunks);
+
+      try {
+        const { uploadToR2 } = await import("../config/r2");
+        const publicUrl = await uploadToR2(key, buffer, contentType);
+
+        await prisma.creator.update({
+          where: { id: creator.id },
+          data: { avatarUrl: publicUrl },
+        });
+
+        return { success: true, avatarUrl: publicUrl };
+      } catch (err: any) {
+        logger.error({ err }, "[Creator] R2 avatar upload failed");
+        return reply.code(500).send({ error: err.message || "Upload failed" });
+      }
+    }
+  );
+
   app.post<{
     Params: { id: string };
     Body: { handle?: string; symbol?: string };
@@ -667,8 +807,50 @@ export async function creatorRoutes(app: FastifyInstance) {
       const handle = body.handle ?? creator.handle;
       const symbol = body.symbol ?? creator.handle.slice(0, 10).toUpperCase();
 
+      // ── Build Metaplex-standard metadata URI via Pinata if configured ─────
+      let metadataUri = "";
+      const pinataKey = process.env.PINATA_API_KEY;
+      const pinataSecret = process.env.PINATA_API_SECRET;
+
+      if (pinataKey && pinataSecret && pinataKey !== "your-pinata-api-key") {
+        try {
+          const frontendUrl = process.env.FRONTEND_URL ?? "https://app.web3equity.io";
+          const metadataJson = {
+            name: creator.displayName,
+            symbol,
+            description: `Creator token for @${handle} on the Web3 Equity Platform`,
+            ...(creator.avatarUrl ? { image: creator.avatarUrl } : {}),
+            external_url: `${frontendUrl}/creators/${handle}`,
+            attributes: [
+              { trait_type: "Handle", value: `@${handle}` },
+              { trait_type: "Platform", value: "Web3 Equity" },
+            ],
+          };
+
+          const res = await axios.post(
+            "https://api.pinata.cloud/pinning/pinJSONToIPFS",
+            {
+              pinataContent: metadataJson,
+              pinataMetadata: { name: `creator-metadata-${handle}` },
+            },
+            {
+              headers: {
+                pinata_api_key: pinataKey,
+                pinata_secret_api_key: pinataSecret,
+              },
+              timeout: 10_000,
+            }
+          );
+
+          metadataUri = `ipfs://${res.data.IpfsHash}`;
+          logger.info(`[Creator] Metadata uploaded to IPFS: ${metadataUri}`);
+        } catch (err: any) {
+          logger.warn({ err }, "[Creator] Pinata metadata upload failed — proceeding with empty URI");
+        }
+      }
+
       try {
-        const result = await createCreatorToken(creator.walletAddress, handle, symbol, creator.offeredPct);
+        const result = await createCreatorToken(creator.walletAddress, handle, symbol, creator.offeredPct, metadataUri);
 
         // Lock retained shares in vesting vault immediately after token creation.
         // retained = 1_000_000_000 - offered(offeredPct%) - reserve(5%)

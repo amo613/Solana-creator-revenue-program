@@ -162,7 +162,17 @@ export default function IpoParticipationPage({
                 <div className="h-[72px] w-[72px] rounded-full p-[2.5px]"
                   style={{ background: "linear-gradient(135deg, #00ff88, #00c853, #00f2ff)", boxShadow: "0 0 28px rgba(0,255,136,0.4)" }}>
                   <div className="h-full w-full rounded-full bg-[#08080f] flex items-center justify-center">
-                    <span className="text-white font-black text-2xl">{(creator.handle ?? "")[0]?.toUpperCase() || "?"}</span>
+                    {creator.avatarUrl ? (
+                      <img
+                        src={creator.avatarUrl}
+                        alt={creator.displayName}
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-white font-black text-2xl">
+                        {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

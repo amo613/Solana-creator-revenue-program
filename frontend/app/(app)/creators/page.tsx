@@ -177,7 +177,15 @@ export default function CreatorsPage() {
                           }}
                         >
                           <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
-                            {displayHandle[0]?.toUpperCase() || "?"}
+                            {creator.avatarUrl ? (
+                              <img
+                                src={creator.avatarUrl}
+                                alt={creator.displayName}
+                                className="w-full h-full rounded-full object-cover"
+                              />
+                            ) : (
+                              displayHandle[0]?.toUpperCase() || "?"
+                            )}
                           </div>
                         </div>
                         {/* Rank badge */}

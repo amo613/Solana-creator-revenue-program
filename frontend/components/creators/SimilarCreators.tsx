@@ -92,7 +92,15 @@ export default function SimilarCreators({ handle }: Props) {
                 style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}
               >
                 <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-sm font-black text-white">
-                  {safeHandle[0]?.toUpperCase() || "?"}
+                  {creator.avatarUrl ? (
+                    <img
+                      src={creator.avatarUrl}
+                      alt={creator.displayName}
+                      className="w-full h-full rounded-full object-cover"
+                    />
+                  ) : (
+                    safeHandle[0]?.toUpperCase() || "?"
+                  )}
                 </div>
               </div>
 

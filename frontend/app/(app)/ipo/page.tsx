@@ -108,7 +108,15 @@ export default function IpoPage() {
                         style={{ background: "linear-gradient(135deg, #00ff88, #00c853)", boxShadow: "0 0 20px rgba(0,255,136,0.3)" }}
                       >
                         <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
-                          {creator.handle[0]?.toUpperCase()}
+                          {creator.avatarUrl ? (
+                            <img
+                              src={creator.avatarUrl}
+                              alt={creator.displayName}
+                              className="w-full h-full rounded-full object-cover"
+                            />
+                          ) : (
+                            creator.handle[0]?.toUpperCase()
+                          )}
                         </div>
                       </div>
                       <div className="flex-1 min-w-0">

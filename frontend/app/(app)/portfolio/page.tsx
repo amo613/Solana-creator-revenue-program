@@ -298,7 +298,15 @@ export default function PortfolioPage() {
                       className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black flex-shrink-0 ring-1 ring-white/10"
                       style={{ background: walletGradient(token.mint) }}
                     >
-                      {token.creator?.displayName?.[0]?.toUpperCase() ?? "?"}
+                      {token.creator?.avatarUrl ? (
+                        <img
+                          src={token.creator.avatarUrl}
+                          alt={token.creator.displayName ?? "Creator avatar"}
+                          className="w-full h-full rounded-full object-cover"
+                        />
+                      ) : (
+                        token.creator?.displayName?.[0]?.toUpperCase() ?? "?"
+                      )}
                     </div>
                     <div className="min-w-0">
                       {token.creator ? (
@@ -414,7 +422,15 @@ export default function PortfolioPage() {
               <div key={c.handle} className="flex items-center gap-3 px-5 py-3 hover:bg-white/[0.02] transition-colors group">
                 <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
                   style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
-                  {c.displayName?.[0]?.toUpperCase() ?? "?"}
+                  {c.avatarUrl ? (
+                    <img
+                      src={c.avatarUrl}
+                      alt={c.displayName}
+                      className="w-full h-full rounded-full object-cover"
+                    />
+                  ) : (
+                    c.displayName?.[0]?.toUpperCase() ?? "?"
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <Link href={`/creators/${encodeURIComponent(c.handle)}`}

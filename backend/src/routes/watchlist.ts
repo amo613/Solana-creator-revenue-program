@@ -24,6 +24,7 @@ export async function watchlistRoutes(app: FastifyInstance) {
           id: true,
           handle: true,
           displayName: true,
+          avatarUrl: true,
           status: true,
           offeredPct: true,
           offeredShares: true,

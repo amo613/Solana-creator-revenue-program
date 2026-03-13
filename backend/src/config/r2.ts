@@ -74,7 +74,6 @@ export async function getPresignedUploadUrl(
     Bucket: R2_BUCKET_NAME,
     Key: key,
     ContentType: contentType,
-    ContentLength: MAX_UPLOAD_SIZE,
   });
   return getSignedUrl(r2Client, command, { expiresIn: expiresInSeconds });
 }

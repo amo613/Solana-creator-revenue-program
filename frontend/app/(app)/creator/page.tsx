@@ -214,7 +214,15 @@ export default function CreatorDashboardPage() {
           <div className="w-14 h-14 rounded-full p-[2px] flex-shrink-0"
             style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
             <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
-              {(creator.handle ?? "?")[0]?.toUpperCase()}
+              {creator.avatarUrl ? (
+                <img
+                  src={creator.avatarUrl}
+                  alt={creator.displayName}
+                  className="w-full h-full rounded-full object-cover"
+                />
+              ) : (
+                (creator.handle ?? "?")[0]?.toUpperCase()
+              )}
             </div>
           </div>
           <div className="flex-1 min-w-0">

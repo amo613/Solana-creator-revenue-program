@@ -47,7 +47,7 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
               Verified Wallet
             </div>
             <a
-              href={`https://explorer.solana.com/address/${creator.walletAddress}?cluster=devnet`}
+              href={`https://explorer.solana.com/address/${creator.walletAddress}?cluster=${process.env.NEXT_PUBLIC_SOLANA_CLUSTER}`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-mono text-[11px] text-cyan-400/70 hover:text-cyan-300 break-all transition-colors"

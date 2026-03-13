@@ -307,7 +307,15 @@ export default function AdminPage() {
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   <div className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black shrink-0"
                     style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
-                    {(creator.handle ?? "")[0]?.toUpperCase() || "?"}
+                    {creator.avatarUrl ? (
+                      <img
+                        src={creator.avatarUrl}
+                        alt={creator.displayName}
+                        className="w-full h-full rounded-full object-cover"
+                      />
+                    ) : (
+                      (creator.handle ?? "")[0]?.toUpperCase() || "?"
+                    )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-0.5">
