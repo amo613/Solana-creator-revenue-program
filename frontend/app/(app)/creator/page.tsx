@@ -173,7 +173,7 @@ export default function CreatorDashboardPage() {
   if (!connected) return <EmptyState icon="account_balance_wallet" text="Connect your wallet to view your creator dashboard." />;
   if (!authenticated) return (
     <EmptyState icon="lock_open" text="Sign a message to authenticate your wallet.">
-      <button onClick={login} disabled={authLoading} className="btn-primary">
+      <button onClick={async () => { await login(); await refetch(); }} disabled={authLoading} className="btn-primary">
         {authLoading ? "Signing..." : "Sign & Authenticate"}
       </button>
     </EmptyState>

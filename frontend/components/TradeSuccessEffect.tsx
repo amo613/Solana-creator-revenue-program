@@ -157,9 +157,11 @@ export function useTradeEffect() {
 
     const trigger = useCallback((type: TradeEffectType, message: string, txSig?: string) => {
         const id = nextId.current++;
-        // Batch both state updates to avoid double-render triggering double animation
         setToasts((prev) => [...prev, { id, type, message, txSig }]);
-        setParticle({ id, type });
+        // Particles only for dividend/vesting — buy/sell use toast only
+        if (type === "dividend" || type === "vesting") {
+            setParticle({ id, type });
+        }
     }, []);
 
     const removeToast = useCallback((id: number) => {

@@ -72,3 +72,5 @@ UIADJUSTMENT.md
 tests/devnet-e2e.ts
 GROUPBPLAN.md
 NEWUPDATE.md
+*.claude*
+CLAUDE.md

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
+import { useWallet, useConnection } from "@solana/wallet-adapter-react";
+import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import * as api from "./api";
 import { countdown } from "./format";
 
@@ -112,13 +113,13 @@ export function useCreator(handle: string) {
 }
 
 export function useCreatorMe() {
-  const { authenticated } = useAuth();
+  const { publicKey, connected } = useWallet();
   const [data, setData] = useState<api.Creator | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
-    if (!authenticated) {
+    if (!connected || !publicKey) {
       setData(null);
       setLoading(false);
       return;
@@ -126,6 +127,7 @@ export function useCreatorMe() {
     setLoading(true);
     setError(null);
     try {
+      // getCreatorMe returns null on 401 (not authenticated) — safe to call always
       const creator = await api.getCreatorMe();
       setData(creator);
     } catch (e) {
@@ -134,17 +136,17 @@ export function useCreatorMe() {
     } finally {
       setLoading(false);
     }
-  }, [authenticated]);
+  }, [connected, publicKey]);
 
   useEffect(() => {
-    if (!authenticated) {
+    if (!connected || !publicKey) {
       setData(null);
       setError(null);
       setLoading(false);
       return;
     }
     refetch();
-  }, [authenticated, refetch]);
+  }, [connected, publicKey, refetch]);
 
   return { data, loading, error, refetch };
 }
@@ -633,4 +635,84 @@ export function useCountdown(targetDate: string | Date | null | undefined): stri
   }, [targetDate]);
 
   return text;
+}
+
+/** Total current SOL value of all creator token holdings in the connected wallet. */
+export function usePortfolioValue() {
+  const { publicKey, connected } = useWallet();
+  const { connection } = useConnection();
+  const [totalSol, setTotalSol] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!connected || !publicKey) { setTotalSol(null); return; }
+
+    let cancelled = false;
+    setLoading(true);
+
+    (async () => {
+      try {
+        const res = await connection.getParsedTokenAccountsByOwner(publicKey, { programId: TOKEN_2022_PROGRAM_ID });
+        const mints = res.value
+          .map((acc) => ({
+            mint: acc.account.data.parsed.info.mint as string,
+            balance: parseFloat(acc.account.data.parsed.info.tokenAmount.uiAmountString || "0"),
+          }))
+          .filter((t) => t.balance > 0);
+
+        if (mints.length === 0) { if (!cancelled) { setTotalSol(0); setLoading(false); } return; }
+
+        // Fetch prices for all mints in parallel, ignore failures
+        const prices = await Promise.all(
+          mints.map((t) =>
+            api.getPrice(t.mint)
+              .then((p) => ({ mint: t.mint, price: parseFloat(p?.pricePerToken ?? "0") / 1e9 }))
+              .catch(() => ({ mint: t.mint, price: 0 }))
+          )
+        );
+
+        const priceMap = Object.fromEntries(prices.map((p) => [p.mint, p.price]));
+        const total = mints.reduce((sum, t) => sum + t.balance * (priceMap[t.mint] ?? 0), 0);
+
+        if (!cancelled) setTotalSol(total);
+      } catch {
+        if (!cancelled) setTotalSol(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [connected, publicKey, connection]);
+
+  return { totalSol, loading };
+}
+
+/**
+ * Animates a number from 0 to `target` over `duration` ms using easeOutCubic.
+ * Returns the current animated value. Restarts whenever `target` changes from null→value.
+ */
+export function useCountUp(target: number | null, duration = 600): number | null {
+  const [value, setValue] = useState<number | null>(null);
+  const rafRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (target === null) { setValue(null); return; }
+    const start = performance.now();
+    const from = 0;
+    const to = target;
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3); // easeOutCubic
+      setValue(from + (to - from) * eased);
+      if (progress < 1) rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [target, duration]);
+
+  return value;
 }

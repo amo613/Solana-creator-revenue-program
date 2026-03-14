@@ -320,7 +320,7 @@ export default function TradingPanel({
                 type="button"
                 disabled={!(parseInt(ipoAmount, 10) > 0) || ipoBuying}
                 onClick={onIpoBuy}
-                className="btn-primary w-full"
+                className="btn-primary w-full active:scale-[0.94] active:transition-none"
               >
                 {ipoBuying ? "Processing..." : "Buy Shares"}
               </button>
@@ -387,7 +387,7 @@ export default function TradingPanel({
                       type="button"
                       disabled={ammLoading === "buy" || !(parseFloat(ammBuyAmount) > 0)}
                       onClick={onAmmBuy}
-                      className="w-full bg-[#00c853] hover:bg-[#00e676] text-black font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(0,200,83,0.4)] disabled:opacity-50 disabled:shadow-none transition-all"
+                      className="w-full bg-[#00c853] hover:bg-[#00e676] text-black font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(0,200,83,0.4)] disabled:opacity-50 disabled:shadow-none transition-all active:scale-[0.94] active:transition-none"
                     >
                       {ammLoading === "buy" ? "Processing..." : "Buy Shares"}
                     </button>
@@ -427,7 +427,7 @@ export default function TradingPanel({
                         !(Math.floor(parseFloat(ammSellAmount) || 0) > 0)
                       }
                       onClick={onAmmSell}
-                      className="w-full bg-red-500 hover:bg-red-400 text-white font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(239,68,68,0.4)] disabled:opacity-50 disabled:shadow-none transition-all"
+                      className="w-full bg-red-500 hover:bg-red-400 text-white font-bold py-3 rounded-lg shadow-[0_0_15px_rgba(239,68,68,0.4)] disabled:opacity-50 disabled:shadow-none transition-all active:scale-[0.94] active:transition-none"
                     >
                       {ammLoading === "sell" ? "Processing..." : "Sell Shares"}
                     </button>

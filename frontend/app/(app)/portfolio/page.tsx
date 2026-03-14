@@ -10,7 +10,7 @@ import { solscanTokenUrl } from "@/lib/explorer";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
 import InsiderScore from "@/components/InsiderScore";
-import { useWatchlist, usePriceAlerts, usePortfolioStats } from "@/lib/hooks";
+import { useWatchlist, usePriceAlerts, usePortfolioStats, useCountUp } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 
 interface TokenHolding {
@@ -26,6 +26,13 @@ function walletGradient(wallet: string): string {
   const h1 = [...wallet.slice(0, 4)].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
   const h2 = (h1 + 60) % 360;
   return `linear-gradient(135deg, hsl(${h1},70%,50%), hsl(${h2},60%,35%))`;
+}
+
+function AnimatedShares({ balance }: { balance: string }) {
+  const target = parseFloat(balance) || 0;
+  const animated = useCountUp(target, 700);
+  const display = animated !== null ? Math.round(animated) : target;
+  return <>{display.toLocaleString()}</>;
 }
 
 export default function PortfolioPage() {
@@ -82,7 +89,16 @@ export default function PortfolioPage() {
     // Load badges
     setBadgesLoading(true);
     getBadges(wallet)
-      .then((res) => setBadges(res.badges ?? []))
+      .then((res) => {
+        // Deduplicate by badgeType — DB may have multiple rows per badge type
+        const seen = new Set<string>();
+        const unique = (res.badges ?? []).filter((b: BadgeData) => {
+          if (seen.has(b.badgeType)) return false;
+          seen.add(b.badgeType);
+          return true;
+        });
+        setBadges(unique);
+      })
       .catch(() => setBadges([]))
       .finally(() => setBadgesLoading(false));
   }, [publicKey, connected, connection]);
@@ -339,7 +355,7 @@ export default function PortfolioPage() {
                   <div className="flex items-center gap-5 sm:gap-6 flex-shrink-0">
                     {/* Shares */}
                     <div className="text-right">
-                      <div className="text-sm font-bold font-mono tabular-nums text-white/90">{formatShares(token.balance)}</div>
+                      <div className="text-sm font-bold font-mono tabular-nums text-white/90"><AnimatedShares balance={token.balance} /></div>
                       <div className="text-[10px] text-white/30 uppercase tracking-wider">shares</div>
                     </div>
 

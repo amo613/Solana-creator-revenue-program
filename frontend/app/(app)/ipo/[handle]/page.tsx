@@ -263,10 +263,8 @@ export default function IpoParticipationPage({
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
                       placeholder="e.g. 100,000"
-                      className="w-full rounded-xl px-4 py-3.5 text-xl font-mono text-white outline-none transition-all"
+                      className="w-full rounded-xl px-4 py-3.5 text-xl font-mono text-white outline-none transition-all focus:border-[rgba(0,255,136,0.4)] focus:[box-shadow:0_0_16px_rgba(0,255,136,0.08)]"
                       style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)" }}
-                      onFocus={(e) => { e.target.style.borderColor = "rgba(0,255,136,0.4)"; e.target.style.boxShadow = "0 0 16px rgba(0,255,136,0.08)"; }}
-                      onBlur={(e) => { e.target.style.borderColor = "rgba(255,255,255,0.08)"; e.target.style.boxShadow = "none"; }}
                       min="1"
                     />
                     <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-white/25 uppercase tracking-wider">SHARES</span>
@@ -319,7 +317,7 @@ export default function IpoParticipationPage({
                   type="button"
                   disabled={shares <= 0 || buying}
                   onClick={handleBuy}
-                  className="w-full py-4 rounded-xl font-black text-black text-base tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-full py-4 rounded-xl font-black text-black text-base tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.94] active:transition-none"
                   style={{
                     background: "linear-gradient(135deg, #00ff88, #00c853)",
                     boxShadow: shares > 0 && !buying ? "0 0 24px rgba(0,255,136,0.45)" : "none",
@@ -350,7 +348,7 @@ export default function IpoParticipationPage({
                 <div
                   key={entry.key}
                   className="flex items-center gap-3 px-5 py-2.5"
-                  style={{ background: i === 0 ? "rgba(0,255,136,0.03)" : "transparent", opacity: 1 - i * 0.1 }}
+                  style={{ background: i === 0 ? "rgba(0,255,136,0.03)" : "transparent", opacity: 1 - i * 0.06 }}
                 >
                   <span
                     className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"

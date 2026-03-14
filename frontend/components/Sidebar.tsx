@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useMemo } from "react";
+import { useMemo, useEffect, useState, useRef } from "react";
+import { usePortfolioValue, useCountUp } from "@/lib/hooks";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 
@@ -18,6 +19,27 @@ const navLinks = [
 export default function Sidebar() {
     const pathname = usePathname();
     const { publicKey } = useWallet();
+    const { totalSol, loading: portfolioLoading } = usePortfolioValue();
+    const [solUsdPrice, setSolUsdPrice] = useState<number | null>(null);
+    const prevTotalRef = useRef<number | null>(null);
+    const [trend, setTrend] = useState<"up" | "down" | null>(null);
+    const animatedSol = useCountUp(totalSol, 700);
+
+    useEffect(() => {
+        if (totalSol === null) return;
+        const prev = prevTotalRef.current;
+        if (prev !== null && Math.abs(totalSol - prev) > 0.000001) {
+            setTrend(totalSol > prev ? "up" : "down");
+        }
+        prevTotalRef.current = totalSol;
+    }, [totalSol]);
+
+    useEffect(() => {
+        fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
+            .then((r) => r.json())
+            .then((d) => setSolUsdPrice(d?.solana?.usd ?? null))
+            .catch(() => {});
+    }, []);
 
     const links = useMemo(() => {
         const list = [...navLinks];
@@ -71,7 +93,7 @@ export default function Sidebar() {
                 })}
             </nav>
 
-            {/* Portfolio Balance Widget */}
+            {/* Portfolio Value Widget */}
             <div className="p-4 border-t border-card-border/50">
                 <div
                     className="rounded-xl p-4 relative overflow-hidden"
@@ -84,9 +106,31 @@ export default function Sidebar() {
                     {/* Corner glow */}
                     <div className="absolute -top-4 -right-4 w-16 h-16 rounded-full bg-neon-purple/20 blur-xl pointer-events-none" />
                     <div className="relative z-10">
-                        <p className="text-[10px] text-neon-cyan/60 font-bold uppercase tracking-widest mb-1">Portfolio Balance</p>
-                        <p className="text-xl font-bold text-white font-mono">0.00 SOL</p>
-                        <p className="text-[10px] text-text-secondary mt-1">~$0.00 USD</p>
+                        <p className="text-[10px] text-neon-cyan/60 font-bold uppercase tracking-widest mb-1">Holdings Value</p>
+                        <div className="flex items-baseline gap-1.5">
+                            <p className="text-xl font-bold text-white font-mono">
+                                {!publicKey
+                                    ? "— SOL"
+                                    : portfolioLoading
+                                    ? <span className="animate-pulse text-white/30">···</span>
+                                    : animatedSol !== null
+                                    ? `${animatedSol.toFixed(3)} SOL`
+                                    : "— SOL"}
+                            </p>
+                            {trend && (
+                                <span
+                                    className="text-xs font-bold transition-colors"
+                                    style={{ color: trend === "up" ? "#00ff88" : "#ef4444" }}
+                                >
+                                    {trend === "up" ? "▲" : "▼"}
+                                </span>
+                            )}
+                        </div>
+                        <p className="text-[10px] text-text-secondary mt-1">
+                            {animatedSol !== null && solUsdPrice !== null
+                                ? `~$${(animatedSol * solUsdPrice).toFixed(2)} USD`
+                                : "~$— USD"}
+                        </p>
                     </div>
                 </div>
             </div>

@@ -65,6 +65,8 @@ export default function CreatorTradingPage({
   const [slippageBps, setSlippageBps] = useState<number | null>(100); // default 1%
   const { trigger: triggerEffect, portal: tradePortal } = useTradeEffect();
   const prevHolderRankRef = useRef<number | null>(null);
+  const prevPriceRef = useRef<string | null>(null);
+  const [priceFlash, setPriceFlash] = useState<"up" | "down" | null>(null);
   const { authenticated } = useAuth();
   const { watchedHandles, toggle: toggleWatch } = useWatchlist();
   const isWatched = creator ? watchedHandles.has(creator.handle) : false;
@@ -106,6 +108,19 @@ export default function CreatorTradingPage({
       .then(data => { if (data?.solana?.usd) setSolUsdPrice(data.solana.usd) })
       .catch(() => { });
   }, []);
+
+  // Price flash on live update
+  useEffect(() => {
+    if (!price?.pricePerToken) return;
+    const prev = prevPriceRef.current;
+    prevPriceRef.current = price.pricePerToken; // always update ref first
+    if (prev !== null && prev !== price.pricePerToken) {
+      const direction = parseFloat(price.pricePerToken) > parseFloat(prev) ? "up" : "down";
+      setPriceFlash(direction);
+      const t = setTimeout(() => setPriceFlash(null), 600);
+      return () => clearTimeout(t);
+    }
+  }, [price?.pricePerToken]);
 
   // API returns pricePerToken in Lamports. 
   // Formula: (Lamports / 1e9) SOL per share * 1e9 total shares = Market Cap in SOL. 
@@ -438,7 +453,17 @@ export default function CreatorTradingPage({
               {/* Price (top-right) */}
               <div className="sm:text-right flex-shrink-0">
                 <div className="text-[10px] font-bold uppercase tracking-widest text-white/25 mb-0.5">Price / Share</div>
-                <div className="text-2xl font-black font-mono text-neon-cyan leading-none" style={{ textShadow: "0 0 20px rgba(0,242,255,0.35)" }}>
+                <div
+                  className="text-2xl font-black font-mono leading-none transition-colors duration-300"
+                  style={{
+                    color: priceFlash === "up" ? "#00ff88" : priceFlash === "down" ? "#ef4444" : "#00f2ff",
+                    textShadow: priceFlash === "up"
+                      ? "0 0 20px rgba(0,255,136,0.6)"
+                      : priceFlash === "down"
+                      ? "0 0 20px rgba(239,68,68,0.6)"
+                      : "0 0 20px rgba(0,242,255,0.35)",
+                  }}
+                >
                   {price?.pricePerToken
                     ? `${(Number(price.pricePerToken) / 1e9).toFixed(8)}`
                     : creator.ipoPricePerShareLamports
