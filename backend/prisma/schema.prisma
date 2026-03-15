@@ -52,8 +52,8 @@ model Creator {
   discordLink                           String?
   telegramLink                          String?
   communityMinShares                    BigInt?
-  /// "v1" = creator-market (Raydium), "v2" = creator-market-v2 (own AMM)
-  marketProgramVersion                  String                @default("v1")
+  /// "v1" = creator-market (Raydium, legacy), "v2" = creator-market-v2 (own AMM)
+  marketProgramVersion                  String                @default("v2")
   /// Timestamp when the V2 own AMM was activated (activate_amm called successfully)
   ammLiveAt                             DateTime?
   metrics                               CreatorMetrics[]

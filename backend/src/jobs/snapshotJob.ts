@@ -102,8 +102,13 @@ export const snapshotWorker = new Worker(
 
       const excludeWallets: PublicKey[] = [
         new PublicKey(round.creator.walletAddress), // creator treasury
-        raydiumVaultAuthority,                       // Raydium pool vault
+        raydiumVaultAuthority,                       // Raydium pool vault (V1)
       ];
+
+      // Exclude V2 own-AMM pool vault (owner = poolStatePda)
+      if (round.creator.poolStatePda) {
+        excludeWallets.push(new PublicKey(round.creator.poolStatePda));
+      }
 
       // Also exclude vesting vault PDA if creator has vesting
       if (round.creator.vestingAccountPda) {

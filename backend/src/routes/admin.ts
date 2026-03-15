@@ -7,7 +7,7 @@ import { adminCompleteMilestone } from "./milestones";
 import {
   createCreatorToken,
   setIpoPrice,
-  launchIpo,
+  launchIpoV2,
 } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 import { getSolPriceUsd } from "../utils/solPrice";
@@ -217,13 +217,14 @@ export async function adminRoutes(app: FastifyInstance) {
     const endTs = startTs + (durationSeconds || 2 * 60);
 
     try {
-      const result = await launchIpo(creator.walletAddress, startTs, endTs);
+      const result = await launchIpoV2(creator.walletAddress, startTs, endTs);
 
       const updated = await prisma.creator.update({
         where: { id },
         data: {
           status: "IPO_ACTIVE",
           poolStatePda: result.poolStatePda,
+          marketProgramVersion: "v2",
           ipoStartAt: new Date(startTs * 1000),
           ipoEndAt: new Date(endTs * 1000),
         },
