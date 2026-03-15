@@ -17,12 +17,16 @@ import type { WalletContextState } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "./constants";
 import { confirmTransaction } from "./confirmTx";
 
-// Raydium CPMM devnet (same as backend/tests)
-const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey(
+// Both Raydium CPMM versions on devnet
+const OLD_RAYDIUM_CPMM = new PublicKey(
   "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
 );
-const RAYDIUM_AMM_CONFIG = new PublicKey(
-  "9zSzfkYy6awexsHvmggeH36pfVUdDGyCcwmjT3AQPBj6"
+const NEW_RAYDIUM_CPMM = new PublicKey(
+  "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb"
+);
+// New CPMM hardcoded AMM config (used when pool owner = NEW_RAYDIUM_CPMM)
+const NEW_RAYDIUM_AMM_CONFIG = new PublicKey(
+  "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy"
 );
 
 const WSOL_MINT = NATIVE_MINT;
@@ -31,40 +35,61 @@ const DEFAULT_SLIPPAGE_BPS_SELL = 500;
 const POOL_FEE_BPS = 25;
 const CREATOR_TOKEN_DECIMALS = 0;
 
+/**
+ * Read the pool account owner and amm_config from chain.
+ * Raydium CPMM PoolState layout: discriminator(8) | amm_config(32) | ...
+ * Returns the CPMM program ID that owns this pool and the amm_config address.
+ */
+async function resolvePoolProgram(
+  connection: Connection,
+  poolId: PublicKey
+): Promise<{ cpmmProgramId: PublicKey; ammConfig: PublicKey }> {
+  const info = await connection.getAccountInfo(poolId, "confirmed");
+  if (!info) throw new Error(`Pool account ${poolId.toBase58()} not found`);
+
+  const owner = info.owner;
+  if (!owner.equals(OLD_RAYDIUM_CPMM) && !owner.equals(NEW_RAYDIUM_CPMM)) {
+    throw new Error(
+      `Pool ${poolId.toBase58()} is owned by unknown program ${owner.toBase58()}`
+    );
+  }
+
+  // amm_config is stored at offset 8 in PoolState (after 8-byte discriminator)
+  if (info.data.length < 40) {
+    throw new Error("Pool account data too short to read amm_config");
+  }
+  const ammConfig = new PublicKey(info.data.slice(8, 40));
+
+  return { cpmmProgramId: owner, ammConfig };
+}
+
 function deriveRaydiumPdas(
+  cpmmProgramId: PublicKey,
   ammConfig: PublicKey,
+  poolId: PublicKey,
   token0Mint: PublicKey,
   token1Mint: PublicKey
 ) {
   const [authority] = PublicKey.findProgramAddressSync(
     [Buffer.from("vault_and_lp_mint_auth_seed")],
-    RAYDIUM_CPMM_PROGRAM_ID
-  );
-  const [poolState] = PublicKey.findProgramAddressSync(
-    [
-      Buffer.from("pool"),
-      ammConfig.toBuffer(),
-      token0Mint.toBuffer(),
-      token1Mint.toBuffer(),
-    ],
-    RAYDIUM_CPMM_PROGRAM_ID
+    cpmmProgramId
   );
   const [token0Vault] = PublicKey.findProgramAddressSync(
-    [Buffer.from("pool_vault"), poolState.toBuffer(), token0Mint.toBuffer()],
-    RAYDIUM_CPMM_PROGRAM_ID
+    [Buffer.from("pool_vault"), poolId.toBuffer(), token0Mint.toBuffer()],
+    cpmmProgramId
   );
   const [token1Vault] = PublicKey.findProgramAddressSync(
-    [Buffer.from("pool_vault"), poolState.toBuffer(), token1Mint.toBuffer()],
-    RAYDIUM_CPMM_PROGRAM_ID
+    [Buffer.from("pool_vault"), poolId.toBuffer(), token1Mint.toBuffer()],
+    cpmmProgramId
   );
   const [observationState] = PublicKey.findProgramAddressSync(
-    [Buffer.from("observation"), poolState.toBuffer()],
-    RAYDIUM_CPMM_PROGRAM_ID
+    [Buffer.from("observation"), poolId.toBuffer()],
+    cpmmProgramId
   );
-  return { authority, poolState, token0Vault, token1Vault, observationState };
+  return { authority, token0Vault, token1Vault, observationState, ammConfig };
 }
 
-// Swap base in: discriminator + u64 amountIn + u64 amounOutMin (Raydium CPMM)
+// Swap base in: discriminator + u64 amountIn + u64 amountOutMin (Raydium CPMM)
 const SWAP_BASE_IN_DISCRIMINATOR = Buffer.from([
   143, 190, 90, 218, 196, 30, 51, 222,
 ]);
@@ -76,6 +101,7 @@ function encodeU64LE(n: bigint): Buffer {
 }
 
 function makeSwapCpmmBaseInInstruction(
+  cpmmProgramId: PublicKey,
   payer: PublicKey,
   authority: PublicKey,
   configId: PublicKey,
@@ -113,7 +139,7 @@ function makeSwapCpmmBaseInInstruction(
       { pubkey: outputMint, isSigner: false, isWritable: false },
       { pubkey: observationId, isSigner: false, isWritable: true },
     ],
-    programId: RAYDIUM_CPMM_PROGRAM_ID,
+    programId: cpmmProgramId,
     data,
   });
 }
@@ -153,12 +179,8 @@ function computeAmountOutMin(
 }
 
 /**
- * Buy creator tokens with SOL via Raydium CPMM (works on devnet).
- * solAmount: SOL to spend (e.g. 0.1).
- * raydiumPoolId: pool state PDA from creator.raydiumPoolId.
- */
-/**
- * @param slippageBps — slippage in basis points. Pass null for "max" (no protection).
+ * Buy creator tokens with SOL via Raydium CPMM.
+ * Auto-detects whether the pool is on old or new CPMM.
  */
 export async function sendRaydiumBuyTx(
   connection: Connection,
@@ -178,15 +200,15 @@ export async function sendRaydiumBuyTx(
   const poolIdPk = new PublicKey(raydiumPoolId);
   const payer = wallet.publicKey;
 
+  // Detect which CPMM version this pool is on
+  const { cpmmProgramId, ammConfig } = await resolvePoolProgram(connection, poolIdPk);
+
   const creatorIsToken0 =
     creatorMintPk.toBuffer().compare(WSOL_MINT.toBuffer()) < 0;
   const token0Mint = creatorIsToken0 ? creatorMintPk : WSOL_MINT;
   const token1Mint = creatorIsToken0 ? WSOL_MINT : creatorMintPk;
-  const pdas = deriveRaydiumPdas(RAYDIUM_AMM_CONFIG, token0Mint, token1Mint);
 
-  if (!pdas.poolState.equals(poolIdPk)) {
-    throw new Error("Pool ID does not match derived pool for this mint");
-  }
+  const pdas = deriveRaydiumPdas(cpmmProgramId, ammConfig, poolIdPk, token0Mint, token1Mint);
 
   const userWsolAta = getAssociatedTokenAddressSync(
     WSOL_MINT,
@@ -217,9 +239,10 @@ export async function sendRaydiumBuyTx(
   );
 
   const swapIx = makeSwapCpmmBaseInInstruction(
+    cpmmProgramId,
     payer,
     pdas.authority,
-    RAYDIUM_AMM_CONFIG,
+    ammConfig,
     poolIdPk,
     userWsolAta,
     userCreatorAta,
@@ -282,11 +305,8 @@ export async function sendRaydiumBuyTx(
 }
 
 /**
- * Sell creator tokens for SOL via Raydium CPMM (works on devnet).
- * sharesAmount: number of shares (human form, e.g. 1000).
- */
-/**
- * @param slippageBps — slippage in basis points. Pass null for "max" (no protection).
+ * Sell creator tokens for SOL via Raydium CPMM.
+ * Auto-detects whether the pool is on old or new CPMM.
  */
 export async function sendRaydiumSellTx(
   connection: Connection,
@@ -308,15 +328,15 @@ export async function sendRaydiumSellTx(
   const poolIdPk = new PublicKey(raydiumPoolId);
   const payer = wallet.publicKey;
 
+  // Detect which CPMM version this pool is on
+  const { cpmmProgramId, ammConfig } = await resolvePoolProgram(connection, poolIdPk);
+
   const creatorIsToken0 =
     creatorMintPk.toBuffer().compare(WSOL_MINT.toBuffer()) < 0;
   const token0Mint = creatorIsToken0 ? creatorMintPk : WSOL_MINT;
   const token1Mint = creatorIsToken0 ? WSOL_MINT : creatorMintPk;
-  const pdas = deriveRaydiumPdas(RAYDIUM_AMM_CONFIG, token0Mint, token1Mint);
 
-  if (!pdas.poolState.equals(poolIdPk)) {
-    throw new Error("Pool ID does not match derived pool for this mint");
-  }
+  const pdas = deriveRaydiumPdas(cpmmProgramId, ammConfig, poolIdPk, token0Mint, token1Mint);
 
   const userCreatorAta = getAssociatedTokenAddressSync(
     creatorMintPk,
@@ -359,9 +379,10 @@ export async function sendRaydiumSellTx(
   );
 
   const swapIx = makeSwapCpmmBaseInInstruction(
+    cpmmProgramId,
     payer,
     pdas.authority,
-    RAYDIUM_AMM_CONFIG,
+    ammConfig,
     poolIdPk,
     userCreatorAta,
     userWsolAta,

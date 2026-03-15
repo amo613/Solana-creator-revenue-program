@@ -142,7 +142,7 @@ export default function CreatorsPage() {
             {data.creators.map((creator) => {
               const safeHandle = (creator.handle ?? "").trim();
               const displayHandle = safeHandle || "unknown";
-              const rank = (creator as any).rank as number | undefined;
+              const rank = creator.rank as number | undefined;
               const { path: sparkPath, isPositive } = sparklineMap.get(safeHandle) ?? { path: "", isPositive: true };
               const isWatched = watchedHandles.has(safeHandle);
               const metric = creator.metrics?.[0];
@@ -291,9 +291,9 @@ export default function CreatorsPage() {
                             {creator.offeredPct}% float
                           </span>
                         )}
-                        {sort === "volume" && (creator as any).volume7dLamports != null && (
+                        {sort === "volume" && creator.volume7dLamports != null && (
                           <span className="text-[10px] font-mono" style={{ color: "#00f2ff" }}>
-                            {(Number((creator as any).volume7dLamports) / 1e9).toFixed(2)} SOL vol
+                            {(Number(creator.volume7dLamports) / 1e9).toFixed(2)} SOL vol
                           </span>
                         )}
                       </div>
@@ -325,9 +325,9 @@ export default function CreatorsPage() {
                         borderTop: "1px solid rgba(0,242,255,0.08)",
                       }}
                     >
-                      {creator.status === "IPO_ACTIVE" && (creator as any).ipoPricePerShareLamports != null ? (
+                      {creator.status === "IPO_ACTIVE" && creator.ipoPricePerShareLamports != null ? (
                         <span className="text-[10px] font-mono text-white/30">
-                          {(Number((creator as any).ipoPricePerShareLamports) / 1e9).toFixed(6)} SOL / share
+                          {(Number(creator.ipoPricePerShareLamports) / 1e9).toFixed(6)} SOL / share
                         </span>
                       ) : (
                         <span className="text-xs text-white/25">Click to view</span>

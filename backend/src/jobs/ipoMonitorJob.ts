@@ -2,7 +2,7 @@ import { PublicKey, SystemProgram } from "@solana/web3.js";
 import logger from "../config/logger";
 import prisma from "../config/database";
 import { getProvider } from "../config/solana";
-import { getCreatorMarketProgram } from "../services/solanaService";
+import { getCreatorMarketProgram, getCreatorMarketV2Program, endPresaleAndActivateAmmV2 } from "../services/solanaService";
 import { runMigrateToRaydium, splitLpTokens } from "../services/raydiumMigration";
 
 const IPO_MONITOR_INTERVAL_MS = 30_000;
@@ -20,6 +20,8 @@ type PoolStateAccount = {
   presale_complete?: boolean;
   migratedToRaydium?: boolean;
   migrated_to_raydium?: boolean;
+  ammLive?: boolean;
+  amm_live?: boolean;
   raydiumPoolId?: any;
   raydium_pool_id?: any;
   creatorWallet?: any;
@@ -48,6 +50,8 @@ async function runPendingMigrationsOnce(): Promise<void> {
       tokenMint: { not: null },
       poolStatePda: { not: null },
       raydiumPoolId: null,
+      // V2 creators use own AMM — they never get a Raydium pool ID
+      marketProgramVersion: { not: "v2" },
     },
   });
   if (creators.length === 0) return;
@@ -128,67 +132,49 @@ async function checkAndEndIposOnce(): Promise<void> {
   }
 
   const provider = getProvider();
-  const marketProgram = getCreatorMarketProgram(provider);
-  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+
+  // ── V1 treasury config (only needed for V1 creators) ─────────────────────
+  const marketProgramV1 = getCreatorMarketProgram(provider);
+  const [globalConfigPdaV1] = PublicKey.findProgramAddressSync(
     [Buffer.from("global")],
-    marketProgram.programId
+    marketProgramV1.programId
   );
 
-  // Read treasury accounts from on-chain global config to avoid env mismatches.
-  let platformTreasury: PublicKey;
-  let raydiumLiquidityTreasury: PublicKey;
-  try {
-    const globalConfig = (await (marketProgram.account as any).globalConfig.fetch(
-      globalConfigPda
-    )) as {
-      platformTreasury?: any;
-      platform_treasury?: any;
-      raydiumLiquidityTreasury?: any;
-      raydium_liquidity_treasury?: any;
-    };
-    const ptRaw =
-      globalConfig.platformTreasury ?? globalConfig.platform_treasury;
-    if (!ptRaw) {
-      logger.error(
-        "[IpoMonitor] global_config has no platform_treasury configured"
-      );
-      return;
-    }
-    if (typeof ptRaw === "string") {
-      platformTreasury = new PublicKey(ptRaw);
-    } else if (typeof (ptRaw as any).toBase58 === "function") {
-      platformTreasury = new PublicKey((ptRaw as any).toBase58());
-    } else {
-      platformTreasury = new PublicKey(String(ptRaw));
-    }
+  let v1PlatformTreasury: PublicKey | null = null;
+  let v1RaydiumLiquidityTreasury: PublicKey | null = null;
 
-    const rltRaw =
-      globalConfig.raydiumLiquidityTreasury ?? globalConfig.raydium_liquidity_treasury;
-    if (!rltRaw) {
-      logger.error(
-        "[IpoMonitor] global_config has no raydium_liquidity_treasury configured"
-      );
-      return;
+  const hasV1Creators = creators.some(c => (c as any).marketProgramVersion !== "v2");
+  if (hasV1Creators) {
+    try {
+      const globalConfig = (await (marketProgramV1.account as any).globalConfig.fetch(
+        globalConfigPdaV1
+      )) as any;
+      const ptRaw = globalConfig.platformTreasury ?? globalConfig.platform_treasury;
+      const rltRaw = globalConfig.raydiumLiquidityTreasury ?? globalConfig.raydium_liquidity_treasury;
+      if (ptRaw) {
+        v1PlatformTreasury = new PublicKey(
+          typeof ptRaw === "string" ? ptRaw : (ptRaw as any).toBase58()
+        );
+      }
+      if (rltRaw) {
+        v1RaydiumLiquidityTreasury = new PublicKey(
+          typeof rltRaw === "string" ? rltRaw : (rltRaw as any).toBase58()
+        );
+      }
+    } catch (err: any) {
+      logger.error({ err }, "[IpoMonitor] Failed to load V1 GlobalConfig");
     }
-    if (typeof rltRaw === "string") {
-      raydiumLiquidityTreasury = new PublicKey(rltRaw);
-    } else if (typeof (rltRaw as any).toBase58 === "function") {
-      raydiumLiquidityTreasury = new PublicKey((rltRaw as any).toBase58());
-    } else {
-      raydiumLiquidityTreasury = new PublicKey(String(rltRaw));
-    }
-  } catch (err: any) {
-    logger.error(
-      { err },
-      "[IpoMonitor] Failed to load GlobalConfig"
-    );
-    return;
   }
 
   const now = Math.floor(Date.now() / 1000);
 
   for (const creator of creators) {
     if (!creator.poolStatePda) continue;
+
+    const isV2 = (creator as any).marketProgramVersion === "v2";
+    const marketProgram = isV2
+      ? getCreatorMarketV2Program(provider)
+      : marketProgramV1;
 
     const poolStatePda = new PublicKey(creator.poolStatePda);
 
@@ -198,12 +184,9 @@ async function checkAndEndIposOnce(): Promise<void> {
       )) as PoolStateAccount;
 
       const presaleEndRaw = poolState.presaleEndTs ?? poolState.presale_end_ts;
-      const presaleTotalRaw =
-        poolState.presaleTotalShares ?? poolState.presale_total_shares;
-      const presaleSoldRaw =
-        poolState.presaleSharesSold ?? poolState.presale_shares_sold;
-      const presaleComplete =
-        poolState.presaleComplete ?? poolState.presale_complete ?? false;
+      const presaleTotalRaw = poolState.presaleTotalShares ?? poolState.presale_total_shares;
+      const presaleSoldRaw = poolState.presaleSharesSold ?? poolState.presale_shares_sold;
+      const presaleComplete = poolState.presaleComplete ?? poolState.presale_complete ?? false;
 
       const presaleEndTs = asNumber(presaleEndRaw);
       const presaleTotalShares = asBigInt(presaleTotalRaw);
@@ -219,142 +202,129 @@ async function checkAndEndIposOnce(): Promise<void> {
         continue;
       }
 
-      const creatorWalletPk = new PublicKey(creator.walletAddress);
-
       logger.info(
-        "[IpoMonitor] Ending presale for creator %s mint %s poolState %s reason %s",
+        "[IpoMonitor] Ending presale for creator %s mint %s poolState %s version %s reason %s",
         creator.id,
         creator.tokenMint,
         creator.poolStatePda,
+        isV2 ? "v2" : "v1",
         shouldEndBySoldOut ? "sold_out" : "time_elapsed"
       );
 
-      await marketProgram.methods
+      // ── V2 path: end_presale + activate_amm (own AMM, no Raydium) ────────
+      if (isV2) {
+        try {
+          const { endTx, activateTx } = await endPresaleAndActivateAmmV2(
+            creator.walletAddress,
+            creator.poolStatePda
+          );
+          logger.info(
+            "[IpoMonitor] V2 AMM activated for creator %s endTx=%s activateTx=%s",
+            creator.id,
+            endTx,
+            activateTx
+          );
+          await prisma.creator.update({
+            where: { id: creator.id },
+            data: { status: "LISTED", ammLiveAt: new Date() },
+          });
+          logger.info("[IpoMonitor] V2 creator %s → LISTED", creator.id);
+        } catch (err: any) {
+          logger.error({ err }, "[IpoMonitor] V2 end+activate failed for creator %s", creator.id);
+        }
+        continue;
+      }
+
+      // ── V1 path: end_presale + migrate_to_raydium ────────────────────────
+      if (!v1PlatformTreasury || !v1RaydiumLiquidityTreasury) {
+        logger.error("[IpoMonitor] V1 treasuries not loaded, skipping creator %s", creator.id);
+        continue;
+      }
+
+      const creatorWalletPk = new PublicKey(creator.walletAddress);
+
+      await marketProgramV1.methods
         .endPresale()
         .accounts({
           caller: provider.wallet.publicKey,
-          globalConfig: globalConfigPda,
-          platformTreasury,
-          raydiumLiquidityTreasury,
+          globalConfig: globalConfigPdaV1,
+          platformTreasury: v1PlatformTreasury,
+          raydiumLiquidityTreasury: v1RaydiumLiquidityTreasury,
           creatorWallet: creatorWalletPk,
           poolState: poolStatePda,
           systemProgram: SystemProgram.programId,
         })
         .rpc();
 
-      // Run Raydium migration immediately after presale ends (same flow as devnet-e2e Step 8).
       if (!creator.tokenMint) {
         logger.error("[IpoMonitor] Creator has no tokenMint, skipping migration %s", creator.id);
-      } else {
-        try {
-          const creatorMintPk = new PublicKey(creator.tokenMint);
-          const migrateTx = await runMigrateToRaydium(
-            creatorMintPk,
-            poolStatePda,
-            marketProgram,
-            provider,
-            creatorWalletPk
-          );
-          logger.info(
-            "[IpoMonitor] Raydium migration tx for creator %s: %s",
-            creator.id,
-            migrateTx
-          );
-        } catch (migErr: any) {
-          logger.error(
-            { err: migErr },
-            "[IpoMonitor] Raydium migration failed for creator %s",
-            creator.id
-          );
-          // Do not set LISTED if migration failed; next run will retry.
-          continue;
-        }
+        continue;
       }
 
-      // After migration tx is sent, wait for on-chain PoolState to reflect
-      // migrated_to_raydium=true and a non-null Raydium pool id before we
-      // mark the creator as LISTED in the database. This avoids the race
-      // where we read the pre-migration state and persist raydiumPoolId=null.
+      try {
+        const creatorMintPk = new PublicKey(creator.tokenMint);
+        const migrateTx = await runMigrateToRaydium(
+          creatorMintPk,
+          poolStatePda,
+          marketProgramV1,
+          provider,
+          creatorWalletPk
+        );
+        logger.info("[IpoMonitor] Raydium migration tx for creator %s: %s", creator.id, migrateTx);
+      } catch (migErr: any) {
+        logger.error({ err: migErr }, "[IpoMonitor] Raydium migration failed for creator %s", creator.id);
+        continue;
+      }
+
       let raydiumPoolId: string | null = null;
       let migrated = false;
 
       for (let attempt = 0; attempt < 10; attempt++) {
-        const updatedPoolState = (await (marketProgram.account as any).poolState.fetch(
+        const updatedPoolState = (await (marketProgramV1.account as any).poolState.fetch(
           poolStatePda
         )) as PoolStateAccount;
 
-        const raydiumPoolIdRaw =
-          updatedPoolState.raydiumPoolId ?? updatedPoolState.raydium_pool_id;
-        const migratedRaw =
-          updatedPoolState.migratedToRaydium ??
-          updatedPoolState.migrated_to_raydium;
-        migrated =
-          typeof migratedRaw === "boolean" ? migratedRaw : Boolean(migratedRaw);
+        const raydiumPoolIdRaw = updatedPoolState.raydiumPoolId ?? updatedPoolState.raydium_pool_id;
+        const migratedRaw = updatedPoolState.migratedToRaydium ?? updatedPoolState.migrated_to_raydium;
+        migrated = typeof migratedRaw === "boolean" ? migratedRaw : Boolean(migratedRaw);
 
         if (raydiumPoolIdRaw && migrated) {
-          if (typeof raydiumPoolIdRaw === "string") {
-            raydiumPoolId = raydiumPoolIdRaw;
-          } else if (
-            typeof (raydiumPoolIdRaw as any).toBase58 === "function"
-          ) {
-            raydiumPoolId = (raydiumPoolIdRaw as any).toBase58();
-          }
+          raydiumPoolId = typeof raydiumPoolIdRaw === "string"
+            ? raydiumPoolIdRaw
+            : (raydiumPoolIdRaw as any).toBase58?.() ?? null;
           break;
         }
 
-        // Wait 2s before retrying to give the migration transaction time
-        // to land and update the on-chain PoolState.
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       }
 
       if (!migrated || !raydiumPoolId) {
         logger.warn(
-          "[IpoMonitor] Migration tx sent but PoolState not yet migrated for creator %s migratedToRaydium: %s raydiumPoolId: %s",
-          creator.id,
-          migrated,
-          raydiumPoolId
+          "[IpoMonitor] Migration tx sent but PoolState not yet migrated for creator %s",
+          creator.id
         );
-        // Do not flip status to LISTED yet; next job run (or the
-        // catch-up migration) will re-check once the chain is updated.
         continue;
       }
 
       await prisma.creator.update({
         where: { id: creator.id },
-        data: {
-          status: "LISTED",
-          raydiumPoolId,
-        },
+        data: { status: "LISTED", raydiumPoolId },
       });
 
-      logger.info(
-        "[IpoMonitor] Presale ended, migration done, DB updated for creator %s migratedToRaydium: %s raydiumPoolId: %s",
-        creator.id,
-        migrated,
-        raydiumPoolId
-      );
+      logger.info("[IpoMonitor] V1 creator %s → LISTED raydiumPoolId=%s", creator.id, raydiumPoolId);
 
-      // Post-migration: split LP tokens 50/50 between platform and creator
       try {
         await splitLpTokens(
-          new PublicKey(creator.tokenMint!),
+          new PublicKey(creator.tokenMint),
           creatorWalletPk,
           creator.id,
           provider
         );
       } catch (lpErr: any) {
-        logger.error(
-          { err: lpErr },
-          "[IpoMonitor] LP split failed for creator %s — will retry on next run",
-          creator.id
-        );
+        logger.error({ err: lpErr }, "[IpoMonitor] LP split failed for creator %s", creator.id);
       }
     } catch (err: any) {
-      logger.error(
-        { err },
-        "[IpoMonitor] Failed to process creator %s",
-        creator.id
-      );
+      logger.error({ err }, "[IpoMonitor] Failed to process creator %s", creator.id);
     }
   }
 

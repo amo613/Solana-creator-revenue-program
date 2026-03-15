@@ -8,170 +8,121 @@ datasource db {
 }
 
 model Creator {
-  id                          String         @id @default(uuid())
-  handle                      String         @unique
-  walletAddress               String         @unique
-  displayName                 String
-  avatarUrl                   String?
-
-  youtubeChannelId            String?
-  youtubeAccessToken          String?
-  youtubeRefreshToken         String?
-  youtubeTokenExpiry          DateTime?
-  twitchUserId                String?
-  tiktokUserId                String?
-  instagramUserId             String?
-
-  declaredMonthlyRevenueCents BigInt?
-  revenueVerifiedAt           DateTime?
-  revenueVerifiedByAdmin      String?
-  revenueProofUrls            String[]
-
-  offeredPct                  Int?
-  totalShares                 BigInt         @default(1000000000)
-  offeredShares               BigInt?
-  retainedShares              BigInt?
-
-  tokenMint                   String?        @unique
-  poolStatePda                String?
-  raydiumPoolId               String?
-
-  valuationUsd                BigInt?
-  ipoPricePerShareLamports    BigInt?
-
-  status                      CreatorStatus  @default(PENDING_VERIFICATION)
-
-  ipoStartAt                  DateTime?
-  ipoEndAt                    DateTime?
-
-  preLaunchEnabled  Boolean  @default(false)
-  preLaunchAt       DateTime?
-  preLaunchTagline  String?
-
-  // Vesting & tokenomics upgrade fields
-  /// True after the 50/50 LP split post-migration completes — prevents double-transfer on job retries.
-  lpSplitDone           Boolean  @default(false)
-  /// On-chain VestingAccount PDA address (set after initialize_vesting succeeds).
-  vestingAccountPda     String?
+  id                                    String                @id @default(uuid())
+  handle                                String                @unique
+  walletAddress                         String                @unique
+  displayName                           String
+  avatarUrl                             String?
+  youtubeChannelId                      String?
+  twitchUserId                          String?
+  tiktokUserId                          String?
+  instagramUserId                       String?
+  declaredMonthlyRevenueCents           BigInt?
+  revenueVerifiedAt                     DateTime?
+  revenueVerifiedByAdmin                String?
+  revenueProofUrls                      String[]
+  offeredPct                            Int?
+  totalShares                           BigInt                @default(1000000000)
+  offeredShares                         BigInt?
+  retainedShares                        BigInt?
+  tokenMint                             String?               @unique
+  poolStatePda                          String?
+  raydiumPoolId                         String?
+  valuationUsd                          BigInt?
+  ipoPricePerShareLamports              BigInt?
+  status                                CreatorStatus         @default(PENDING_VERIFICATION)
+  ipoStartAt                            DateTime?
+  ipoEndAt                              DateTime?
+  createdAt                             DateTime              @default(now())
+  updatedAt                             DateTime              @updatedAt
+  youtubeAccessToken                    String?
+  youtubeRefreshToken                   String?
+  youtubeTokenExpiry                    DateTime?
+  preLaunchAt                           DateTime?
+  preLaunchEnabled                      Boolean               @default(false)
+  preLaunchTagline                      String?
   /// True for creators onboarded after the vesting upgrade; false = legacy (retained shares liquid).
-  hasVesting            Boolean  @default(false)
+  hasVesting                            Boolean               @default(false)
+  /// True after the 50/50 LP split post-migration completes — prevents double-transfer on job retries.
+  lpSplitDone                           Boolean               @default(false)
+  /// On-chain VestingAccount PDA address (set after initialize_vesting succeeds).
+  vestingAccountPda                     String?
   /// Set to true if the vesting release CPI failed after a dividend FUNDED event — triggers retry job.
-  vestingReleaseFailed  Boolean  @default(false)
-
-  metrics                     CreatorMetrics[]
-  dividendRounds              DividendRound[]
-  // Community links (Discord / Telegram)
-  discordLink                 String?
-  telegramLink                String?
-  communityMinShares          BigInt?
-
-  preLaunchSubscribers        PreLaunchSubscriber[]
-  announcements               CreatorAnnouncement[]
-  milestones                  CreatorMilestone[]
-
-  createdAt                   DateTime       @default(now())
-  updatedAt                   DateTime       @updatedAt
-
+  vestingReleaseFailed                  Boolean               @default(false)
+  discordLink                           String?
+  telegramLink                          String?
+  communityMinShares                    BigInt?
+  /// "v1" = creator-market (Raydium), "v2" = creator-market-v2 (own AMM)
+  marketProgramVersion                  String                @default("v1")
+  /// Timestamp when the V2 own AMM was activated (activate_amm called successfully)
+  ammLiveAt                             DateTime?
+  metrics                               CreatorMetrics[]
+  milestones                            CreatorMilestone[]
+  dividendRounds                        DividendRound[]
+  preLaunchSubscribers                  PreLaunchSubscriber[]
   @@index([status])
   @@index([createdAt])
   @@index([preLaunchEnabled, preLaunchAt])
 }
 
-enum CreatorStatus {
-  PENDING_VERIFICATION
-  REVENUE_VERIFIED
-  VERIFIED_READY_FOR_IPO
-  IPO_ACTIVE
-  LISTED
-  SUSPENDED
-}
-
 model CreatorMetrics {
   id                           String   @id @default(uuid())
   creatorId                    String
-  creator                      Creator  @relation(fields: [creatorId], references: [id])
   snapshotAt                   DateTime @default(now())
-
   platform                     Platform
   subscribers                  BigInt
   avgViews                     BigInt
   avgLikes                     BigInt
   avgComments                  BigInt
   engagementRate               Float
-
   subscriberGrowthPctLastMonth Float?
   influenceScore               Float?
-
-  // Spezifische YouTube Analytics Felder
-  watchTimeHours               Float?
+  cpmUsd                       Float?
   estimatedRevenueUsd          Float?
   rpmUsd                       Float?
-  cpmUsd                       Float?
+  watchTimeHours               Float?
+  creator                      Creator  @relation(fields: [creatorId], references: [id])
 
   @@index([creatorId, snapshotAt])
 }
 
-enum Platform {
-  YOUTUBE
-  TWITCH
-  TIKTOK
-  INSTAGRAM
-}
-
 model DividendRound {
-  id                  String         @id @default(uuid())
+  id                  String          @id @default(uuid())
   creatorId           String
-  creator             Creator        @relation(fields: [creatorId], references: [id])
-
   quarter             Int
   year                Int
   periodStart         DateTime
   periodEnd           DateTime
-
   verifiedRevenueUsdc BigInt?
   payoutPct           Int?
   totalPayoutUsdc     BigInt?
-
   merkleRoot          String?
   merkleTreeIpfsCid   String?
-
   distributorPda      String?
-
-  status              DividendStatus @default(PENDING)
+  status              DividendStatus  @default(PENDING)
   snapshotAt          DateTime?
   fundedAt            DateTime?
   claimStartAt        DateTime?
   claimEndAt          DateTime?
-
+  createdAt           DateTime        @default(now())
   claims              DividendClaim[]
-  createdAt           DateTime       @default(now())
+  creator             Creator         @relation(fields: [creatorId], references: [id])
 
-  @@unique([creatorId, quarter, year])
   @@index([creatorId])
   @@index([status])
-}
-
-enum DividendStatus {
-  PENDING
-  SNAPSHOT_DONE
-  VERIFIED
-  FUNDED
-  CLAIM_EXPIRED
 }
 
 model DividendClaim {
   id              String        @id @default(uuid())
   roundId         String
-  round           DividendRound @relation(fields: [roundId], references: [id])
-
   holderWallet    String
   sharesHeld      BigInt
   claimAmountUsdc BigInt
   merkleProof     Json
-
   claimed         Boolean       @default(false)
   claimedAt       DateTime?
   txSignature     String?
+  round           DividendRound @relation(fields: [roundId], references: [id])
 
   @@unique([roundId, holderWallet])
   @@index([roundId])
@@ -191,30 +142,24 @@ model TradeEvent {
   timestamp     DateTime
 
   @@index([creatorMint, timestamp])
-  @@index([traderWallet])
-}
-
-enum TradePhase {
-  PRESALE
-  BONDING_CURVE
-  RAYDIUM
 }
 
 model PreLaunchSubscriber {
   id               String   @id @default(cuid())
   creatorId        String
-  creator          Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   email            String
   subscribedAt     DateTime @default(now())
   notified24h      Boolean  @default(false)
   notified1h       Boolean  @default(false)
   notifiedLive     Boolean  @default(false)
   unsubscribeToken String   @unique @default(cuid())
+  creator          Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
 
   @@unique([creatorId, email])
   @@index([creatorId])
 }
 
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model Badge {
   id            String    @id @default(cuid())
   walletAddress String
@@ -223,20 +168,9 @@ model Badge {
   awardedAt     DateTime  @default(now())
   metadata      Json?
 
-  @@unique([walletAddress, badgeType, creatorId])
   @@index([walletAddress])
 }
 
-enum BadgeType {
-  EARLY_BACKER
-  DIAMOND_HANDS
-  WHALE
-  DIVIDEND_HUNTER
-  DIVERSIFIED
-  OG
-}
-
-// ─── B1: Watchlist ────────────────────────────────────────────────────────────
 model WatchlistEntry {
   id            String   @id @default(cuid())
   walletAddress String
@@ -247,11 +181,9 @@ model WatchlistEntry {
   @@index([walletAddress])
 }
 
-// ─── B3: Creator Announcements ────────────────────────────────────────────────
 model CreatorAnnouncement {
   id                String   @id @default(cuid())
   creatorId         String
-  creator           Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   title             String
   body              String
   minSharesRequired BigInt?
@@ -260,7 +192,6 @@ model CreatorAnnouncement {
   @@index([creatorId, createdAt])
 }
 
-// ─── B4: Price Alerts ─────────────────────────────────────────────────────────
 model PriceAlert {
   id            String         @id @default(cuid())
   walletAddress String
@@ -276,16 +207,9 @@ model PriceAlert {
   @@index([triggered, creatorMint])
 }
 
-enum AlertDirection {
-  ABOVE
-  BELOW
-}
-
-// ─── Milestones & Community Voting ────────────────────────────────────────────
 model CreatorMilestone {
-  id              String          @id @default(cuid())
+  id              String          @id @default(dbgenerated("(gen_random_uuid())::text"))
   creatorId       String
-  creator         Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   title           String
   description     String?
   metricType      MilestoneMetric
@@ -296,22 +220,68 @@ model CreatorMilestone {
   completedAt     DateTime?
   verifiedByAdmin String?
   createdAt       DateTime        @default(now())
+  creator         Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   votes           MilestoneVote[]
 
   @@index([creatorId, status])
 }
 
 model MilestoneVote {
-  id            String           @id @default(cuid())
+  id            String           @id @default(dbgenerated("(gen_random_uuid())::text"))
   milestoneId   String
-  milestone     CreatorMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
   walletAddress String
   vote          Boolean
   sharesAtVote  BigInt
   createdAt     DateTime         @default(now())
+  milestone     CreatorMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([milestoneId, walletAddress])
   @@index([milestoneId])
+}
+
+
+enum CreatorStatus {
+  PENDING_VERIFICATION
+  VERIFIED_READY_FOR_IPO
+  IPO_ACTIVE
+  LISTED
+  SUSPENDED
+  REVENUE_VERIFIED
+}
+
+enum Platform {
+  YOUTUBE
+  TWITCH
+  TIKTOK
+  INSTAGRAM
+}
+
+enum DividendStatus {
+  PENDING
+  SNAPSHOT_DONE
+  VERIFIED
+  FUNDED
+  CLAIM_EXPIRED
+}
+
+enum TradePhase {
+  PRESALE
+  BONDING_CURVE
+  RAYDIUM
+}
+
+enum BadgeType {
+  EARLY_BACKER
+  DIAMOND_HANDS
+  WHALE
+  DIVIDEND_HUNTER
+  DIVERSIFIED
+  OG
+}
+
+enum AlertDirection {
+  ABOVE
+  BELOW
 }
 
 enum MilestoneMetric {
@@ -328,3 +298,4 @@ enum MilestoneStatus {
   COMPLETED
   FAILED
 }
+

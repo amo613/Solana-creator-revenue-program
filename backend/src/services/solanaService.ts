@@ -25,6 +25,11 @@ export function getCreatorMarketProgram(provider: AnchorProvider): Program {
   return new Program(idl, provider);
 }
 
+export function getCreatorMarketV2Program(provider: AnchorProvider): Program {
+  const idl = require("../idl/creator_market_v2.json");
+  return new Program(idl, provider);
+}
+
 function getDividendDistributorProgram(provider: AnchorProvider): Program {
   const idl = require("../idl/dividend_distributor.json");
   return new Program(idl, provider);
@@ -642,4 +647,274 @@ export async function initializeVesting(
   );
 
   return vestingAccountPda.toBase58();
+}
+
+/**
+ * Launch IPO using creator-market-v2 (own AMM, no Raydium).
+ * Identical to launchIpo but uses V2 seeds (pool_state_v2, global_v2) and V2 program.
+ */
+export async function launchIpoV2(
+  creatorWalletAddress: string,
+  startTs: number,
+  endTs: number
+): Promise<{ poolStatePda: string; tx: string }> {
+  const provider = getProvider();
+  const marketProgram = getCreatorMarketV2Program(provider);
+  const tokenProgram = getTokenFactoryProgram(provider);
+  const admin = getAdminKeypair();
+  const creatorWallet = new PublicKey(creatorWalletAddress);
+
+  const [mintPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("mint"), creatorWallet.toBuffer()],
+    tokenProgram.programId
+  );
+
+  const [creatorProfilePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("creator_profile"), creatorWallet.toBuffer()],
+    tokenProgram.programId
+  );
+
+  const [poolStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool_state_v2"), mintPda.toBuffer()],
+    marketProgram.programId
+  );
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    marketProgram.programId
+  );
+
+  const poolVault = getAssociatedTokenAddressSync(
+    mintPda,
+    poolStatePda,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  const ix1 = await marketProgram.methods
+    .initializeCreator(new BN(startTs), new BN(endTs))
+    .accounts({
+      admin: admin.publicKey,
+      globalConfig: globalConfigPda,
+      creatorProfile: creatorProfilePda,
+      mint: mintPda,
+      poolState: poolStatePda,
+      poolVault,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+
+  const ix2 = await tokenProgram.methods
+    .mintOfferedShares()
+    .accounts({
+      admin: admin.publicKey,
+      config: getTfConfigPda(tokenProgram.programId),
+      creatorProfile: creatorProfilePda,
+      mint: mintPda,
+      destination: poolVault,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+    })
+    .instruction();
+
+  const tx = new Transaction().add(ix1, ix2);
+  const sig = await provider.sendAndConfirm(tx);
+
+  logger.info(`[Solana] launchIpoV2 TX: ${sig}`);
+
+  return {
+    poolStatePda: poolStatePda.toBase58(),
+    tx: sig,
+  };
+}
+
+/**
+ * End presale on V2 pool and activate the own AMM.
+ * Called by ipoMonitorJob after presale ends.
+ */
+export async function endPresaleAndActivateAmmV2(
+  creatorWalletAddress: string,
+  poolStatePda: string
+): Promise<{ endTx: string; activateTx: string }> {
+  const provider = getProvider();
+  const marketProgram = getCreatorMarketV2Program(provider);
+  const admin = getAdminKeypair();
+  const creatorWallet = new PublicKey(creatorWalletAddress);
+  const poolStatePk = new PublicKey(poolStatePda);
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    marketProgram.programId
+  );
+
+  // Read platform treasury from on-chain global config
+  const globalConfig = await (marketProgram.account as any).globalConfig.fetch(globalConfigPda) as any;
+  const ptRaw = globalConfig.platformTreasury ?? globalConfig.platform_treasury;
+  const platformTreasury = new PublicKey(
+    typeof ptRaw === "string" ? ptRaw : (ptRaw as any).toBase58()
+  );
+
+  // Read pool state to get mint and creator wallet
+  const poolState = await (marketProgram.account as any).poolState.fetch(poolStatePk) as any;
+  const mintPk = new PublicKey((poolState.mint as any).toBase58 ? (poolState.mint as any).toBase58() : poolState.mint);
+
+  // end_presale
+  const endTx = await marketProgram.methods
+    .endPresale()
+    .accounts({
+      caller: admin.publicKey,
+      globalConfig: globalConfigPda,
+      platformTreasury,
+      creatorWallet,
+      poolState: poolStatePk,
+      systemProgram: SystemProgram.programId,
+    })
+    .rpc({ commitment: "confirmed" });
+
+  logger.info(`[Solana] endPresaleV2 TX: ${endTx}`);
+
+  // pool_vault = ATA(mint, pool_state_v2)
+  const poolVault = getAssociatedTokenAddressSync(
+    mintPk,
+    poolStatePk,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  // Release 5% reserve tokens: reserve_vault (tf_config PDA) → pool_vault
+  // Mirrors V1 flow where backend calls release_reserve_vault before migrate_to_raydium.
+  // destination_owner = poolStatePk so tokens land directly in pool_vault.
+  try {
+    const tokenProgram = getTokenFactoryProgram(provider);
+    const tfConfigPda = getTfConfigPda(tokenProgram.programId);
+
+    const [creatorProfilePda] = PublicKey.findProgramAddressSync(
+      [Buffer.from("creator_profile"), creatorWallet.toBuffer()],
+      tokenProgram.programId
+    );
+
+    const reserveVault = getAssociatedTokenAddressSync(
+      mintPk,
+      tfConfigPda,
+      true,
+      TOKEN_2022_PROGRAM_ID
+    );
+
+    const releaseTx = await tokenProgram.methods
+      .releaseReserveVault()
+      .accounts({
+        admin: admin.publicKey,
+        config: tfConfigPda,
+        creatorProfile: creatorProfilePda,
+        mint: mintPk,
+        reserveVault,
+        destinationOwner: poolStatePk,
+        destination: poolVault,
+        token2022Program: TOKEN_2022_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc({ commitment: "confirmed" });
+
+    logger.info(`[Solana] releaseReserveVault → pool_vault TX: ${releaseTx}`);
+  } catch (err: any) {
+    // Reserve vault may already be empty (e.g. legacy creator or already released)
+    logger.warn(`[Solana] releaseReserveVault skipped: ${err?.message}`);
+  }
+
+  // activate_amm
+  const activateTx = await marketProgram.methods
+    .activateAmm()
+    .accounts({
+      caller: admin.publicKey,
+      poolState: poolStatePk,
+      poolVault,
+    })
+    .rpc({ commitment: "confirmed" });
+
+  logger.info(`[Solana] activateAmmV2 TX: ${activateTx}`);
+
+  return { endTx, activateTx };
+}
+
+/**
+ * Reads on-chain PoolState for a creator's mint and returns fee earnings.
+ * Tries V2 seeds first (pool_state_v2, V2 program — real trading fees).
+ * Falls back to V1 seeds (pool_state, V1 program — tradingFeesEarned always 0
+ * because Raydium collectCreatorFee never worked).
+ * Returns 0 for both if no PoolState exists yet (pre-IPO creator).
+ */
+export async function getPoolStateEarnings(
+  mintAddress: string
+): Promise<{ presaleSolRaised: number; tradingFeesEarned: number }> {
+  const provider = getProvider();
+  const mintPk = new PublicKey(mintAddress);
+
+  // Try V2 first — these creators have real on-chain trading fee accumulation
+  try {
+    const v2Program = getCreatorMarketV2Program(provider);
+    const [poolStatePda] = PublicKey.findProgramAddressSync(
+      [Buffer.from("pool_state_v2"), mintPk.toBuffer()],
+      v2Program.programId
+    );
+    const poolState = await (v2Program.account as any).poolState.fetch(poolStatePda);
+    return {
+      presaleSolRaised: Number(poolState.presaleSolRaised) / 1e9,
+      tradingFeesEarned: Number(poolState.creatorRevenueAccumulated) / 1e9,
+    };
+  } catch {
+    // Not a V2 creator — fall through to V1
+  }
+
+  // V1 fallback — trading fees were never collectible via Raydium, always 0
+  try {
+    const v1Program = getCreatorMarketProgram(provider);
+    const [poolStatePda] = PublicKey.findProgramAddressSync(
+      [Buffer.from("pool_state"), mintPk.toBuffer()],
+      v1Program.programId
+    );
+    const poolState = await (v1Program.account as any).poolState.fetch(poolStatePda);
+    return {
+      presaleSolRaised: Number(poolState.presaleSolRaised) / 1e9,
+      tradingFeesEarned: 0, // Raydium fees never worked — always 0
+    };
+  } catch {
+    // Account doesn't exist yet (pre-IPO)
+    return { presaleSolRaised: 0, tradingFeesEarned: 0 };
+  }
+}
+
+/**
+ * One-time bootstrap: initialize the V2 GlobalConfig PDA on-chain.
+ * Must be called once before any creator can launch on V2.
+ */
+export async function initializeGlobalV2(
+  platformTreasuryAddress: string,
+  feeBasisPoints: number = 100
+): Promise<string> {
+  const provider = getProvider();
+  const marketProgram = getCreatorMarketV2Program(provider);
+  const admin = getAdminKeypair();
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    marketProgram.programId
+  );
+
+  const platformTreasury = new PublicKey(platformTreasuryAddress);
+
+  const tx = await marketProgram.methods
+    .initializeGlobal(new BN(feeBasisPoints))
+    .accounts({
+      admin: admin.publicKey,
+      platformTreasury,
+      globalConfig: globalConfigPda,
+      systemProgram: SystemProgram.programId,
+    })
+    .signers([admin])
+    .rpc({ commitment: "confirmed" });
+
+  logger.info(`[Solana] initializeGlobalV2 TX: ${tx}`);
+  return tx;
 }

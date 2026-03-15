@@ -16,7 +16,7 @@ use crate::state::{GlobalConfig, PoolState};
 const TF_CONFIG_SEED_EXTERN: &[u8] = b"tf_config";
 
 #[cfg(feature = "devnet")]
-pub const RAYDIUM_CPMM_PROGRAM: &str = "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW";
+pub const RAYDIUM_CPMM_PROGRAM: &str = "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb";
 #[cfg(not(feature = "devnet"))]
 pub const RAYDIUM_CPMM_PROGRAM: &str = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C";
 

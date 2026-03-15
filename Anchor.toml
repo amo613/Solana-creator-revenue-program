@@ -5,12 +5,14 @@ skip-lint = false
 [programs.localnet]
 token_factory = "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
 creator_market = "CEKhhXWgi1pKrEpkr5MC8jpv1xn3FmWBRyeveYarTDrT"
+creator_market_v2 = "5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED"
 dividend_distributor = "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"
 vesting = "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt"
 
 [programs.devnet]
 token_factory = "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
 creator_market = "CEKhhXWgi1pKrEpkr5MC8jpv1xn3FmWBRyeveYarTDrT"
+creator_market_v2 = "5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED"
 dividend_distributor = "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"
 vesting = "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt"
 

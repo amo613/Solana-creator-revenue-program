@@ -18,9 +18,10 @@ import {
 import { voteMilestone } from "@/lib/api";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTokenUrl } from "@/lib/explorer";
-import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
+import { sendBuyPresaleTx, sendBuyPresaleTxV2 } from "@/lib/solana/buyPresale";
 import { sendJupiterBuyTx, sendJupiterSellTx } from "@/lib/solana/jupiterSwap";
 import { sendRaydiumBuyTx, sendRaydiumSellTx } from "@/lib/solana/raydiumSwap";
+import { sendAmmBuyTx, sendAmmSellTx } from "@/lib/solana/ammSwap";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { TOKEN_2022_PROGRAM_ID } from "@/lib/solana/constants";
@@ -155,7 +156,10 @@ export default function CreatorTradingPage({
     setIpoSuccessSig(null);
     setIpoBuying(true);
     try {
-      const sig = await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
+      const isV2 = creator.marketProgramVersion === "v2";
+      const sig = isV2
+        ? await sendBuyPresaleTxV2(connection, wallet, creator.tokenMint, numShares)
+        : await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
       setIpoSuccessSig(sig);
       setIpoAmount("");
       triggerEffect("buy", `✅ +${numShares.toLocaleString()} IPO Shares confirmed`, sig);
@@ -174,7 +178,16 @@ export default function CreatorTradingPage({
     setAmmSig(null);
     setAmmLoading("buy");
     try {
-      const sig = creator.raydiumPoolId
+      const sig = creator.marketProgramVersion === "v2"
+        ? await sendAmmBuyTx(
+          connection,
+          wallet,
+          creator.tokenMint,
+          creator.poolStatePda ?? null,
+          solAmount,
+          slippageBps ?? undefined
+        )
+        : creator.raydiumPoolId
         ? await sendRaydiumBuyTx(
           connection,
           wallet,
@@ -215,7 +228,16 @@ export default function CreatorTradingPage({
     setAmmSig(null);
     setAmmLoading("sell");
     try {
-      const sig = creator.raydiumPoolId
+      const sig = creator.marketProgramVersion === "v2"
+        ? await sendAmmSellTx(
+          connection,
+          wallet,
+          creator.tokenMint,
+          creator.poolStatePda ?? null,
+          numShares,
+          slippageBps ?? undefined
+        )
+        : creator.raydiumPoolId
         ? await sendRaydiumSellTx(
           connection,
           wallet,
@@ -261,14 +283,39 @@ export default function CreatorTradingPage({
       const decimals = info.value.decimals;
       setTokenDecimals(decimals);
       const shares = Number(raw) / 10 ** decimals;
-      if (shares > 0) {
-        // Account for 1% transfer fee: selling "max" means the on-chain
-        // transfer deducts 1%, so we reduce by 1% to avoid "insufficient balance" errors
-        const sellable = Math.floor(shares * 0.99 * 100) / 100;
-        setUserSellBalanceShares(shares);
+      if (shares <= 0) {
+        setAmmError("You have no shares to sell.");
+        return;
+      }
+      setUserSellBalanceShares(shares);
+
+      // For V2 AMM: cap sell by real_sol_reserves to avoid on-chain overflow
+      let sellable = Math.floor(shares * 0.99);
+      if (creator.marketProgramVersion === "v2" && creator.poolStatePda) {
+        try {
+          const { AnchorProvider, Program } = await import("@coral-xyz/anchor");
+          const idl = (await import("@/lib/idl/creator_market_v2.json")).default;
+          const V2_PROGRAM_ID = new PublicKey("5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED");
+          const adapted = { publicKey: wallet.publicKey, signTransaction: wallet.signTransaction!, signAllTransactions: wallet.signAllTransactions! } as any;
+          const provider = new AnchorProvider(connection, adapted, {});
+          const program = new Program(idl as any, provider) as any;
+          const ps = await program.account.poolState.fetch(new PublicKey(creator.poolStatePda));
+          const vSol = BigInt(ps.virtualSolReserves.toString());
+          const vTok = BigInt(ps.virtualTokenReserves.toString());
+          const rSol = BigInt(ps.realSolReserves.toString());
+          if (vSol > rSol) {
+            const maxByLiquidity = Number((rSol * vTok) / (vSol - rSol));
+            sellable = Math.min(sellable, Math.floor(maxByLiquidity * 0.99));
+          } else {
+            sellable = 0;
+          }
+        } catch (_) { /* fallback to balance-based max */ }
+      }
+
+      if (sellable > 0) {
         setAmmSellAmount(String(sellable));
       } else {
-        setAmmError("You have no shares to sell.");
+        setAmmError("Pool has insufficient SOL liquidity to buy back tokens right now.");
       }
     } catch (e: any) {
       setAmmError(e?.message ?? "Could not load balance. Do you hold this token?");
@@ -476,17 +523,17 @@ export default function CreatorTradingPage({
           </div>
 
           {/* IPO Progress bar (if active) */}
-          {creator.status === "IPO_ACTIVE" && (creator as any).presaleProgressPct != null && (
+          {creator.status === "IPO_ACTIVE" && creator.presaleProgressPct != null && (
             <div className="relative z-10 px-6 pt-4">
               <div className="flex items-center justify-between text-[10px] mb-1.5">
                 <span className="font-bold uppercase tracking-widest text-neon-green/70">IPO Progress</span>
-                <span className="font-mono text-white/40">{Math.round((creator as any).presaleProgressPct)}% sold</span>
+                <span className="font-mono text-white/40">{Math.round(creator.presaleProgressPct)}% sold</span>
               </div>
               <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
                 <div
                   className="h-full rounded-full transition-all duration-500"
                   style={{
-                    width: `${Math.min(100, (creator as any).presaleProgressPct)}%`,
+                    width: `${Math.min(100, creator.presaleProgressPct)}%`,
                     background: "linear-gradient(90deg, #00ff88, #00c853)",
                     boxShadow: "0 0 8px rgba(0,255,136,0.5)",
                   }}
@@ -704,8 +751,9 @@ export default function CreatorTradingPage({
             <div className="divide-y divide-white/[0.04]">
               {milestonesData.milestones.map((m) => {
                 const yesShares = Number(m.yesShares);
-                const circulatingEst = 1_000_000_000 * 0.1; // rough display threshold (10% of supply = public float est)
-                const progressPct = Math.min(100, (yesShares / (circulatingEst * 0.51)) * 100);
+                const circulating = Number(milestonesData.circulatingSupply ?? 0);
+                const threshold51 = circulating > 0 ? circulating * 0.51 : 1;
+                const progressPct = Math.min(100, (yesShares / threshold51) * 100);
                 const deadlineDate = new Date(m.deadline);
                 const isPast = deadlineDate < new Date();
                 const statusColor: Record<string, string> = {

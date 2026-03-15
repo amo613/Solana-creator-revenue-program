@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useAuth, useCreatorMe, useAnnouncements, useMilestones } from "@/lib/hooks";
+import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 
@@ -90,6 +90,20 @@ export default function CreatorDashboardPage() {
 
   // Milestones
   const { data: milestonesData, refetch: refetchMilestones } = useMilestones(creator?.handle ?? null);
+
+  // Fee earnings
+  const creatorExists = !!creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED");
+  const { data: earnings, loading: earningsLoading } = useCreatorEarnings(creatorExists);
+  const [solUsdPrice, setSolUsdPrice] = useState<number | null>(null);
+  useEffect(() => {
+    fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
+      .then((r) => r.json())
+      .then((d) => setSolUsdPrice(d?.solana?.usd ?? null))
+      .catch(() => {});
+  }, []);
+  const animatedIpo = useCountUp(earnings?.ipoEarnedSol ?? null, 800);
+  const animatedTrading = useCountUp(earnings?.tradingFeesEarned ?? null, 800);
+  const animatedTotal = useCountUp(earnings?.totalEarnedSol ?? null, 900);
   const [msTitle, setMsTitle] = useState("");
   const [msDesc, setMsDesc] = useState("");
   const [msMetric, setMsMetric] = useState("SUBSCRIBERS");
@@ -101,11 +115,11 @@ export default function CreatorDashboardPage() {
   // Populate community link fields from existing creator data when loaded
   useEffect(() => {
     if (!creator) return;
-    setDiscordLink((creator as any).discordLink ?? "");
-    setTelegramLink((creator as any).telegramLink ?? "");
+    setDiscordLink(creator.discordLink ?? "");
+    setTelegramLink(creator.telegramLink ?? "");
     setCommunityMinShares(
-      (creator as any).communityMinShares != null
-        ? String((creator as any).communityMinShares)
+      creator.communityMinShares != null
+        ? String(creator.communityMinShares)
         : ""
     );
   }, [creator?.id]);
@@ -391,6 +405,99 @@ export default function CreatorDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* ── Fee Earnings ────────────────────────────────────────────────────── */}
+      {creatorExists && (
+        <div className="rounded-2xl mt-6 p-5 relative overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(0,242,255,0.1)" }}>
+          {/* Corner glow */}
+          <div className="absolute -top-6 -right-6 w-24 h-24 rounded-full bg-neon-cyan/10 blur-2xl pointer-events-none" />
+          <div className="relative z-10">
+            <div className="flex items-center gap-2 mb-4">
+              <span className="material-symbols-outlined text-[18px] text-neon-cyan/70">payments</span>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Fee Earnings</span>
+            </div>
+
+            {/* 3 stat cards */}
+            <div className="grid grid-cols-3 gap-3 mb-4">
+              {/* IPO Proceeds */}
+              <div
+                className="rounded-xl p-3.5 relative overflow-hidden group cursor-default"
+                style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.15)" }}
+                title="You received 95% of all IPO presale proceeds. Platform kept 2.5%, and 2.5% seeded your Raydium pool."
+              >
+                <p className="text-[10px] font-bold uppercase tracking-widest text-neon-cyan/50 mb-1">IPO Proceeds</p>
+                <p className="text-lg font-bold font-mono text-white">
+                  {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
+                    : animatedIpo !== null ? `${animatedIpo.toFixed(4)} SOL` : "— SOL"}
+                </p>
+                {solUsdPrice && animatedIpo !== null && (
+                  <p className="text-[10px] text-white/30 mt-0.5">~${(animatedIpo * solUsdPrice).toFixed(0)} USD</p>
+                )}
+                {earnings && earnings.totalEarnedSol > 0 && (
+                  <p className="text-[10px] text-neon-cyan/40 mt-1">
+                    {((earnings.ipoEarnedSol / earnings.totalEarnedSol) * 100).toFixed(1)}% of total
+                  </p>
+                )}
+              </div>
+
+              {/* Trading Fees */}
+              <div
+                className="rounded-xl p-3.5 relative overflow-hidden group cursor-default"
+                style={{ background: "rgba(139,92,246,0.04)", border: "1px solid rgba(139,92,246,0.15)" }}
+                title="50% of all Raydium pool trading fees flow to you automatically as your token trades."
+              >
+                <p className="text-[10px] font-bold uppercase tracking-widest text-neon-purple/50 mb-1">Trading Fees</p>
+                <p className="text-lg font-bold font-mono text-white">
+                  {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
+                    : animatedTrading !== null ? `${animatedTrading.toFixed(4)} SOL` : "— SOL"}
+                </p>
+                {solUsdPrice && animatedTrading !== null && (
+                  <p className="text-[10px] text-white/30 mt-0.5">~${(animatedTrading * solUsdPrice).toFixed(0)} USD</p>
+                )}
+                {earnings && earnings.tradingFeesEarned === 0 && (
+                  <p className="text-[10px] text-white/20 mt-1">Accumulates as token trades</p>
+                )}
+              </div>
+
+              {/* Total */}
+              <div
+                className="rounded-xl p-3.5 relative overflow-hidden"
+                style={{ background: "rgba(12,12,24,0.8)", border: "1px solid transparent", backgroundClip: "padding-box", boxShadow: "0 0 0 1px rgba(0,242,255,0.2), 0 0 20px rgba(0,242,255,0.04)" }}
+              >
+                <div className="absolute -top-3 -right-3 w-12 h-12 rounded-full bg-neon-cyan/10 blur-xl pointer-events-none" />
+                <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Total Earned</p>
+                <p className="text-xl font-bold font-mono text-white">
+                  {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
+                    : animatedTotal !== null ? `${animatedTotal.toFixed(4)} SOL` : "— SOL"}
+                </p>
+                {solUsdPrice && animatedTotal !== null && (
+                  <p className="text-[10px] text-white/30 mt-0.5">~${(animatedTotal * solUsdPrice).toFixed(0)} USD</p>
+                )}
+                <p className="text-[10px] text-white/20 mt-1">↑ lifetime</p>
+              </div>
+            </div>
+
+            {/* Split bar */}
+            {earnings && earnings.totalEarnedSol > 0 && (
+              <div className="space-y-1.5">
+                <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.05)" }}>
+                  <div
+                    className="h-full rounded-full transition-all duration-700 ease-out"
+                    style={{
+                      width: `${(earnings.ipoEarnedSol / earnings.totalEarnedSol) * 100}%`,
+                      background: "linear-gradient(90deg, #00f2ff, #8B5CF6)",
+                    }}
+                  />
+                </div>
+                <div className="flex items-center gap-4 text-[10px] text-white/30">
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#00f2ff" }} />IPO</span>
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#8B5CF6" }} />Trading Fees</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Announcements Panel ─────────────────────────────────────────────── */}
       {creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED") && (

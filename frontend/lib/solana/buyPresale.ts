@@ -1,12 +1,14 @@
-import { Connection, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { AnchorProvider, Program, BN } from "@coral-xyz/anchor";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { CREATOR_MARKET_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getPlatformTreasuryPubkey } from "./constants";
+import { getAssociatedTokenAddressSync, createAssociatedTokenAccountInstruction } from "@solana/spl-token";
+import { CREATOR_MARKET_PROGRAM_ID, CREATOR_MARKET_V2_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getPlatformTreasuryPubkey } from "./constants";
 import { confirmTransaction } from "./confirmTx";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import creatorMarketIdl from "@/lib/idl/creator_market.json";
+import creatorMarketV2Idl from "@/lib/idl/creator_market_v2.json";
 
 const IDL = creatorMarketIdl as any;
+const IDL_V2 = creatorMarketV2Idl as any;
 
 export function getCreatorMarketProgram(connection: Connection, wallet: WalletContextState) {
   if (!wallet.publicKey) throw new Error("Wallet not connected");
@@ -74,9 +76,108 @@ export async function sendBuyPresaleTx(
   mintAddress: string,
   tokensToBuy: number
 ): Promise<string> {
+  if (!wallet.publicKey) throw new Error("Wallet not connected");
+  if (!wallet.sendTransaction) throw new Error("Wallet does not support sendTransaction");
   const ix = await buildBuyPresaleInstruction(connection, wallet, mintAddress, tokensToBuy);
-  const tx = new Transaction().add(ix);
+  const tx = new Transaction();
+  tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }));
+  tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }));
+  tx.add(ix);
+  // Explicitly set feePayer + recentBlockhash so Solflare can correctly
+  // identify the network and avoid a false "mainnet mismatch" error.
+  tx.feePayer = wallet.publicKey;
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
   const sig = await wallet.sendTransaction!(tx, connection, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 });
+  await confirmTransaction(connection, sig);
+  return sig;
+}
+
+// ── V2 variant ───────────────────────────────────────────────────────────────
+
+function getCreatorMarketV2Program(connection: Connection, wallet: WalletContextState) {
+  if (!wallet.publicKey) throw new Error("Wallet not connected");
+  if (!wallet.signTransaction) throw new Error("Wallet does not support signTransaction");
+  const provider = new AnchorProvider(connection, wallet as any, { commitment: "confirmed" });
+  return new Program(IDL_V2, provider);
+}
+
+/**
+ * Buy creator shares during the V2 presale/IPO at fixed price.
+ * Uses pool_state_v2 / global_v2 seeds and the V2 program ID.
+ */
+export async function sendBuyPresaleTxV2(
+  connection: Connection,
+  wallet: WalletContextState,
+  mintAddress: string,
+  tokensToBuy: number
+): Promise<string> {
+  if (!wallet.publicKey) throw new Error("Wallet not connected");
+  if (!wallet.sendTransaction) throw new Error("Wallet does not support sendTransaction");
+
+  const mint = new PublicKey(mintAddress);
+  const buyer = wallet.publicKey;
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    CREATOR_MARKET_V2_PROGRAM_ID
+  );
+  const [poolStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool_state_v2"), mint.toBuffer()],
+    CREATOR_MARKET_V2_PROGRAM_ID
+  );
+  const poolVault = getAssociatedTokenAddressSync(
+    mint,
+    poolStatePda,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+  const buyerTokenAccount = getAssociatedTokenAddressSync(
+    mint,
+    buyer,
+    true,
+    TOKEN_2022_PROGRAM_ID
+  );
+
+  // Check if buyer's ATA exists — this getAccountInfo call also gives Solflare
+  // the devnet RPC context it needs to correctly identify the network.
+  const buyerAtaInfo = await connection.getAccountInfo(buyerTokenAccount);
+
+  const program = getCreatorMarketV2Program(connection, wallet) as any;
+  const ix = await program.methods
+    .buyPresale(new BN(tokensToBuy))
+    .accounts({
+      buyer,
+      globalConfig: globalConfigPda,
+      poolState: poolStatePda,
+      mint,
+      poolVault,
+      buyerTokenAccount,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: new PublicKey("11111111111111111111111111111111"),
+    })
+    .instruction();
+
+  const tx = new Transaction();
+  tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }));
+  tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }));
+  if (!buyerAtaInfo) {
+    tx.add(
+      createAssociatedTokenAccountInstruction(
+        buyer, buyerTokenAccount, buyer, mint, TOKEN_2022_PROGRAM_ID
+      )
+    );
+  }
+  tx.add(ix);
+  tx.feePayer = buyer;
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  const sig = await wallet.sendTransaction!(tx, connection, {
+    skipPreflight: false,
+    preflightCommitment: "confirmed",
+    maxRetries: 3,
+  });
   await confirmTransaction(connection, sig);
   return sig;
 }

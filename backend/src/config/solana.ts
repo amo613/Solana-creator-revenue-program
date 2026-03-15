@@ -35,6 +35,7 @@ function parseProgramId(envKey: string): PublicKey {
 let _programIds: {
   tokenFactory: PublicKey;
   creatorMarket: PublicKey;
+  creatorMarketV2: PublicKey | null;
   dividendDistributor: PublicKey;
   vesting: PublicKey;
 } | null = null;
@@ -44,6 +45,9 @@ function getProgramIds() {
     _programIds = {
       tokenFactory: parseProgramId("TOKEN_FACTORY_PROGRAM_ID"),
       creatorMarket: parseProgramId("CREATOR_MARKET_PROGRAM_ID"),
+      creatorMarketV2: process.env.CREATOR_MARKET_V2_PROGRAM_ID
+        ? new PublicKey(process.env.CREATOR_MARKET_V2_PROGRAM_ID)
+        : null,
       dividendDistributor: parseProgramId("DIVIDEND_DISTRIBUTOR_PROGRAM_ID"),
       vesting: parseProgramId("VESTING_PROGRAM_ID"),
     };
@@ -57,6 +61,9 @@ const programIds = {
   },
   get creatorMarket() {
     return getProgramIds().creatorMarket;
+  },
+  get creatorMarketV2() {
+    return getProgramIds().creatorMarketV2;
   },
   get dividendDistributor() {
     return getProgramIds().dividendDistributor;

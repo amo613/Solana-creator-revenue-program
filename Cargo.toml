@@ -2,6 +2,7 @@
 members = [
     "programs/token-factory",
     "programs/creator-market",
+    "programs/creator-market-v2",
     "programs/dividend-distributor",
     "programs/vesting"
 ]

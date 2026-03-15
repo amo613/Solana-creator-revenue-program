@@ -4,7 +4,7 @@ import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
-import { setIpoPrice, launchIpo, createCreatorToken, initializeVesting } from "../services/solanaService";
+import { setIpoPrice, launchIpo, launchIpoV2, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
@@ -963,7 +963,7 @@ export async function creatorRoutes(app: FastifyInstance) {
       const endTs = startTs + (durationSeconds || 2 * 60);
 
       try {
-        const result = await launchIpo(creator.walletAddress, startTs, endTs);
+        const result = await launchIpoV2(creator.walletAddress, startTs, endTs);
 
         const updated = await prisma.creator.update({
           where: { id },
@@ -972,6 +972,7 @@ export async function creatorRoutes(app: FastifyInstance) {
             ipoStartAt: new Date(startTs * 1000),
             ipoEndAt: new Date(endTs * 1000),
             poolStatePda: result.poolStatePda,
+            marketProgramVersion: "v2",
           },
         });
 
@@ -1157,6 +1158,44 @@ export async function creatorRoutes(app: FastifyInstance) {
 
       await prisma.creatorAnnouncement.delete({ where: { id: announcementId } });
       return { success: true };
+    }
+  );
+
+  // GET /api/creators/earnings — creator fee earnings (IPO proceeds + trading fees)
+  app.get(
+    "/earnings",
+    { preHandler: requireWalletAuth },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const creator = await prisma.creator.findUnique({
+        where: { walletAddress: req.wallet },
+        select: {
+          tokenMint: true,
+        },
+      });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+
+      if (!creator.tokenMint) {
+        return {
+          presaleSolRaised: 0,
+          ipoEarnedSol: 0,
+          tradingFeesEarned: 0,
+          totalEarnedSol: 0,
+        };
+      }
+
+      // Both IPO proceeds and trading fees come from on-chain pool state.
+      // V2: tradingFeesEarned is real (0.5% per trade, accumulated on-chain).
+      const { presaleSolRaised, tradingFeesEarned } = await getPoolStateEarnings(creator.tokenMint);
+      const ipoEarnedSol = presaleSolRaised * 0.95;
+      const totalEarnedSol = ipoEarnedSol + tradingFeesEarned;
+
+      return {
+        presaleSolRaised,
+        ipoEarnedSol,
+        tradingFeesEarned,
+        totalEarnedSol,
+      };
     }
   );
 

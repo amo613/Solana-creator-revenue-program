@@ -1,0 +1,23 @@
+[package]
+name = "creator-market-v2"
+version = "0.1.0"
+description = "Creator Economy market v2 — own AMM, no Raydium dependency"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "creator_market_v2"
+
+[features]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+default = []
+
+[dependencies]
+anchor-lang = { version = "0.30.1", features = ["init-if-needed"] }
+anchor-spl = { version = "0.30.1", features = ["token_2022", "token_2022_extensions", "associated_token"] }
+spl-token-2022 = { version = "3", features = ["no-entrypoint"] }
+token-factory = { path = "../token-factory", features = ["cpi"] }

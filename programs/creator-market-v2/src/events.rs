@@ -1,0 +1,39 @@
+use anchor_lang::prelude::*;
+
+#[event]
+pub struct PresaleBuyEvent {
+    pub buyer: Pubkey,
+    pub mint: Pubkey,
+    pub tokens_bought: u64,
+    pub sol_paid: u64,
+    pub remaining_presale_shares: u64,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct PresaleEndedEvent {
+    pub mint: Pubkey,
+    pub total_sol_raised: u64,
+    pub total_shares_sold: u64,
+    pub amm_sol_liquidity: u64,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct AmmActivatedEvent {
+    pub mint: Pubkey,
+    pub real_token_reserves: u64,
+    pub real_sol_reserves: u64,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct TradeEvent {
+    pub trader: Pubkey,
+    pub mint: Pubkey,
+    pub is_buy: bool,
+    pub token_amount: u64,
+    pub sol_amount: u64,
+    pub price_per_token: u64,
+    pub timestamp: i64,
+}

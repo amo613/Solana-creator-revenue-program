@@ -260,12 +260,13 @@ export default function TradingPanel({
                   Amount (shares)
                 </label>
                 <input
-                  type="number"
-                  placeholder="100,000"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="100000"
                   className="input"
                   value={ipoAmount}
                   onChange={(e) => setIpoAmount(e.target.value)}
-                  min={1}
                 />
               </div>
               {(() => {
@@ -372,7 +373,9 @@ export default function TradingPanel({
                   </div>
                   <div className="relative">
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
+                      pattern="[0-9]*\.?[0-9]*"
                       value={ammBuyAmount}
                       onChange={(e) => setAmmBuyAmount(e.target.value)}
                       placeholder="0.00"
@@ -402,7 +405,9 @@ export default function TradingPanel({
                   </div>
                   <div className="relative">
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
                       value={ammSellAmount}
                       onChange={(e) => setAmmSellAmount(e.target.value)}
                       placeholder="0"

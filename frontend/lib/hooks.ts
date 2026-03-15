@@ -589,7 +589,7 @@ export function usePortfolioStats(wallet: string | null) {
 
 // Milestones
 export function useMilestones(handle: string | null) {
-  const [data, setData] = useState<{ milestones: api.MilestoneData[] } | null>(null);
+  const [data, setData] = useState<{ milestones: api.MilestoneData[]; circulatingSupply: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const refetch = useCallback(async () => {
@@ -715,4 +715,28 @@ export function useCountUp(target: number | null, duration = 600): number | null
   }, [target, duration]);
 
   return value;
+}
+
+interface CreatorEarnings {
+  presaleSolRaised: number;
+  ipoEarnedSol: number;
+  tradingFeesEarned: number;
+  totalEarnedSol: number;
+}
+
+export function useCreatorEarnings(creatorExists: boolean) {
+  const { connected } = useWallet();
+  const [data, setData] = useState<CreatorEarnings | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!connected || !creatorExists) { setData(null); return; }
+    setLoading(true);
+    api.fetchAPI<CreatorEarnings>("/api/creators/earnings")
+      .then(setData)
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [connected, creatorExists]);
+
+  return { data, loading };
 }

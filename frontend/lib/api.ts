@@ -88,6 +88,9 @@ export interface CreatorSummary {
   ipoPricePerShareLamports?: string | null;
   metrics?: Array<{ platform: string; subscribers: string; avgViews: string; engagementRate: number }>;
   revenueVerificationLevel?: "NONE" | "VERIFIED" | "ELITE";
+  rank?: number | null;
+  volume7dLamports?: string | null;
+  marketProgramVersion?: string | null;
   [key: string]: unknown;
 }
 
@@ -105,6 +108,9 @@ export interface Creator extends CreatorSummary {
   discordLink?: string | null;
   telegramLink?: string | null;
   communityMinShares?: string | null;
+  presaleProgressPct?: number | null;
+  vestingAccountPda?: string | null;
+  ammLiveAt?: string | null;
 }
 
 export async function getCreators(page = 1, limit = 20, status?: string, sort?: string) {
@@ -519,7 +525,7 @@ export interface MilestoneData {
 }
 
 export async function getMilestones(handle: string) {
-  return fetchAPI<{ milestones: MilestoneData[] }>(
+  return fetchAPI<{ milestones: MilestoneData[]; circulatingSupply: string }>(
     `/api/milestones/${encodeURIComponent(handle)}`
   );
 }

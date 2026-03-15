@@ -35,10 +35,20 @@ export default function Sidebar() {
     }, [totalSol]);
 
     useEffect(() => {
-        fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
-            .then((r) => r.json())
-            .then((d) => setSolUsdPrice(d?.solana?.usd ?? null))
-            .catch(() => {});
+        let controller: AbortController;
+        let timeout: ReturnType<typeof setTimeout>;
+
+        const fetchPrice = () => {
+            controller = new AbortController();
+            fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", { signal: controller.signal })
+                .then((r) => r.json())
+                .then((d) => setSolUsdPrice(d?.solana?.usd ?? null))
+                .catch(() => {});
+            timeout = setTimeout(fetchPrice, 60_000);
+        };
+
+        fetchPrice();
+        return () => { controller?.abort(); clearTimeout(timeout); };
     }, []);
 
     const links = useMemo(() => {

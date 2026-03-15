@@ -1,0 +1,73 @@
+use anchor_lang::prelude::*;
+
+#[error_code]
+pub enum MarketError {
+    #[msg("Not authorized — only platform admin can call this instruction")]
+    NotAuthorized,
+
+    #[msg("The platform is currently paused")]
+    PlatformPaused,
+
+    #[msg("An overflow or underflow occurred during calculation")]
+    MathOverflow,
+
+    #[msg("Division by zero")]
+    DivisionByZero,
+
+    #[msg("Presale has not started yet")]
+    PresaleNotStarted,
+
+    #[msg("Presale has already ended")]
+    PresaleAlreadyEnded,
+
+    #[msg("Presale is still active — cannot end yet")]
+    PresaleStillActive,
+
+    #[msg("Presale is already completed")]
+    PresaleAlreadyCompleted,
+
+    #[msg("Insufficient SOL payment for requested tokens")]
+    InsufficientPayment,
+
+    #[msg("Purchase would exceed presale allocation")]
+    ExceedsPresaleAllocation,
+
+    #[msg("AMM is not live yet — call activate_amm after presale ends")]
+    AmmNotLive,
+
+    #[msg("AMM is already live")]
+    AmmAlreadyLive,
+
+    #[msg("Return amount is too small (slippage exceeded)")]
+    ReturnAmountTooSmall,
+
+    #[msg("Max SOL cost exceeded (slippage protection)")]
+    MaxSolCostExceeded,
+
+    #[msg("Invalid presale timestamps")]
+    InvalidPresaleTimestamps,
+
+    #[msg("Creator profile status does not allow this operation")]
+    InvalidCreatorStatus,
+
+    #[msg("Fee recipient address does not match global config")]
+    IncorrectFeeRecipient,
+
+    #[msg("Presale must be completed before activating AMM")]
+    PresaleNotCompleted,
+
+    #[msg("No tokens available in pool vault")]
+    NoTokensInVault,
+
+    #[msg("Invalid mint account")]
+    InvalidMint,
+
+    #[msg("Invalid token account — does not match expected ATA")]
+    InvalidTokenAccount,
+
+    #[msg("Fee exceeds the allowed maximum")]
+    FeeTooHigh,
+
+    #[msg("Pool has insufficient SOL liquidity to fill this sell — try a smaller amount")]
+    InsufficientSolLiquidity,
+}

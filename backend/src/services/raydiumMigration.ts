@@ -24,13 +24,13 @@ import logger from "../config/logger";
 
 // Devnet Raydium CPMM. Deploy creator-market with --features devnet for Devnet.
 const RAYDIUM_CPMM_PROGRAM_ID = new PublicKey(
-  "CPMDWBwJDtYax9qW7AyRuVC19Cc4L4Vcy4n2BHAbHkCW"
+  "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb"
 );
 const RAYDIUM_AMM_CONFIG = new PublicKey(
-  "9zSzfkYy6awexsHvmggeH36pfVUdDGyCcwmjT3AQPBj6"
+  "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy"
 );
 const RAYDIUM_FEE_RECEIVER = new PublicKey(
-  "G11FKBRaAkHAKuLCgLM6K6NUc9rTjPAznRCjZifrTQe2"
+  "3oE58BKVt8KuYkGxx8zBojugnymWmBiyafWgMrnb6eYy"
 );
 
 // Token-factory program ID (must match Anchor.toml)

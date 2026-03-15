@@ -35,66 +35,69 @@ async function getOnChainBalance(wallet: string, mint: string): Promise<bigint> 
 
 /** Fetch system-account balances and compute circulating supply + 51% threshold.
  *
- * Three accounts are excluded from circulating supply:
- *   1. Creator Treasury ATA  — ATA(creatorWallet, mint)              → regular wallet ATA
- *   2. Vesting Vault ATA     — ATA(vestingAccountPda, mint)          → PDA-owned ATA (allowOwnerOffCurve=true)
- *   3. Raydium pool vault(s) — token accounts OWNED by raydiumVaultAuthority (queried via getParsedTokenAccountsByOwner)
- *
- * raydiumVaultAuthority and vestingPda are OWNER addresses, NOT token account addresses.
- * Calling getTokenAccountBalance on them fails silently (they are not token accounts).
- * We must derive/query the actual token accounts they own.
+ * Uses the same approach as trading.ts holders endpoint:
+ * getTokenLargestAccounts → getMultipleAccountsInfo → read raw owner field (bytes 32-64).
+ * A token account is excluded if its OWNER matches any known system address:
+ *   - creatorWallet       → Creator Treasury
+ *   - vestingPda          → Vesting Vault (locked shares)
+ *   - poolStatePda        → Bonding Curve pool vault (V2 AMM)
+ *   - raydiumVaultAuthority → Raydium pool vault
  */
 async function getCirculatingThreshold(
   mint: string,
   creatorWallet: string,
-  vestingPda: string | null
+  vestingPda: string | null,
+  poolStatePda: string | null = null
 ): Promise<{ circulatingSupply: bigint; threshold: bigint; excludedWallets: string[] }> {
   const mintPk = new PublicKey(mint);
 
-  // Addresses that are excluded from voter eligibility (wallet-level)
-  const excludedWalletSet = new Set<string>([
+  // Owner addresses whose token accounts are excluded from circulating supply
+  const excludedOwners = new Set<string>([
     creatorWallet,
     raydiumVaultAuthority.toBase58(),
   ]);
-  if (vestingPda) excludedWalletSet.add(vestingPda);
+  if (vestingPda) excludedOwners.add(vestingPda);
+  if (poolStatePda) excludedOwners.add(poolStatePda);
 
+  const excludedWalletSet = new Set<string>(excludedOwners);
   let excludedShares = 0n;
+  let circulatingShares = 0n;
 
-  // 1. Creator Treasury ATA — standard ATA of creator wallet
   try {
-    const creatorAta = getAssociatedTokenAddressSync(
-      mintPk, new PublicKey(creatorWallet), false, TOKEN_2022_PROGRAM_ID
-    );
-    excludedWalletSet.add(creatorAta.toBase58());
-    const info = await connection.getTokenAccountBalance(creatorAta);
-    excludedShares += BigInt(info.value.amount);
-  } catch { /* no creator ATA */ }
+    // Get largest token accounts (top 20) — same as trading.ts
+    const largest = await connection.getTokenLargestAccounts(mintPk);
+    const nonZero = largest.value.filter((v) => v.amount !== "0");
 
-  // 2. Vesting Vault ATA — ATA of the vesting STATE account PDA (allowOwnerOffCurve=true)
-  if (vestingPda) {
-    try {
-      const vestingVaultAta = getAssociatedTokenAddressSync(
-        mintPk, new PublicKey(vestingPda), true, TOKEN_2022_PROGRAM_ID
-      );
-      excludedWalletSet.add(vestingVaultAta.toBase58());
-      const info = await connection.getTokenAccountBalance(vestingVaultAta);
-      excludedShares += BigInt(info.value.amount);
-    } catch { /* no vesting vault */ }
-  }
+    if (nonZero.length > 0) {
+      const pubkeys = nonZero.map((v) => new PublicKey(v.address));
+      const infos = await connection.getMultipleAccountsInfo(pubkeys);
 
-  // 3. Raydium pool vault(s) — query all token accounts owned by the vault authority for this mint
-  try {
-    const raydiumAccounts = await connection.getParsedTokenAccountsByOwner(
-      raydiumVaultAuthority,
-      { mint: mintPk, programId: TOKEN_2022_PROGRAM_ID }
-    );
-    for (const { pubkey, account } of raydiumAccounts.value) {
-      excludedWalletSet.add(pubkey.toBase58());
-      excludedShares += BigInt(account.data.parsed.info.tokenAmount.amount);
+      for (let i = 0; i < nonZero.length; i++) {
+        const info = infos[i];
+        if (!info?.data) continue;
+        const data = Buffer.isBuffer(info.data) ? info.data : Buffer.from(info.data as Uint8Array);
+        if (data.length < 72) continue;
+
+        // Token account layout: mint (32 bytes) | owner (32 bytes) | amount (8 bytes LE)
+        const owner = new PublicKey(data.slice(32, 64)).toBase58();
+        const amount = data.readBigUInt64LE(64);
+
+        if (excludedOwners.has(owner)) {
+          excludedWalletSet.add(owner);
+          excludedWalletSet.add((nonZero[i].address as any).toBase58?.() ?? String(nonZero[i].address));
+          excludedShares += amount;
+        } else {
+          // Sum of tokens actually held by real voters (excludes withheld fees / dust)
+          circulatingShares += amount;
+        }
+      }
     }
-  } catch { /* no Raydium vault for this mint */ }
+  } catch { /* RPC error — fall back to no exclusions, threshold stays high */ }
 
-  const circulatingSupply = TOTAL_SUPPLY > excludedShares ? TOTAL_SUPPLY - excludedShares : 1n;
+  // Base threshold on tokens actually in real holder hands, not total-minus-excluded.
+  // Using total-minus-excluded inflates circulating supply by withheld transfer fees
+  // and dust accounts outside top-20, making the threshold unreachable.
+  const circulatingSupply = circulatingShares > 0n ? circulatingShares : 1n;
   const threshold = (circulatingSupply * 51n) / 100n;
 
   return {
@@ -192,7 +195,7 @@ export async function milestoneRoutes(app: FastifyInstance) {
 
       const creator = await prisma.creator.findUnique({
         where: { handle: creatorHandle },
-        select: { id: true, walletAddress: true, tokenMint: true, vestingAccountPda: true },
+        select: { id: true, walletAddress: true, tokenMint: true, vestingAccountPda: true, poolStatePda: true },
       });
       if (!creator) return reply.code(404).send({ error: "Creator not found" });
 
@@ -215,7 +218,7 @@ export async function milestoneRoutes(app: FastifyInstance) {
       if (votingMilestones.length > 0 && creator.tokenMint) {
         try {
           const { threshold } = await getCirculatingThreshold(
-            creator.tokenMint, creator.walletAddress, creator.vestingAccountPda
+            creator.tokenMint, creator.walletAddress, creator.vestingAccountPda, creator.poolStatePda
           );
           for (const m of votingMilestones) {
             let yes = 0n; let no = 0n;
@@ -250,7 +253,18 @@ export async function milestoneRoutes(app: FastifyInstance) {
         return serializeMilestone(m, yesShares, noShares, m.votes.length, userVote);
       });
 
-      return { milestones: result };
+      // Also return circulating supply so frontend can render an accurate progress bar
+      let circulatingSupply = 0n;
+      if (creator.tokenMint) {
+        try {
+          const { circulatingSupply: cs } = await getCirculatingThreshold(
+            creator.tokenMint, creator.walletAddress, creator.vestingAccountPda, creator.poolStatePda
+          );
+          circulatingSupply = cs;
+        } catch { /* use 0 — frontend will fall back */ }
+      }
+
+      return { milestones: result, circulatingSupply: circulatingSupply.toString() };
     }
   );
 
@@ -296,7 +310,8 @@ export async function milestoneRoutes(app: FastifyInstance) {
       const { excludedWallets, threshold } = await getCirculatingThreshold(
         tokenMint,
         creatorWallet,
-        milestone.creator.vestingAccountPda
+        milestone.creator.vestingAccountPda,
+        milestone.creator.poolStatePda
       );
       if (excludedWallets.includes(voterWallet)) {
         return reply.code(403).send({ error: "System accounts cannot vote" });

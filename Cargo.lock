@@ -776,6 +776,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "creator-market-v2"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+ "spl-token-2022",
+ "token-factory",
+]
+
+[[package]]
 name = "crossbeam-deque"
 version = "0.8.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

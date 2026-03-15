@@ -25,6 +25,7 @@ interface CreatorInfo {
   poolStatePda: string | null;
   raydiumPoolId: string | null;
   status: string;
+  marketProgramVersion: string;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -33,6 +34,9 @@ interface CreatorInfo {
 
 /** creator-market program-wide subscription (covers presale/bonding-curve trades) */
 let creatorMarketSubId: number | null = null;
+
+/** creator-market-v2 program-wide subscription (covers V2 presale + own-AMM trades) */
+let creatorMarketV2SubId: number | null = null;
 
 /** Raydium-pool-specific subscriptions: raydiumPoolId → subscriptionId */
 const raydiumPoolSubs = new Map<string, number>();
@@ -133,7 +137,11 @@ async function processSignatureForCreator(
     pricePerToken = (solAmount * BigInt(decimalsMultiplier)) / tokenAmountRaw;
   }
 
-  const phase = creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM";
+  const phase = creator.status === "IPO_ACTIVE"
+    ? "PRESALE"
+    : creator.marketProgramVersion === "v2"
+    ? "BONDING_CURVE"
+    : "RAYDIUM";
 
   try {
     await prisma.tradeEvent.upsert({
@@ -215,7 +223,8 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
           },
           select: {
             id: true, handle: true, tokenMint: true,
-            walletAddress: true, poolStatePda: true, raydiumPoolId: true, status: true,
+            walletAddress: true, poolStatePda: true, raydiumPoolId: true,
+            status: true, marketProgramVersion: true,
           },
         });
 
@@ -234,7 +243,63 @@ async function subscribeCreatorMarketLogs(): Promise<void> {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. Per-Raydium-pool subscriptions (LISTED creators, real-time Raydium swaps)
+// 2. Creator-market-v2 program subscription (V2 presale + own-AMM trades)
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function subscribeCreatorMarketV2Logs(): Promise<void> {
+  if (!programIds.creatorMarketV2) return; // not configured, skip
+
+  if (creatorMarketV2SubId != null) {
+    try { await connection.removeOnLogsListener(creatorMarketV2SubId); } catch { /* ignore */ }
+    creatorMarketV2SubId = null;
+  }
+
+  creatorMarketV2SubId = connection.onLogs(
+    programIds.creatorMarketV2,
+    async (logs) => {
+      if (logs.err) return;
+      const sig = logs.signature;
+      try {
+        const tx = await connection.getParsedTransaction(sig, {
+          maxSupportedTransactionVersion: 0,
+          commitment: "confirmed",
+        });
+        if (!tx || !tx.meta || tx.meta.err) return;
+
+        const mints = new Set<string>();
+        for (const b of [...(tx.meta.preTokenBalances || []), ...(tx.meta.postTokenBalances || [])]) {
+          if (b.mint) mints.add(b.mint);
+        }
+        if (mints.size === 0) return;
+
+        const creators = await prisma.creator.findMany({
+          where: {
+            tokenMint: { in: [...mints] },
+            status: { in: ["IPO_ACTIVE", "LISTED"] },
+          },
+          select: {
+            id: true, handle: true, tokenMint: true,
+            walletAddress: true, poolStatePda: true, raydiumPoolId: true,
+            status: true, marketProgramVersion: true,
+          },
+        });
+
+        for (const creator of creators) {
+          await processSignatureForCreator(sig, creator as CreatorInfo).catch((err) =>
+            logger.error({ err, sig }, "[TradeSubscriptions] creator-market-v2 parse error")
+          );
+        }
+      } catch (err) {
+        logger.error({ err, sig }, "[TradeSubscriptions] creator-market-v2 handler error");
+      }
+    },
+    "confirmed"
+  );
+  logger.info("[TradeSubscriptions] Subscribed to creator-market-v2 program logs");
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. Per-Raydium-pool subscriptions (LISTED creators, real-time Raydium swaps)
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function subscribeRaydiumPool(creator: CreatorInfo): Promise<void> {
@@ -308,9 +373,14 @@ async function syncRaydiumPoolSubscriptions(): Promise<void> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function startTradeSubscriptions(): void {
-  // 1. Creator-market program (presale)
+  // 1. Creator-market V1 program (presale / bonding-curve)
   subscribeCreatorMarketLogs().catch((err) =>
     logger.error({ err }, "[TradeSubscriptions] Failed to start creator-market subscription")
+  );
+
+  // 2. Creator-market V2 program (V2 presale + own-AMM)
+  subscribeCreatorMarketV2Logs().catch((err) =>
+    logger.error({ err }, "[TradeSubscriptions] Failed to start creator-market-v2 subscription")
   );
 
   // Re-subscribe every 10 min to survive silent RPC WS drops
@@ -318,6 +388,9 @@ export function startTradeSubscriptions(): void {
   creatorMarketResubTimer = setInterval(() => {
     subscribeCreatorMarketLogs().catch((err) =>
       logger.error({ err }, "[TradeSubscriptions] Failed to resubscribe creator-market")
+    );
+    subscribeCreatorMarketV2Logs().catch((err) =>
+      logger.error({ err }, "[TradeSubscriptions] Failed to resubscribe creator-market-v2")
     );
     // Also re-subscribe all Raydium pools on the same cadence
     for (const [poolId, subId] of raydiumPoolSubs) {

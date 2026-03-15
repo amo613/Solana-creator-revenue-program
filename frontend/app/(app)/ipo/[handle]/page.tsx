@@ -8,8 +8,34 @@ import { useAuth } from "@/lib/hooks";
 import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTxUrl } from "@/lib/explorer";
-import { sendBuyPresaleTx } from "@/lib/solana/buyPresale";
+import { sendBuyPresaleTx, sendBuyPresaleTxV2 } from "@/lib/solana/buyPresale";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
+
+function InputWithFocusBorder({ value, onChange, placeholder, min }: {
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  placeholder?: string;
+  min?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <input
+      type="number"
+      value={value}
+      onChange={onChange}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      placeholder={placeholder}
+      min={min}
+      className="w-full rounded-xl px-4 py-3.5 text-xl font-mono text-white outline-none transition-all"
+      style={{
+        background: "rgba(0,0,0,0.3)",
+        border: focused ? "1px solid rgba(0,255,136,0.4)" : "1px solid rgba(255,255,255,0.08)",
+        boxShadow: focused ? "0 0 16px rgba(0,255,136,0.08)" : "none",
+      }}
+    />
+  );
+}
 
 interface LiveEntry {
   key: string;
@@ -93,7 +119,9 @@ export default function IpoParticipationPage({
     }
     setTxError(null); setTxSig(null); setBuying(true);
     try {
-      const sig = await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
+      const sig = creator.marketProgramVersion === "v2"
+        ? await sendBuyPresaleTxV2(connection, wallet, creator.tokenMint, numShares)
+        : await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
       setTxSig(sig);
       setAmount("");
       triggerEffect("buy", `✅ +${formatNumber(numShares)} Shares confirmed`, sig);
@@ -258,13 +286,10 @@ export default function IpoParticipationPage({
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">Number of Shares</label>
                   <div className="relative">
-                    <input
-                      type="number"
+                    <InputWithFocusBorder
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
                       placeholder="e.g. 100,000"
-                      className="w-full rounded-xl px-4 py-3.5 text-xl font-mono text-white outline-none transition-all focus:border-[rgba(0,255,136,0.4)] focus:[box-shadow:0_0_16px_rgba(0,255,136,0.08)]"
-                      style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)" }}
                       min="1"
                     />
                     <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-white/25 uppercase tracking-wider">SHARES</span>

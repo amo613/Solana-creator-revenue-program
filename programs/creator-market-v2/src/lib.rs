@@ -1,0 +1,90 @@
+use anchor_lang::prelude::*;
+
+declare_id!("5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED");
+
+pub mod constants;
+pub mod errors;
+pub mod events;
+pub mod state;
+pub mod instructions;
+pub mod utils;
+
+pub use instructions::admin::initialize_global::*;
+pub use instructions::admin::update_params::*;
+pub use instructions::user::initialize_creator::*;
+pub use instructions::user::buy_presale::*;
+pub use instructions::user::end_presale::*;
+pub use instructions::user::activate_amm::*;
+pub use instructions::user::buy::*;
+pub use instructions::user::sell::*;
+pub use instructions::user::get_spot_price::*;
+
+#[program]
+pub mod creator_market_v2 {
+    use super::*;
+
+    /// One-time admin setup. No Raydium treasury needed.
+    pub fn initialize_global(
+        ctx: Context<InitializeGlobal>,
+        fee_basis_points: u64,
+    ) -> Result<()> {
+        instructions::admin::initialize_global::handler(ctx, fee_basis_points)
+    }
+
+    pub fn update_params(
+        ctx: Context<UpdateParams>,
+        fee_basis_points: Option<u64>,
+        paused: Option<bool>,
+    ) -> Result<()> {
+        instructions::admin::update_params::handler(ctx, fee_basis_points, paused)
+    }
+
+    /// Admin-only. Creates PoolState and pool_vault ATA for a new creator.
+    pub fn initialize_creator(
+        ctx: Context<InitializeCreator>,
+        presale_start_ts: i64,
+        presale_end_ts: i64,
+    ) -> Result<()> {
+        instructions::user::initialize_creator::handler(ctx, presale_start_ts, presale_end_ts)
+    }
+
+    /// Buy shares during the fixed-price presale / IPO phase.
+    pub fn buy_presale(ctx: Context<BuyPresale>, tokens_to_buy: u64) -> Result<()> {
+        instructions::user::buy_presale::handler(ctx, tokens_to_buy)
+    }
+
+    /// Permissionless. Distributes presale SOL (95%/2.5%/2.5%-stays).
+    /// Must be called before activate_amm.
+    pub fn end_presale(ctx: Context<EndPresale>) -> Result<()> {
+        instructions::user::end_presale::handler(ctx)
+    }
+
+    /// Permissionless. Reads pool_vault token balance + pool_state SOL liquidity,
+    /// sets AMM reserves, and flips amm_live = true.
+    pub fn activate_amm(ctx: Context<ActivateAmm>) -> Result<()> {
+        instructions::user::activate_amm::handler(ctx)
+    }
+
+    /// Buy shares on the own constant-product AMM. Requires amm_live = true.
+    pub fn buy<'info>(
+        ctx: Context<'_, '_, '_, 'info, Buy<'info>>,
+        amount: u64,
+        max_sol_cost: u64,
+    ) -> Result<()> {
+        instructions::user::buy::handler(ctx, amount, max_sol_cost)
+    }
+
+    /// Sell shares on the own constant-product AMM. Requires amm_live = true.
+    pub fn sell<'info>(
+        ctx: Context<'_, '_, '_, 'info, Sell<'info>>,
+        amount: u64,
+        min_sol_output: u64,
+    ) -> Result<()> {
+        instructions::user::sell::handler(ctx, amount, min_sol_output)
+    }
+
+    /// View instruction — returns current price in lamports per share (× 1_000_000).
+    pub fn get_spot_price(ctx: Context<GetSpotPrice>) -> Result<u64> {
+        instructions::user::get_spot_price::handler(ctx)
+    }
+}
