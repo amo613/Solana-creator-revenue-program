@@ -1,0 +1,1300 @@
+{
+  "address": "5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED",
+  "metadata": {
+    "name": "creator_market_v2",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Creator Economy market v2 — own AMM, no Raydium dependency"
+  },
+  "instructions": [
+    {
+      "name": "activate_amm",
+      "docs": [
+        "Permissionless. Reads pool_vault token balance + pool_state SOL liquidity,",
+        "sets AMM reserves, and flips amm_live = true."
+      ],
+      "discriminator": [
+        22,
+        43,
+        30,
+        97,
+        237,
+        204,
+        76,
+        92
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Permissionless — anyone can call after presale_complete = true"
+          ],
+          "signer": true
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "docs": [
+            "Constraint validates it is the correct ATA for pool_state."
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "buy",
+      "docs": [
+        "Buy shares on the own constant-product AMM. Requires amm_live = true."
+      ],
+      "discriminator": [
+        102,
+        6,
+        61,
+        18,
+        1,
+        218,
+        235,
+        234
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "fee_recipient",
+          "writable": true
+        },
+        {
+          "name": "creator_wallet",
+          "writable": true
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "user_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "max_sol_cost",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "buy_presale",
+      "docs": [
+        "Buy shares during the fixed-price presale / IPO phase."
+      ],
+      "discriminator": [
+        113,
+        18,
+        193,
+        68,
+        35,
+        36,
+        215,
+        8
+      ],
+      "accounts": [
+        {
+          "name": "buyer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "buyer_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "tokens_to_buy",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "end_presale",
+      "docs": [
+        "Permissionless. Distributes presale SOL (95%/2.5%/2.5%-stays).",
+        "Must be called before activate_amm."
+      ],
+      "discriminator": [
+        54,
+        154,
+        35,
+        93,
+        29,
+        58,
+        10,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Permissionless — anyone can call after presale ends or sells out"
+          ],
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "platform_treasury",
+          "writable": true
+        },
+        {
+          "name": "creator_wallet",
+          "writable": true
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "get_spot_price",
+      "docs": [
+        "View instruction — returns current price in lamports per share (× 1_000_000)."
+      ],
+      "discriminator": [
+        206,
+        196,
+        86,
+        131,
+        23,
+        179,
+        89,
+        150
+      ],
+      "accounts": [
+        {
+          "name": "pool_state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [],
+      "returns": "u64"
+    },
+    {
+      "name": "initialize_creator",
+      "docs": [
+        "Admin-only. Creates PoolState and pool_vault ATA for a new creator."
+      ],
+      "discriminator": [
+        29,
+        153,
+        44,
+        99,
+        52,
+        172,
+        81,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator_profile"
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "presale_start_ts",
+          "type": "i64"
+        },
+        {
+          "name": "presale_end_ts",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "initialize_global",
+      "docs": [
+        "One-time admin setup. No Raydium treasury needed."
+      ],
+      "discriminator": [
+        47,
+        225,
+        15,
+        112,
+        86,
+        51,
+        190,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "platform_treasury"
+        },
+        {
+          "name": "global_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "fee_basis_points",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "sell",
+      "docs": [
+        "Sell shares on the own constant-product AMM. Requires amm_live = true."
+      ],
+      "discriminator": [
+        51,
+        230,
+        133,
+        164,
+        1,
+        127,
+        131,
+        173
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "fee_recipient",
+          "writable": true
+        },
+        {
+          "name": "creator_wallet",
+          "writable": true
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "user_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "min_sol_output",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "update_params",
+      "discriminator": [
+        108,
+        178,
+        190,
+        95,
+        94,
+        203,
+        116,
+        20
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "fee_basis_points",
+          "type": {
+            "option": "u64"
+          }
+        },
+        {
+          "name": "paused",
+          "type": {
+            "option": "bool"
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "CreatorProfile",
+      "discriminator": [
+        251,
+        250,
+        184,
+        111,
+        214,
+        178,
+        32,
+        221
+      ]
+    },
+    {
+      "name": "GlobalConfig",
+      "discriminator": [
+        149,
+        8,
+        156,
+        202,
+        160,
+        252,
+        176,
+        217
+      ]
+    },
+    {
+      "name": "PoolState",
+      "discriminator": [
+        247,
+        237,
+        227,
+        245,
+        215,
+        195,
+        222,
+        70
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AmmActivatedEvent",
+      "discriminator": [
+        122,
+        153,
+        189,
+        174,
+        84,
+        59,
+        137,
+        13
+      ]
+    },
+    {
+      "name": "PresaleBuyEvent",
+      "discriminator": [
+        53,
+        62,
+        206,
+        14,
+        98,
+        5,
+        214,
+        39
+      ]
+    },
+    {
+      "name": "PresaleEndedEvent",
+      "discriminator": [
+        74,
+        156,
+        18,
+        47,
+        227,
+        16,
+        91,
+        166
+      ]
+    },
+    {
+      "name": "TradeEvent",
+      "discriminator": [
+        189,
+        219,
+        127,
+        211,
+        78,
+        230,
+        97,
+        238
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotAuthorized",
+      "msg": "Not authorized — only platform admin can call this instruction"
+    },
+    {
+      "code": 6001,
+      "name": "PlatformPaused",
+      "msg": "The platform is currently paused"
+    },
+    {
+      "code": 6002,
+      "name": "MathOverflow",
+      "msg": "An overflow or underflow occurred during calculation"
+    },
+    {
+      "code": 6003,
+      "name": "DivisionByZero",
+      "msg": "Division by zero"
+    },
+    {
+      "code": 6004,
+      "name": "PresaleNotStarted",
+      "msg": "Presale has not started yet"
+    },
+    {
+      "code": 6005,
+      "name": "PresaleAlreadyEnded",
+      "msg": "Presale has already ended"
+    },
+    {
+      "code": 6006,
+      "name": "PresaleStillActive",
+      "msg": "Presale is still active — cannot end yet"
+    },
+    {
+      "code": 6007,
+      "name": "PresaleAlreadyCompleted",
+      "msg": "Presale is already completed"
+    },
+    {
+      "code": 6008,
+      "name": "InsufficientPayment",
+      "msg": "Insufficient SOL payment for requested tokens"
+    },
+    {
+      "code": 6009,
+      "name": "ExceedsPresaleAllocation",
+      "msg": "Purchase would exceed presale allocation"
+    },
+    {
+      "code": 6010,
+      "name": "AmmNotLive",
+      "msg": "AMM is not live yet — call activate_amm after presale ends"
+    },
+    {
+      "code": 6011,
+      "name": "AmmAlreadyLive",
+      "msg": "AMM is already live"
+    },
+    {
+      "code": 6012,
+      "name": "ReturnAmountTooSmall",
+      "msg": "Return amount is too small (slippage exceeded)"
+    },
+    {
+      "code": 6013,
+      "name": "MaxSolCostExceeded",
+      "msg": "Max SOL cost exceeded (slippage protection)"
+    },
+    {
+      "code": 6014,
+      "name": "InvalidPresaleTimestamps",
+      "msg": "Invalid presale timestamps"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidCreatorStatus",
+      "msg": "Creator profile status does not allow this operation"
+    },
+    {
+      "code": 6016,
+      "name": "IncorrectFeeRecipient",
+      "msg": "Fee recipient address does not match global config"
+    },
+    {
+      "code": 6017,
+      "name": "PresaleNotCompleted",
+      "msg": "Presale must be completed before activating AMM"
+    },
+    {
+      "code": 6018,
+      "name": "NoTokensInVault",
+      "msg": "No tokens available in pool vault"
+    },
+    {
+      "code": 6019,
+      "name": "InvalidMint",
+      "msg": "Invalid mint account"
+    },
+    {
+      "code": 6020,
+      "name": "InvalidTokenAccount",
+      "msg": "Invalid token account — does not match expected ATA"
+    },
+    {
+      "code": 6021,
+      "name": "FeeTooHigh",
+      "msg": "Fee exceeds the allowed maximum"
+    }
+  ],
+  "types": [
+    {
+      "name": "AmmActivatedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "real_token_reserves",
+            "type": "u64"
+          },
+          {
+            "name": "real_sol_reserves",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreatorProfile",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_supply",
+            "type": "u64"
+          },
+          {
+            "name": "offered_shares",
+            "type": "u64"
+          },
+          {
+            "name": "retained_shares",
+            "type": "u64"
+          },
+          {
+            "name": "offered_pct",
+            "type": "u8"
+          },
+          {
+            "name": "transfer_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "ipo_price_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "CreatorStatus"
+              }
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "mint_bump",
+            "type": "u8"
+          },
+          {
+            "name": "offered_shares_minted",
+            "type": "bool"
+          },
+          {
+            "name": "raydium_reserve_shares",
+            "docs": [
+              "5% of total supply minted to the Raydium reserve vault (TokenFactoryConfig PDA's ATA).",
+              "Used as dual-source liquidity during Raydium migration. Zero for legacy creators."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "has_vesting",
+            "docs": [
+              "True for creators created after the vesting upgrade; false for legacy creators",
+              "whose retained_shares are already liquid in their treasury ATA."
+            ],
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreatorStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "PendingVerification"
+          },
+          {
+            "name": "VerifiedReadyForIpo"
+          },
+          {
+            "name": "IpoActive"
+          },
+          {
+            "name": "Listed"
+          },
+          {
+            "name": "Suspended"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GlobalConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "platform_treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_basis_points",
+            "type": "u64"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PoolState",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator_profile",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "presale_price_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "presale_total_shares",
+            "type": "u64"
+          },
+          {
+            "name": "presale_shares_sold",
+            "type": "u64"
+          },
+          {
+            "name": "presale_sol_raised",
+            "type": "u64"
+          },
+          {
+            "name": "presale_start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "presale_end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "presale_complete",
+            "type": "bool"
+          },
+          {
+            "name": "virtual_token_reserves",
+            "type": "u64"
+          },
+          {
+            "name": "virtual_sol_reserves",
+            "type": "u64"
+          },
+          {
+            "name": "real_token_reserves",
+            "type": "u64"
+          },
+          {
+            "name": "real_sol_reserves",
+            "type": "u64"
+          },
+          {
+            "name": "token_total_supply",
+            "type": "u64"
+          },
+          {
+            "name": "creator_revenue_accumulated",
+            "type": "u64"
+          },
+          {
+            "name": "amm_live",
+            "type": "bool"
+          },
+          {
+            "name": "creator_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PresaleBuyEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "buyer",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "tokens_bought",
+            "type": "u64"
+          },
+          {
+            "name": "sol_paid",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_presale_shares",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PresaleEndedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_sol_raised",
+            "type": "u64"
+          },
+          {
+            "name": "total_shares_sold",
+            "type": "u64"
+          },
+          {
+            "name": "amm_sol_liquidity",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TradeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "is_buy",
+            "type": "bool"
+          },
+          {
+            "name": "token_amount",
+            "type": "u64"
+          },
+          {
+            "name": "sol_amount",
+            "type": "u64"
+          },
+          {
+            "name": "price_per_token",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ]
+}

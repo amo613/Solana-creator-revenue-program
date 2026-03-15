@@ -1,0 +1,495 @@
+{
+  "address": "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt",
+  "metadata": {
+    "name": "vesting",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Dividend-triggered vesting program for creator-economy platform"
+  },
+  "instructions": [
+    {
+      "name": "initialize_vesting",
+      "docs": [
+        "Initialize a vesting account for a creator and lock their retained_shares in the vault.",
+        "Called by admin backend after `create_creator_token` succeeds on-chain.",
+        "`retained_shares_amount` must equal the retained_shares from CreatorProfile."
+      ],
+      "discriminator": [
+        5,
+        29,
+        245,
+        237,
+        50,
+        242,
+        35,
+        13
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vesting_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator"
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "vesting_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "Tokens were minted here by create_creator_token; validated against expected address."
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "retained_shares_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "initialize_vesting_config",
+      "docs": [
+        "Initialize the vesting program config (admin-only, called once at deployment)."
+      ],
+      "discriminator": [
+        16,
+        53,
+        86,
+        253,
+        175,
+        121,
+        202,
+        87
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vesting_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "release_dividend_tranche",
+      "docs": [
+        "Release one vesting tranche (5% of total_locked_amount) to the creator.",
+        "Called by admin backend after a dividend round is marked FUNDED.",
+        "Replay-protection: creating the VestingRelease PDA fails if already initialized."
+      ],
+      "discriminator": [
+        189,
+        129,
+        9,
+        165,
+        158,
+        191,
+        113,
+        185
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vesting_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vesting_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.creator",
+                "account": "VestingAccount"
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.mint",
+                "account": "VestingAccount"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vesting_release",
+          "docs": [
+            "Replay protection: init will fail if this PDA already exists for (vesting_account, round, year)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "creator_token_account",
+          "writable": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "round",
+          "type": "u8"
+        },
+        {
+          "name": "year",
+          "type": "u16"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "VestingAccount",
+      "discriminator": [
+        102,
+        73,
+        10,
+        233,
+        200,
+        188,
+        228,
+        216
+      ]
+    },
+    {
+      "name": "VestingConfig",
+      "discriminator": [
+        0,
+        138,
+        71,
+        135,
+        26,
+        29,
+        43,
+        125
+      ]
+    },
+    {
+      "name": "VestingRelease",
+      "discriminator": [
+        139,
+        212,
+        228,
+        37,
+        215,
+        177,
+        177,
+        161
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "NotAuthorized",
+      "msg": "Not authorized"
+    },
+    {
+      "code": 6001,
+      "name": "MathOverflow",
+      "msg": "Math overflow"
+    },
+    {
+      "code": 6002,
+      "name": "DivisionByZero",
+      "msg": "Division by zero"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidTokenAccount",
+      "msg": "Invalid token account"
+    },
+    {
+      "code": 6004,
+      "name": "AllTokensReleased",
+      "msg": "All tokens have already been released"
+    },
+    {
+      "code": 6005,
+      "name": "VaultEmpty",
+      "msg": "Vesting vault is empty"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidTrancheBps",
+      "msg": "Tranche BPS must be between 1 and 10000"
+    }
+  ],
+  "types": [
+    {
+      "name": "VestingAccount",
+      "docs": [
+        "Per-creator vesting schedule. One account per (creator_wallet, mint) pair."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "creator",
+            "docs": [
+              "Creator wallet that will ultimately receive unlocked tokens."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "docs": [
+              "Creator token mint (Token-2022)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "vault",
+            "docs": [
+              "Vault ATA owned by this VestingAccount PDA (Token-2022 program)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "total_locked_amount",
+            "docs": [
+              "Total tokens locked at initialization (= retained_shares from CreatorProfile)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "released_amount",
+            "docs": [
+              "Cumulative tokens released so far."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "tranche_bps",
+            "docs": [
+              "BPS of total_locked_amount released per funded dividend round (default: 500 = 5%)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VestingConfig",
+      "docs": [
+        "Global config for the vesting program. Initialized once by admin."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "docs": [
+              "Platform admin — the only authority allowed to call release_dividend_tranche."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VestingRelease",
+      "docs": [
+        "Created once per funded dividend round to provide replay protection.",
+        "If this PDA exists for a given (vesting_account, round, year), the tranche",
+        "for that round has already been released and cannot be released again."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vesting_account",
+            "docs": [
+              "Parent vesting account."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "round",
+            "docs": [
+              "Dividend quarter (1–4)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "year",
+            "docs": [
+              "Dividend year (e.g. 2025)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "released_at",
+            "docs": [
+              "Unix timestamp when this tranche was released."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Tokens transferred in this release."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}
