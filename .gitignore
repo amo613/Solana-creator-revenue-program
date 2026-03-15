@@ -17,6 +17,8 @@ frontend/.env.local.*
 !Cargo.lock
 # Re-include specific IDL and config JSON under programs/
 programs/**/*.json
+# Re-include frontend IDL files (needed for build)
+!frontend/lib/idl/*.json
 !programs/**/Cargo.toml
 
 # ─── Anchor / Solana ──────────────────────────────────────────────────────────
