@@ -32,8 +32,8 @@ export function setCSRFCookie(reply: FastifyReply, token: string) {
 }
 
 export function clearAuthCookies(reply: FastifyReply) {
-  reply.clearCookie("access_token", { path: "/", domain: COOKIE_DOMAIN });
-  reply.clearCookie("csrf_token", { path: "/", domain: COOKIE_DOMAIN });
+  reply.clearCookie("access_token", { path: "/", domain: COOKIE_DOMAIN, secure: IS_PRODUCTION, sameSite: SAME_SITE });
+  reply.clearCookie("csrf_token", { path: "/", domain: COOKIE_DOMAIN, secure: IS_PRODUCTION, sameSite: SAME_SITE });
 }
 
 export { AUTH_COOKIE_OPTIONS, CSRF_COOKIE_OPTIONS };
