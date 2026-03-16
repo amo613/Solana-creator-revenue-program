@@ -79,6 +79,7 @@ pub fn handler<'info>(
     ctx: Context<'_, '_, '_, 'info, Buy<'info>>,
     amount: u64,
     max_sol_cost: u64,
+    min_tokens_out: u64,
 ) -> Result<()> {
     let clock = Clock::get()?;
 
@@ -98,6 +99,7 @@ pub fn handler<'info>(
     // Buy: fee-on-input (deducted from SOL before AMM calculation)
     let (tokens_out, total_fee) = calc_amount_out(amount, v_sol, v_tok, fee_bps)?;
     require!(tokens_out > 0, MarketError::ReturnAmountTooSmall);
+    require!(tokens_out >= min_tokens_out, MarketError::ReturnAmountTooSmall);
     require!(amount <= max_sol_cost, MarketError::MaxSolCostExceeded);
 
     let sol_after_fee = amount.checked_sub(total_fee).ok_or(MarketError::MathOverflow)?;
@@ -153,7 +155,13 @@ pub fn handler<'info>(
         .checked_add(creator_fee)
         .ok_or(MarketError::MathOverflow)?;
 
-    let price = if tokens_out > 0 { amount.checked_div(tokens_out).unwrap_or(0) } else { 0 };
+    // Scale price by 1_000_000 to match get_spot_price precision (lamports × 1_000_000 / token).
+    // tokens_out > 0 is guaranteed by require! above. Saturate to u64::MAX on overflow
+    // rather than emitting 0 (preserves signal for indexers).
+    let price = amount
+        .checked_mul(1_000_000)
+        .and_then(|scaled| scaled.checked_div(tokens_out))
+        .unwrap_or(u64::MAX);
 
     emit!(TradeEvent {
         trader: ctx.accounts.user.key(),

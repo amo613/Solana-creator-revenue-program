@@ -23,9 +23,17 @@ pub struct InitializeCreator<'info> {
     )]
     pub global_config: Account<'info, GlobalConfig>,
 
+    #[account(
+        seeds = [b"creator_profile", creator_profile.creator_wallet.as_ref()],
+        bump = creator_profile.bump,
+        seeds::program = token_factory::ID,
+    )]
     pub creator_profile: Account<'info, CreatorProfile>,
 
-    /// CHECK: The SPL Token-2022 mint — already created by token-factory
+    /// CHECK: The SPL Token-2022 mint — already created by token-factory, validated against creator_profile
+    #[account(
+        constraint = mint.key() == creator_profile.mint @ MarketError::InvalidMint,
+    )]
     pub mint: UncheckedAccount<'info>,
 
     #[account(
@@ -55,10 +63,9 @@ pub fn handler(
     presale_start_ts: i64,
     presale_end_ts: i64,
 ) -> Result<()> {
-    require!(
-        presale_end_ts > presale_start_ts,
-        MarketError::InvalidPresaleTimestamps
-    );
+    let clock = Clock::get()?;
+    require!(presale_end_ts > presale_start_ts, MarketError::InvalidPresaleTimestamps);
+    require!(presale_start_ts >= clock.unix_timestamp, MarketError::InvalidPresaleTimestamps);
 
     let profile = &ctx.accounts.creator_profile;
     let pool_state_key = ctx.accounts.pool_state.key();
@@ -68,6 +75,9 @@ pub fn handler(
     let offered = profile.offered_shares;
     let total = profile.total_supply;
     let creator_wallet_key = profile.creator_wallet;
+
+    // Issue 1: guard against corrupted creator_profile where offered > total supply
+    require!(offered <= total, MarketError::InvalidAllocation);
 
     // Validate pool_vault is the correct ATA
     let expected_vault = derive_ata(&pool_state_key, &mint_key, &spl_token_2022::ID);

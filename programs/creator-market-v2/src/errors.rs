@@ -70,4 +70,13 @@ pub enum MarketError {
 
     #[msg("Pool has insufficient SOL liquidity to fill this sell — try a smaller amount")]
     InsufficientSolLiquidity,
+
+    #[msg("offered_shares exceeds total_supply — cannot allocate more than 1 billion shares")]
+    InvalidAllocation,
+
+    #[msg("Amount must be greater than zero")]
+    ZeroAmount,
+
+    #[msg("AMM cannot activate with zero SOL liquidity — presale raised no SOL")]
+    InsufficientAmmLiquidity,
 }

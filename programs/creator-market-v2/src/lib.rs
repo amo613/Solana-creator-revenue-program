@@ -45,6 +45,8 @@ pub mod creator_market_v2 {
         presale_start_ts: i64,
         presale_end_ts: i64,
     ) -> Result<()> {
+        require!(presale_start_ts > 0, crate::errors::MarketError::InvalidPresaleTimestamps);
+        require!(presale_end_ts > presale_start_ts, crate::errors::MarketError::InvalidPresaleTimestamps);
         instructions::user::initialize_creator::handler(ctx, presale_start_ts, presale_end_ts)
     }
 
@@ -70,8 +72,9 @@ pub mod creator_market_v2 {
         ctx: Context<'_, '_, '_, 'info, Buy<'info>>,
         amount: u64,
         max_sol_cost: u64,
+        min_tokens_out: u64,
     ) -> Result<()> {
-        instructions::user::buy::handler(ctx, amount, max_sol_cost)
+        instructions::user::buy::handler(ctx, amount, max_sol_cost, min_tokens_out)
     }
 
     /// Sell shares on the own constant-product AMM. Requires amm_live = true.

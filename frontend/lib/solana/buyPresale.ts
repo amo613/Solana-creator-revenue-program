@@ -245,7 +245,7 @@ export async function sendBuyAmmTx(
   const feeRecipient = getPlatformTreasuryPubkey();
 
   const ix = await program.methods
-    .buy(amount, maxSolCost)
+    .buy(amount, maxSolCost, new BN(0))
     .accounts({
       user,
       globalConfig: globalConfigPda,

@@ -160,14 +160,20 @@ pub fn handler<'info>(
         .checked_add(creator_fee)
         .ok_or(MarketError::MathOverflow)?;
 
-    let price = if amount > 0 { sol_out.checked_div(amount).unwrap_or(0) } else { 0 };
+    // Scale price by 1_000_000 to match get_spot_price precision (lamports × 1_000_000 / token).
+    // amount > 0 is guaranteed by token_transfer_user succeeding. Saturate to u64::MAX on overflow
+    // rather than emitting 0 (preserves signal for indexers).
+    let price = sol_out
+        .checked_mul(1_000_000)
+        .and_then(|scaled| scaled.checked_div(amount))
+        .unwrap_or(u64::MAX);
 
     emit!(TradeEvent {
         trader: ctx.accounts.user.key(),
         mint: mint_key,
         is_buy: false,
         token_amount: amount,
-        sol_amount: sol_out,
+        sol_amount: sol_after_fee, // SOL actually received by user (after fee deduction)
         price_per_token: price,
         timestamp: clock.unix_timestamp,
     });

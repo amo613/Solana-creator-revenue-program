@@ -31,12 +31,15 @@ pub fn sol_transfer_with_signer<'info>(
     source: &AccountInfo<'info>,
     destination: &AccountInfo<'info>,
     _system_program: &AccountInfo<'info>,
-    _signers_seeds: &[&[&[u8]]],
+    _signer_seeds: &[&[&[u8]]],
     amount: u64,
 ) -> Result<()> {
     if amount == 0 {
         return Ok(());
     }
+    // pool_state is a program-owned PDA with data — System Program transfer rejects
+    // accounts that "carry data". Direct lamport manipulation is the canonical Solana
+    // pattern for moving SOL out of program-owned accounts (same as Anchor's close macro).
     **source.try_borrow_mut_lamports()? -= amount;
     **destination.try_borrow_mut_lamports()? += amount;
     Ok(())

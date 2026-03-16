@@ -180,6 +180,10 @@
         {
           "name": "max_sol_cost",
           "type": "u64"
+        },
+        {
+          "name": "min_tokens_out",
+          "type": "u64"
         }
       ]
     },
@@ -471,7 +475,73 @@
           }
         },
         {
-          "name": "creator_profile"
+          "name": "creator_profile",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  101,
+                  97,
+                  116,
+                  111,
+                  114,
+                  95,
+                  112,
+                  114,
+                  111,
+                  102,
+                  105,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator_profile.creator_wallet",
+                "account": "CreatorProfile"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                228,
+                219,
+                7,
+                192,
+                92,
+                226,
+                57,
+                128,
+                252,
+                48,
+                33,
+                152,
+                27,
+                8,
+                46,
+                185,
+                142,
+                5,
+                143,
+                236,
+                101,
+                182,
+                33,
+                117,
+                25,
+                95,
+                206,
+                50,
+                192,
+                245,
+                27,
+                47
+              ]
+            }
+          }
         },
         {
           "name": "mint"
@@ -966,6 +1036,26 @@
       "code": 6021,
       "name": "FeeTooHigh",
       "msg": "Fee exceeds the allowed maximum"
+    },
+    {
+      "code": 6022,
+      "name": "InsufficientSolLiquidity",
+      "msg": "Pool has insufficient SOL liquidity to fill this sell — try a smaller amount"
+    },
+    {
+      "code": 6023,
+      "name": "InvalidAllocation",
+      "msg": "offered_shares exceeds total_supply — cannot allocate more than 1 billion shares"
+    },
+    {
+      "code": 6024,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6025,
+      "name": "InsufficientAmmLiquidity",
+      "msg": "AMM cannot activate with zero SOL liquidity — presale raised no SOL"
     }
   ],
   "types": [

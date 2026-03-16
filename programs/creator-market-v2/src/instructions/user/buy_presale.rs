@@ -68,6 +68,8 @@ pub struct BuyPresale<'info> {
 }
 
 pub fn handler(ctx: Context<BuyPresale>, tokens_to_buy: u64) -> Result<()> {
+    require!(tokens_to_buy > 0, MarketError::ZeroAmount);
+
     let clock = Clock::get()?;
 
     let presale_complete = ctx.accounts.pool_state.presale_complete;

@@ -13,16 +13,24 @@ pub struct GetSpotPrice<'info> {
     pub pool_state: Account<'info, PoolState>,
 }
 
-/// Returns the current price in lamports per share (scaled by 1_000_000).
-/// During presale: returns the fixed IPO price.
-/// After AMM is live: computes from real reserves (sol / tokens * 1_000_000).
+/// Returns the current price always scaled by 1_000_000 (lamports × 1_000_000 per share).
+/// Divide the result by 1_000_000 to get raw lamports per share.
+/// During presale: returns presale_price_lamports × 1_000_000.
+/// After AMM is live: computes from real reserves (sol × 1_000_000 / tokens).
 pub fn handler(ctx: Context<GetSpotPrice>) -> Result<u64> {
     let state = &ctx.accounts.pool_state;
 
     if !state.amm_live {
-        // Presale price (fixed)
-        return Ok(state.presale_price_lamports);
+        // Presale price scaled × 1_000_000 for consistency with AMM path
+        return Ok(state
+            .presale_price_lamports
+            .checked_mul(1_000_000)
+            .ok_or(MarketError::MathOverflow)?);
     }
+
+    // Guard: token reserves must be non-zero before AMM path (transient window between
+    // end_presale and activate_amm would otherwise cause division by zero)
+    require!(state.real_token_reserves > 0, MarketError::DivisionByZero);
 
     // AMM spot price: lamports per share × 1_000_000 for precision
     let price = state

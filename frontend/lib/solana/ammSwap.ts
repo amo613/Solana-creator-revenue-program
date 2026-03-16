@@ -154,7 +154,7 @@ export async function sendAmmBuyTx(
   }
 
   const ix = await (program.methods as any)
-    .buy(new BN(lamports.toString()), new BN(maxSolCost.toString()))
+    .buy(new BN(lamports.toString()), new BN(maxSolCost.toString()), new BN(0))
     .accounts({
       user: wallet.publicKey,
       globalConfig,
