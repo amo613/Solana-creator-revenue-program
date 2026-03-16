@@ -6,6 +6,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SKIP_CSRF_PATHS = [
   "/api/auth/challenge",
   "/api/auth/verify",
+  "/api/auth/logout",   // logout is safe to skip: worst-case CSRF just logs the user out
   "/api/webhooks/",
   "/api/pre-launch/",   // public subscribe endpoint — no auth, CSRF not applicable
   "/health",
