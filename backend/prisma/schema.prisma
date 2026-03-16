@@ -241,6 +241,7 @@ model MilestoneVote {
 
 
 enum CreatorStatus {
+  DRAFT
   PENDING_VERIFICATION
   VERIFIED_READY_FOR_IPO
   IPO_ACTIVE

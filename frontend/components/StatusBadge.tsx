@@ -1,7 +1,8 @@
 "use client";
 
 const STATUS_MAP: Record<string, { label: string; className: string }> = {
-  PENDING_VERIFICATION: { label: "Pending", className: "badge-yellow" },
+  DRAFT: { label: "Draft", className: "badge-yellow" },
+  PENDING_VERIFICATION: { label: "Pending Review", className: "badge-yellow" },
   REVENUE_VERIFIED: { label: "Revenue Verified", className: "badge-blue" },
   VERIFIED_READY_FOR_IPO: { label: "Ready for IPO", className: "badge-blue" },
   IPO_ACTIVE: { label: "IPO Live", className: "badge-green" },

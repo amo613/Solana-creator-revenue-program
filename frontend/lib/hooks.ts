@@ -5,12 +5,16 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import * as api from "./api";
 import { countdown } from "./format";
+import { useCreatorContext } from "@/contexts/CreatorContext";
 
 export function useAuth() {
   const { publicKey, signMessage, connected } = useWallet();
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const prevPublicKeyRef = useRef<string | null>(null);
 
+  // Check auth status when wallet connects
   useEffect(() => {
     if (connected && publicKey) {
       api
@@ -22,7 +26,15 @@ export function useAuth() {
     }
   }, [connected, publicKey]);
 
-  const [error, setError] = useState<string | null>(null);
+  // Auto-logout when wallet disconnects (not on initial mount)
+  useEffect(() => {
+    const currentKey = publicKey?.toBase58() ?? null;
+    if (prevPublicKeyRef.current !== null && currentKey === null) {
+      api.logout().catch(() => {});
+      setAuthenticated(false);
+    }
+    prevPublicKeyRef.current = currentKey;
+  }, [publicKey]);
 
   const login = useCallback(async () => {
     if (!publicKey || !signMessage) return;
@@ -113,42 +125,8 @@ export function useCreator(handle: string) {
 }
 
 export function useCreatorMe() {
-  const { publicKey, connected } = useWallet();
-  const [data, setData] = useState<api.Creator | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const refetch = useCallback(async () => {
-    if (!connected || !publicKey) {
-      setData(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      // getCreatorMe returns null on 401 (not authenticated) — safe to call always
-      const creator = await api.getCreatorMe();
-      setData(creator);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [connected, publicKey]);
-
-  useEffect(() => {
-    if (!connected || !publicKey) {
-      setData(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    refetch();
-  }, [connected, publicKey, refetch]);
-
-  return { data, loading, error, refetch };
+  const { creatorMe: data, loading, refetch } = useCreatorContext();
+  return { data, loading, error: null, refetch };
 }
 
 export interface PriceData {

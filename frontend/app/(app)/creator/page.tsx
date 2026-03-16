@@ -8,6 +8,7 @@ import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 
 const STATUS_STEPS: Record<string, number> = {
+  DRAFT: 0,
   PENDING_VERIFICATION: 1,
   REVENUE_VERIFIED: 2,
   VERIFIED_READY_FOR_IPO: 3,
@@ -196,6 +197,12 @@ export default function CreatorDashboardPage() {
   if (creatorError || !creator) return (
     <EmptyState icon="add_circle" text="You are not listed as a creator yet.">
       <Link href="/creator-onboarding/step-1" className="btn-primary">List yourself</Link>
+    </EmptyState>
+  );
+
+  if (creator.status === "DRAFT") return (
+    <EmptyState icon="edit_note" text="Your application is incomplete. Finish all 4 steps to submit for review.">
+      <Link href="/creator-onboarding/step-1" className="btn-primary">Continue Application →</Link>
     </EmptyState>
   );
 

@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { useCreatorMe } from "@/lib/hooks";
 
 const WalletMultiButton = dynamic(
   () =>
@@ -26,17 +28,41 @@ const baseNavLinks = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { publicKey } = useWallet();
+  const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
+
+  const handleContinueOnboarding = useCallback(() => {
+    if (!creatorMe) return;
+    localStorage.setItem("onboarding", JSON.stringify({
+      handle: creatorMe.handle,
+      displayName: creatorMe.displayName,
+      creatorId: creatorMe.id,
+    }));
+    const step = creatorMe.youtubeChannelId ? 3 : 2;
+    router.push(`/creator-onboarding/step-${step}`);
+    setMobileOpen(false);
+  }, [creatorMe, router]);
 
   const navLinks = useMemo(() => {
-    const links = [...baseNavLinks];
+    const links: { href: string; label: string; action?: () => void }[] =
+      baseNavLinks.filter((l) => l.href !== "/creator-onboarding/step-1");
+
+    if (!creatorLoading) {
+      if (!creatorMe) {
+        links.push({ href: "/creator-onboarding/step-1", label: "List Yourself" });
+      } else if (creatorMe.offeredPct == null) {
+        links.push({ href: "/creator-onboarding/step-1", label: "Continue Application", action: handleContinueOnboarding });
+      }
+    }
+
     const walletStr = publicKey?.toBase58();
     if (walletStr && ADMIN_WALLET && walletStr === ADMIN_WALLET) {
       links.push({ href: "/admin", label: "Admin" });
     }
     return links;
-  }, [publicKey]);
+  }, [publicKey, creatorMe, creatorLoading, handleContinueOnboarding]);
 
   return (
     <nav className="sticky top-0 z-50 bg-[#080812]/80 backdrop-blur-xl border-b border-white/10">
@@ -50,19 +76,14 @@ export default function Navbar() {
           </Link>
 
           <div className="hidden md:flex items-center gap-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                  pathname?.startsWith(link.href)
-                    ? "bg-white/10 text-white"
-                    : "text-white/60 hover:text-white hover:bg-white/5"
-                }`}
-              >
-                {link.label}
-              </Link>
-            ))}
+            {navLinks.map((link) => {
+              const cls = `px-4 py-2 rounded-lg text-sm font-medium transition-all ${pathname?.startsWith(link.href) ? "bg-white/10 text-white" : "text-white/60 hover:text-white hover:bg-white/5"}`;
+              return link.action ? (
+                <button key={link.href} onClick={link.action} className={cls}>{link.label}</button>
+              ) : (
+                <Link key={link.href} href={link.href} className={cls}>{link.label}</Link>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-3">
@@ -99,20 +120,14 @@ export default function Navbar() {
 
         {mobileOpen && (
           <div className="md:hidden pb-4 space-y-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileOpen(false)}
-                className={`block px-4 py-2 rounded-lg text-sm font-medium ${
-                  pathname?.startsWith(link.href)
-                    ? "bg-white/10 text-white"
-                    : "text-white/60 hover:text-white hover:bg-white/5"
-                }`}
-              >
-                {link.label}
-              </Link>
-            ))}
+            {navLinks.map((link) => {
+              const cls = `block px-4 py-2 rounded-lg text-sm font-medium ${pathname?.startsWith(link.href) ? "bg-white/10 text-white" : "text-white/60 hover:text-white hover:bg-white/5"}`;
+              return link.action ? (
+                <button key={link.href} onClick={link.action} className={`w-full text-left ${cls}`}>{link.label}</button>
+              ) : (
+                <Link key={link.href} href={link.href} onClick={() => setMobileOpen(false)} className={cls}>{link.label}</Link>
+              );
+            })}
           </div>
         )}
       </div>

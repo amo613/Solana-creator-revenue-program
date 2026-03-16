@@ -19,7 +19,7 @@ export async function fetchAPI<T>(
   const needsCsrf = ["POST", "PUT", "DELETE", "PATCH"].includes(method);
 
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
     ...(options.headers as Record<string, string>),
   };
   if (needsCsrf) {
@@ -96,6 +96,7 @@ export interface CreatorSummary {
 
 export interface Creator extends CreatorSummary {
   walletAddress?: string;
+  youtubeChannelId?: string | null;
   declaredMonthlyRevenueCents?: string | null;
   ipoEndAt?: string | null;
   poolStatePda?: string | null;

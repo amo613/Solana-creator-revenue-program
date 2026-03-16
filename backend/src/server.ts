@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import logger from "./config/logger";
+import prisma from "./config/database";
 import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
 import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
@@ -18,7 +19,19 @@ function parsePort(value: string | undefined): number {
   return Number.isNaN(n) || n <= 0 ? 3001 : n;
 }
 
+async function runMigrations() {
+  try {
+    await prisma.$executeRaw`ALTER TYPE "CreatorStatus" ADD VALUE IF NOT EXISTS 'DRAFT'`;
+    logger.info("DB migration: DRAFT status ensured");
+  } catch (err: any) {
+    // Safe to ignore if it already exists or if DB doesn't support IF NOT EXISTS
+    logger.warn({ err: err?.message }, "DB migration skipped or already applied");
+  }
+}
+
 async function main() {
+  await runMigrations();
+
   let app;
   try {
     app = await buildApp();

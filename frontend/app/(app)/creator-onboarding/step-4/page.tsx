@@ -6,10 +6,12 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { formatNumber } from "@/lib/format";
 import * as api from "@/lib/api";
 import OnboardingProgressBar from "@/components/OnboardingProgressBar";
+import { useCreatorContext } from "@/contexts/CreatorContext";
 
 export default function OnboardingStep4() {
   const router = useRouter();
   const { publicKey } = useWallet();
+  const { refetch: refetchCreator } = useCreatorContext();
   const [onboarding, setOnboarding] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -47,6 +49,7 @@ export default function OnboardingStep4() {
     try {
       await api.setOfferedPct(onboarding.creatorId, onboarding.offeredPct);
       localStorage.removeItem("onboarding");
+      await refetchCreator();
       setSuccess(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);

@@ -31,7 +31,7 @@ export async function creatorRoutes(app: FastifyInstance) {
     const sort = request.query.sort ?? "newest";
 
     const where = status
-      ? { status: status as "PENDING_VERIFICATION" | "VERIFIED_READY_FOR_IPO" | "IPO_ACTIVE" | "LISTED" | "SUSPENDED" }
+      ? { status: status as "DRAFT" | "PENDING_VERIFICATION" | "VERIFIED_READY_FOR_IPO" | "IPO_ACTIVE" | "LISTED" | "SUSPENDED" }
       : { status: { in: ["LISTED" as const, "IPO_ACTIVE" as const] } };
 
     // For volume sort: pre-fetch 7-day trade volumes per mint
@@ -394,7 +394,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         handle,
         displayName,
         walletAddress: wallet,
-        status: "PENDING_VERIFICATION",
+        status: "DRAFT",
       },
     });
 
@@ -457,7 +457,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         totalShares,
         offeredShares,
         retainedShares,
-        status: "PENDING_VERIFICATION",
+        status: "DRAFT",
       },
     });
 
@@ -644,6 +644,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           offeredPct,
           offeredShares,
           retainedShares,
+          status: "PENDING_VERIFICATION",
         },
       });
 
