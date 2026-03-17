@@ -20,6 +20,14 @@ export const priceIndexerWorker = new Worker(
         });
         if (existing) continue;
 
+        // V2 AMM (BONDING_CURVE) on-chain TradeEvent emits price_per_token × 1_000_000
+        // for precision. Divide back to raw lamports/share before storing so that all
+        // DB consumers (market cap, charts, price alerts) work with a consistent unit.
+        const rawPrice = event.phase === "BONDING_CURVE"
+          ? BigInt(event.pricePerToken) / 1_000_000n
+          : BigInt(event.pricePerToken);
+        const rawPriceStr = rawPrice.toString();
+
         await prisma.tradeEvent.create({
           data: {
             creatorMint: event.creatorMint,
@@ -27,7 +35,7 @@ export const priceIndexerWorker = new Worker(
             isBuy: event.isBuy,
             tokenAmount: BigInt(event.tokenAmount),
             solAmount: BigInt(event.solAmount),
-            pricePerToken: BigInt(event.pricePerToken),
+            pricePerToken: rawPrice,
             phase: event.phase,
             txSignature: event.txSignature,
             slot: BigInt(event.slot),
@@ -39,7 +47,7 @@ export const priceIndexerWorker = new Worker(
           `price:${event.creatorMint}`,
           JSON.stringify({
             mint: event.creatorMint,
-            pricePerToken: event.pricePerToken,
+            pricePerToken: rawPriceStr,
             phase: event.phase,
             timestamp: event.timestamp,
           }),

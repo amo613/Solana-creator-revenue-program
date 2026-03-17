@@ -43,6 +43,8 @@ export default function CreatorTradingPage({
   const { data: creator, loading, error } = useCreator(params?.handle ?? "");
   const tokenMint = creator?.tokenMint ?? null;
   const price = usePrice(tokenMint);
+  const [realSolReserves, setRealSolReserves] = useState<bigint | null>(null);
+  const [lastTradeTs, setLastTradeTs] = useState(0);
   const { data: holdersData, loading: holdersLoading } = useHolders(tokenMint);
   const { data: historyData, loading: historyLoading } = useTradeHistory(tokenMint);
   const { data: dividendsData } = useDividends(creator?.id ?? null);
@@ -110,6 +112,69 @@ export default function CreatorTradingPage({
       .catch(() => { });
   }, []);
 
+  // Listen to activity feed — update lastTradeTs on every BUY/SELL for this creator
+  useEffect(() => {
+    if (!params.handle) return;
+    const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+    let destroyed = false;
+    let ws: WebSocket | null = null;
+    let reconnectAttempts = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const MAX_RECONNECT = 10;
+    function connect() {
+      if (destroyed) return;
+      ws = new WebSocket(`${WS_BASE}/api/activity/ws`);
+      ws.onopen = () => { reconnectAttempts = 0; };
+      ws.onmessage = (e) => {
+        try {
+          const ev = JSON.parse(e.data);
+          if ((ev.type === "BUY" || ev.type === "SELL") && ev.handle === params.handle) {
+            if (!destroyed) setLastTradeTs(Date.now());
+          }
+        } catch { }
+      };
+      ws.onclose = () => {
+        if (!destroyed && reconnectAttempts < MAX_RECONNECT) {
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttempts) + Math.random() * 500, 30_000);
+          reconnectAttempts++;
+          reconnectTimer = setTimeout(connect, delay);
+        }
+      };
+      ws.onerror = () => ws?.close();
+    }
+    connect();
+    return () => { destroyed = true; if (reconnectTimer) clearTimeout(reconnectTimer); ws?.close(); };
+  }, [params.handle]);
+
+  // Fetch realSolReserves on-chain on initial load and whenever a trade is detected
+  useEffect(() => {
+    if (creator?.marketProgramVersion !== "v2" || !creator?.poolStatePda) {
+      setRealSolReserves(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { AnchorProvider, Program } = await import("@coral-xyz/anchor");
+        const idl = (await import("@/lib/idl/creator_market_v2.json")).default;
+        const dummyWallet = {
+          publicKey: PublicKey.default,
+          signTransaction: async (tx: any) => tx,
+          signAllTransactions: async (txs: any) => txs,
+        };
+        const provider = new AnchorProvider(connection, dummyWallet as any, {});
+        const program = new Program(idl as any, provider) as any;
+        const ps = await program.account.poolState.fetch(new PublicKey(creator.poolStatePda!));
+        if (!cancelled) setRealSolReserves(BigInt(ps.realSolReserves.toString()));
+      } catch {
+        if (!cancelled) setRealSolReserves(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [creator?.poolStatePda, creator?.marketProgramVersion, lastTradeTs, connection]);
+
   // Price flash on live update
   useEffect(() => {
     if (!price?.pricePerToken) return;
@@ -138,6 +203,20 @@ export default function CreatorTradingPage({
       formattedMarketCap = `$${(marketCapUsd / 1_000).toFixed(2)}k`;
     } else {
       formattedMarketCap = `$${marketCapUsd.toFixed(2)}`;
+    }
+  }
+
+  const liquidityUsd = realSolReserves !== null && solUsdPrice !== null
+    ? (Number(realSolReserves) / 1e9) * solUsdPrice
+    : null;
+  let formattedLiquidity = "—";
+  if (liquidityUsd !== null && liquidityUsd > 0) {
+    if (liquidityUsd >= 1_000_000) {
+      formattedLiquidity = `$${(liquidityUsd / 1_000_000).toFixed(2)}M`;
+    } else if (liquidityUsd >= 1_000) {
+      formattedLiquidity = `$${(liquidityUsd / 1_000).toFixed(2)}k`;
+    } else {
+      formattedLiquidity = `$${liquidityUsd.toFixed(2)}`;
     }
   }
 
@@ -573,10 +652,8 @@ export default function CreatorTradingPage({
                   accent: "#00ff88",
                 },
                 {
-                  label: "Engagement",
-                  value: creator.metrics?.[0]?.engagementRate
-                    ? `${((creator.metrics[0].engagementRate as number) * 100).toFixed(1)}%`
-                    : "—",
+                  label: "Liquidity",
+                  value: formattedLiquidity,
                   accent: "#fbbf24",
                 },
               ].map(({ label, value, accent }) => (

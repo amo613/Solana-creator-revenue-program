@@ -138,26 +138,67 @@ export interface PriceData {
 
 export function usePrice(mint: string | null) {
   const [price, setPrice] = useState<PriceData | null>(null);
+  const lastPriceRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!mint) {
       setPrice(null);
+      lastPriceRef.current = null;
       return;
     }
-    let cancelled = false;
-    const apply = (p: PriceData) => {
-      if (!cancelled) setPrice(p);
-    };
-    api.getPrice(mint).then(apply).catch((e: unknown) => { if (!cancelled) console.error(e); });
 
-    const interval = setInterval(() => {
-      if (document.hidden) return;
-      api.getPrice(mint).then(apply).catch((e: unknown) => { if (!cancelled) console.error(e); });
-    }, 5000);
+    const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+
+    let destroyed = false;
+    let reconnectAttempts = 0;
+    const MAX_RECONNECT = 10;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let ws: WebSocket | null = null;
+
+    // Initial HTTP fetch so price shows immediately before WS connects
+    api.getPrice(mint).then((p) => {
+      if (!destroyed && p?.pricePerToken && p.pricePerToken !== lastPriceRef.current) {
+        lastPriceRef.current = p.pricePerToken;
+        setPrice(p);
+      }
+    }).catch(() => {});
+
+    function connect() {
+      if (destroyed) return;
+      ws = new WebSocket(`${WS_BASE}/api/trading/ws/${mint}`);
+
+      ws.onopen = () => { reconnectAttempts = 0; };
+
+      ws.onmessage = (e) => {
+        try {
+          const payload = JSON.parse(e.data) as PriceData;
+          // Only trigger re-render when price actually changed
+          if (!destroyed && payload?.pricePerToken && payload.pricePerToken !== lastPriceRef.current) {
+            lastPriceRef.current = payload.pricePerToken;
+            setPrice(payload);
+          }
+        } catch { /* ignore malformed frames */ }
+      };
+
+      ws.onclose = () => {
+        if (!destroyed && reconnectAttempts < MAX_RECONNECT) {
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttempts) + Math.random() * 500, 30_000);
+          reconnectAttempts++;
+          reconnectTimer = setTimeout(connect, delay);
+        }
+      };
+
+      ws.onerror = () => ws?.close();
+    }
+
+    connect();
 
     return () => {
-      cancelled = true;
-      clearInterval(interval);
+      destroyed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
     };
   }, [mint]);
 
