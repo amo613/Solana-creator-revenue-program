@@ -7,9 +7,10 @@ import BadgeModal from "./BadgeModal";
 interface BadgeGridProps {
     earnedBadges: BadgeData[];
     compact?: boolean;
+    hideShare?: boolean;
 }
 
-export default function BadgeGrid({ earnedBadges, compact = false }: BadgeGridProps) {
+export default function BadgeGrid({ earnedBadges, compact = false, hideShare }: BadgeGridProps) {
     const [selected, setSelected] = useState<{ type: BadgeType; data?: BadgeData } | null>(null);
 
     const earnedMap = new Map(earnedBadges.map((b) => [b.badgeType, b]));
@@ -54,6 +55,7 @@ export default function BadgeGrid({ earnedBadges, compact = false }: BadgeGridPr
                         badgeType={selected.type}
                         data={selected.data}
                         onClose={() => setSelected(null)}
+                        hideShare={hideShare}
                     />
                 )}
             </>

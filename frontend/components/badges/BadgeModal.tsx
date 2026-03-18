@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import HexBadge, { BADGE_CONFIG, BadgeData, BadgeType } from "./HexBadge";
 
 interface BadgeModalProps {
     badgeType: BadgeType;
     data?: BadgeData;
     onClose: () => void;
+    hideShare?: boolean;
 }
 
-export default function BadgeModal({ badgeType, data, onClose }: BadgeModalProps) {
+export default function BadgeModal({ badgeType, data, onClose, hideShare }: BadgeModalProps) {
     const cfg = BADGE_CONFIG[badgeType];
     const earned = !!data;
+    const [mounted, setMounted] = useState(false);
+
+    useEffect(() => { setMounted(true); }, []);
 
     // Close on Escape
     useEffect(() => {
@@ -28,19 +33,19 @@ export default function BadgeModal({ badgeType, data, onClose }: BadgeModalProps
         window.open(url, "_blank", "noopener");
     }
 
-    return (
+    const modal = (
         <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
             onClick={onClose}
         >
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+            <div className="absolute inset-0 bg-black/80 backdrop-blur-md" />
 
             {/* Modal */}
             <div
                 className="relative z-10 w-full max-w-sm rounded-2xl border border-white/10 overflow-hidden"
                 style={{
-                    background: "rgba(8,8,20,0.97)",
+                    background: "rgba(8,8,20,0.98)",
                     boxShadow: earned ? `0 0 60px ${cfg.glowColor}, 0 0 0 1px rgba(255,255,255,0.08)` : undefined,
                 }}
                 onClick={(e) => e.stopPropagation()}
@@ -89,7 +94,7 @@ export default function BadgeModal({ badgeType, data, onClose }: BadgeModalProps
                     </p>
 
                     <div className="flex gap-3 w-full">
-                        {earned && (
+                        {earned && !hideShare && (
                             <button
                                 onClick={handleShare}
                                 className="flex-1 btn-primary text-sm py-2.5 flex items-center justify-center gap-2"
@@ -111,4 +116,8 @@ export default function BadgeModal({ badgeType, data, onClose }: BadgeModalProps
             </div>
         </div>
     );
+
+    // Portal to document.body so the modal escapes any overflow-hidden / stacking context
+    if (!mounted) return null;
+    return createPortal(modal, document.body);
 }

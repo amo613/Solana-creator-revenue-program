@@ -16,6 +16,12 @@ const SORT_OPTIONS = [
 
 type SortId = typeof SORT_OPTIONS[number]["id"];
 
+const CATEGORIES = [
+  "Gaming", "Finance", "Lifestyle", "Fitness", "Music", "Education",
+  "Tech", "Entertainment", "Beauty", "Food", "Travel", "Comedy",
+  "News", "Science", "Art", "Other",
+] as const;
+
 // Deterministic sparkline path from a seed string
 function miniSparkline(seed: string, w = 60, h = 24): string {
   let hash = 0;
@@ -34,7 +40,8 @@ function miniSparkline(seed: string, w = 60, h = 24): string {
 export default function CreatorsPage() {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortId>("newest");
-  const { data, loading, error } = useCreators(page, sort);
+  const [category, setCategory] = useState<string | null>(null);
+  const { data, loading, error } = useCreators(page, sort, category ?? undefined);
   const { authenticated } = useAuth();
   const { watchedHandles, toggle: toggleWatch } = useWatchlist();
 
@@ -48,6 +55,11 @@ export default function CreatorsPage() {
 
   function handleSort(newSort: SortId) {
     setSort(newSort);
+    setPage(1);
+  }
+
+  function handleCategory(cat: string | null) {
+    setCategory(cat);
     setPage(1);
   }
 
@@ -93,6 +105,43 @@ export default function CreatorsPage() {
           </div>
         </div>
         <p className="text-white/35 text-sm ml-4">Discover and invest in content creators</p>
+      </div>
+
+      {/* Category filter pills */}
+      <div className="flex items-center gap-2 mb-6 overflow-x-auto no-scrollbar">
+        <button
+          onClick={() => handleCategory(null)}
+          className={`flex-shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+            category === null
+              ? "text-neon-cyan"
+              : "text-white/40 hover:text-white/70 hover:bg-white/5"
+          }`}
+          style={category === null ? {
+            background: "rgba(0,242,255,0.08)",
+            border: "1px solid rgba(0,242,255,0.25)",
+            boxShadow: "0 0 10px rgba(0,242,255,0.1)",
+          } : { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+        >
+          All
+        </button>
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat}
+            onClick={() => handleCategory(cat)}
+            className={`flex-shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              category === cat
+                ? "text-neon-cyan"
+                : "text-white/40 hover:text-white/70 hover:bg-white/5"
+            }`}
+            style={category === cat ? {
+              background: "rgba(0,242,255,0.08)",
+              border: "1px solid rgba(0,242,255,0.25)",
+              boxShadow: "0 0 10px rgba(0,242,255,0.1)",
+            } : { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            {cat}
+          </button>
+        ))}
       </div>
 
       {loading && (

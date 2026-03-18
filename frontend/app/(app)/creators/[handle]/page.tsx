@@ -510,6 +510,12 @@ export default function CreatorTradingPage({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 mb-1 flex-wrap">
                   <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight leading-none">{creator.displayName}</h2>
+                  {creator.category && (
+                    <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full"
+                      style={{ background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.25)", color: "#8B5CF6" }}>
+                      {creator.category}
+                    </span>
+                  )}
                   <StatusBadge status={creator.status} />
                   <RevenueVerifiedBadge
                     level={(creator.revenueVerificationLevel as any) ?? "NONE"}

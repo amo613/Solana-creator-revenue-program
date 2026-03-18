@@ -575,6 +575,62 @@ export async function dividendRoutes(app: FastifyInstance) {
     }
   );
 
+  // Dividend calendar: returns all dividend rounds for creators whose mints the user holds
+  app.get<{ Querystring: { mints?: string } }>(
+    "/calendar",
+    async (request) => {
+      const { mints } = request.query;
+      if (!mints) return { rounds: [] };
+
+      const mintList = mints.split(",").map((m) => m.trim()).filter(Boolean);
+      if (mintList.length === 0) return { rounds: [] };
+
+      const creators = await prisma.creator.findMany({
+        where: { tokenMint: { in: mintList } },
+        select: { id: true, handle: true, displayName: true, avatarUrl: true, tokenMint: true },
+      });
+
+      if (creators.length === 0) return { rounds: [] };
+
+      const creatorIds = creators.map((c) => c.id);
+      const creatorMap = new Map(creators.map((c) => [c.id, c]));
+
+      const rounds = await prisma.dividendRound.findMany({
+        where: { creatorId: { in: creatorIds } },
+        orderBy: { periodStart: "desc" },
+        select: {
+          id: true,
+          creatorId: true,
+          quarter: true,
+          year: true,
+          periodStart: true,
+          periodEnd: true,
+          claimStartAt: true,
+          claimEndAt: true,
+          status: true,
+          totalPayoutUsdc: true,
+          verifiedRevenueUsdc: true,
+          payoutPct: true,
+          fundedAt: true,
+        },
+      });
+
+      return {
+        rounds: rounds.map((r) => {
+          const c = creatorMap.get(r.creatorId);
+          return {
+            ...r,
+            totalPayoutUsdc: r.totalPayoutUsdc?.toString() ?? null,
+            verifiedRevenueUsdc: r.verifiedRevenueUsdc?.toString() ?? null,
+            creatorHandle: c?.handle ?? null,
+            creatorDisplayName: c?.displayName ?? null,
+            creatorAvatarUrl: c?.avatarUrl ?? null,
+          };
+        }),
+      };
+    }
+  );
+
   app.get<{ Params: { roundId: string } }>(
     "/:roundId/stats",
     async (request, reply) => {

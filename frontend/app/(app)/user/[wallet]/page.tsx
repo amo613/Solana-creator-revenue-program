@@ -151,16 +151,28 @@ export default function PublicProfilePage() {
         />
 
         <div className="flex items-center gap-5 mb-6 relative z-10">
-          <div
-            className="w-14 h-14 rounded-full flex-shrink-0 flex items-center justify-center text-xl font-bold shadow-lg ring-2 ring-white/10"
-            style={{ background: walletGradient(walletAddr) }}
-          >
-            {walletAddr[0]?.toUpperCase()}
-          </div>
+          {profile?.creator?.avatarUrl ? (
+            <img
+              src={profile.creator.avatarUrl}
+              alt={profile.creator.displayName}
+              className="w-14 h-14 rounded-full flex-shrink-0 shadow-lg ring-2 ring-white/10 object-cover"
+            />
+          ) : (
+            <div
+              className="w-14 h-14 rounded-full flex-shrink-0 shadow-lg ring-2 ring-white/10"
+              style={{ background: walletGradient(walletAddr) }}
+            />
+          )}
 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-lg font-bold text-white/90">{shortenAddress(walletAddr, 6)}</span>
+              {profile?.creator ? (
+                <Link href={`/creators/${profile.creator.handle}`} className="text-lg font-bold text-white/90 hover:text-neon-cyan transition-colors">
+                  {profile.creator.displayName}
+                </Link>
+              ) : (
+                <span className="font-mono text-lg font-bold text-white/90">{shortenAddress(walletAddr, 6)}</span>
+              )}
               <button
                 title="Copy address"
                 onClick={() => navigator.clipboard.writeText(walletAddr)}
@@ -180,9 +192,14 @@ export default function PublicProfilePage() {
                 Solscan
               </a>
             </div>
-            {memberDate && (
-              <div className="text-xs text-white/30 mt-0.5">Member since {memberDate}</div>
-            )}
+            <div className="flex items-center gap-2 mt-0.5">
+              {profile?.creator && (
+                <span className="font-mono text-xs text-white/30">{shortenAddress(walletAddr, 4)}</span>
+              )}
+              {memberDate && (
+                <span className="text-xs text-white/30">{profile?.creator ? "·" : "Member since"} {memberDate}</span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -209,9 +226,9 @@ export default function PublicProfilePage() {
               ))}
             </div>
           ) : showAllBadges ? (
-            <BadgeGrid earnedBadges={badges} />
+            <BadgeGrid earnedBadges={badges} hideShare />
           ) : (
-            <BadgeGrid earnedBadges={badges} compact />
+            <BadgeGrid earnedBadges={badges} compact hideShare />
           )}
         </div>
       </div>

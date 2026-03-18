@@ -527,7 +527,7 @@ export async function tradingRoutes(app: FastifyInstance) {
     async (request) => {
       const { wallet } = request.params;
 
-      const [memberSinceRow, recentTrades, tradeCount] = await Promise.all([
+      const [memberSinceRow, recentTrades, tradeCount, creatorProfile] = await Promise.all([
         prisma.tradeEvent.findFirst({
           where: { traderWallet: wallet },
           orderBy: { timestamp: "asc" },
@@ -549,6 +549,10 @@ export async function tradingRoutes(app: FastifyInstance) {
           },
         }),
         prisma.tradeEvent.count({ where: { traderWallet: wallet } }),
+        prisma.creator.findUnique({
+          where: { walletAddress: wallet },
+          select: { handle: true, displayName: true, avatarUrl: true },
+        }),
       ]);
 
       // Reuse portfolio/stats aggregation logic
@@ -617,6 +621,7 @@ export async function tradingRoutes(app: FastifyInstance) {
       return {
         wallet,
         memberSince: memberSinceRow?.timestamp ?? null,
+        creator: creatorProfile ?? null,
         recentTrades: recentTrades.map((t) => ({
           ...t,
           tokenAmount: t.tokenAmount.toString(),

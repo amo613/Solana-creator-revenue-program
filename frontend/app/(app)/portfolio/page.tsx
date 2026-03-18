@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { formatShares, shortenAddress, formatSOL } from "@/lib/format";
-import { getCreatorsByMints, getBadges } from "@/lib/api";
+import { getCreatorsByMints, getBadges, getPublicProfile } from "@/lib/api";
 import { solscanTokenUrl } from "@/lib/explorer";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
 import InsiderScore from "@/components/InsiderScore";
-import { useWatchlist, usePriceAlerts, usePortfolioStats, useCountUp } from "@/lib/hooks";
+import { useWatchlist, usePriceAlerts, usePortfolioStats, useCountUp, useDividendCalendar } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
+import DividendCalendar from "@/components/DividendCalendar";
 
 interface TokenHolding {
   mint: string;
@@ -44,6 +45,8 @@ export default function PortfolioPage() {
   const [badges, setBadges] = useState<BadgeData[]>([]);
   const [badgesLoading, setBadgesLoading] = useState(false);
   const [showAllBadges, setShowAllBadges] = useState(false);
+  const [activeTab, setActiveTab] = useState<"holdings" | "calendar">("holdings");
+  const [creatorProfile, setCreatorProfile] = useState<{ avatarUrl: string | null; displayName: string } | null>(null);
 
   useEffect(() => {
     if (!publicKey || !connected) {
@@ -86,6 +89,11 @@ export default function PortfolioPage() {
       })
       .finally(() => setLoading(false));
 
+    // Load creator profile (for avatar)
+    getPublicProfile(wallet)
+      .then((p) => setCreatorProfile(p.creator))
+      .catch(() => setCreatorProfile(null));
+
     // Load badges
     setBadgesLoading(true);
     getBadges(wallet)
@@ -107,6 +115,8 @@ export default function PortfolioPage() {
   const { watchlist, toggle: toggleWatch } = useWatchlist();
   const { alerts, deleteAlert } = usePriceAlerts();
   const { data: portfolioStats } = usePortfolioStats(connected ? walletStr : null);
+  const holdingMints = holdings.filter((h) => h.creator).map((h) => h.mint);
+  const { rounds: calendarRounds, loading: calendarLoading } = useDividendCalendar(holdingMints);
 
   // ── Not connected ──────────────────────────────────────────────────────────
   if (!connected) {
@@ -137,12 +147,18 @@ export default function PortfolioPage() {
 
         <div className="flex items-center gap-5 mb-6">
           {/* Avatar */}
-          <div
-            className="w-14 h-14 rounded-full flex-shrink-0 flex items-center justify-center text-xl font-bold shadow-lg ring-2 ring-white/10"
-            style={{ background: walletGradient(walletStr) }}
-          >
-            {walletStr[0]?.toUpperCase()}
-          </div>
+          {creatorProfile?.avatarUrl ? (
+            <img
+              src={creatorProfile.avatarUrl}
+              alt={creatorProfile.displayName}
+              className="w-14 h-14 rounded-full flex-shrink-0 shadow-lg ring-2 ring-white/10 object-cover"
+            />
+          ) : (
+            <div
+              className="w-14 h-14 rounded-full flex-shrink-0 shadow-lg ring-2 ring-white/10"
+              style={{ background: walletGradient(walletStr) }}
+            />
+          )}
 
           <div>
             <h1 className="text-2xl font-bold">My Portfolio</h1>
@@ -253,7 +269,38 @@ export default function PortfolioPage() {
         </div>
       )}
 
+      {/* ── Tab buttons ─────────────────────────────────────────────────────── */}
+      <div
+        className="flex items-center gap-1 p-1 rounded-xl w-fit"
+        style={{ background: "rgba(18,20,30,0.8)", border: "1px solid rgba(255,255,255,0.08)" }}
+      >
+        {(["holdings", "calendar"] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+              activeTab === tab
+                ? "text-neon-cyan"
+                : "text-white/40 hover:text-white/70 hover:bg-white/5"
+            }`}
+            style={activeTab === tab ? {
+              background: "rgba(0,242,255,0.08)",
+              border: "1px solid rgba(0,242,255,0.25)",
+              boxShadow: "0 0 12px rgba(0,242,255,0.12)",
+            } : {}}
+          >
+            {tab === "holdings" ? "Holdings" : "Dividend Calendar"}
+          </button>
+        ))}
+      </div>
+
+      {/* ── Dividend Calendar tab ─────────────────────────────────────────────── */}
+      {activeTab === "calendar" && (
+        <DividendCalendar rounds={calendarRounds} loading={calendarLoading} />
+      )}
+
       {/* ── Holdings ─────────────────────────────────────────────────────────── */}
+      {activeTab === "holdings" && (
       <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(0,242,255,0.15)" }}>
         {/* Header */}
         <div className="flex items-center gap-2 px-5 py-4 border-b border-white/[0.06]">
@@ -416,6 +463,7 @@ export default function PortfolioPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* ── Watchlist ─────────────────────────────────────────────────────────── */}
       <div className="rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(251,191,36,0.2)" }}>

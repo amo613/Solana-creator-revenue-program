@@ -18,7 +18,7 @@ const REV_ELITE_MIN_ROUNDS = 2;
 
 export async function creatorRoutes(app: FastifyInstance) {
   app.get<{
-    Querystring: { page?: string; limit?: string; status?: string; sort?: string };
+    Querystring: { page?: string; limit?: string; status?: string; sort?: string; category?: string };
   }>("/", async (request) => {
     const pageRaw = parseInt(request.query.page ?? "1", 10);
     const limitRaw = parseInt(request.query.limit ?? "20", 10);
@@ -29,10 +29,15 @@ export async function creatorRoutes(app: FastifyInstance) {
     const offset = (page - 1) * limit;
     const status = request.query.status;
     const sort = request.query.sort ?? "newest";
+    const category = request.query.category;
 
-    const where = status
+    const where: any = status
       ? { status: status as "DRAFT" | "PENDING_VERIFICATION" | "VERIFIED_READY_FOR_IPO" | "IPO_ACTIVE" | "LISTED" | "SUSPENDED" }
       : { status: { in: ["LISTED" as const, "IPO_ACTIVE" as const] } };
+
+    if (category) {
+      where.category = category;
+    }
 
     // For volume sort: pre-fetch 7-day trade volumes per mint
     let volumeByMint: Map<string, bigint> | null = null;
@@ -358,6 +363,7 @@ export async function creatorRoutes(app: FastifyInstance) {
     Body: {
       handle: string;
       displayName: string;
+      category?: string;
     };
   }>("/init", {
     preHandler: [requireWalletAuth],
@@ -368,13 +374,14 @@ export async function creatorRoutes(app: FastifyInstance) {
         properties: {
           handle: { type: "string", minLength: 1, maxLength: 50, pattern: "^[a-zA-Z0-9_]+$" },
           displayName: { type: "string", minLength: 1, maxLength: 100 },
+          category: { type: "string", maxLength: 50 },
         },
       },
     },
   }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
     const wallet = req.wallet!;
-    const { handle, displayName } = request.body;
+    const { handle, displayName, category } = request.body;
 
     if (!handle || !displayName) {
       return reply.code(400).send({ error: "Missing required fields" });
@@ -395,6 +402,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         displayName,
         walletAddress: wallet,
         status: "DRAFT",
+        ...(category ? { category } : {}),
       },
     });
 

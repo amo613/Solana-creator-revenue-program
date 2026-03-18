@@ -91,6 +91,7 @@ export interface CreatorSummary {
   rank?: number | null;
   volume7dLamports?: string | null;
   marketProgramVersion?: string | null;
+  category?: string | null;
   [key: string]: unknown;
 }
 
@@ -114,10 +115,11 @@ export interface Creator extends CreatorSummary {
   ammLiveAt?: string | null;
 }
 
-export async function getCreators(page = 1, limit = 20, status?: string, sort?: string) {
+export async function getCreators(page = 1, limit = 20, status?: string, sort?: string, category?: string) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (status) params.set("status", status);
   if (sort) params.set("sort", sort);
+  if (category) params.set("category", category);
   return fetchAPI<{
     creators: (CreatorSummary & { rank?: number; volume7dLamports?: string | null })[];
     total: number;
@@ -162,6 +164,7 @@ export async function getCreatorsByMints(mints: string[]) {
 export async function initCreator(data: {
   handle: string;
   displayName: string;
+  category?: string;
 }) {
   return fetchAPI<Creator>("/api/creators/init", {
     method: "POST",
@@ -493,6 +496,7 @@ export interface PublicProfileTrade {
 export interface PublicProfileData {
   wallet: string;
   memberSince: string | null;
+  creator: { handle: string; displayName: string; avatarUrl: string | null } | null;
   recentTrades: PublicProfileTrade[];
   stats: {
     totalPositions: number;
@@ -608,6 +612,71 @@ export interface SearchResult {
 export async function searchCreators(q: string) {
   return fetchAPI<{ creators: SearchResult[] }>(
     `/api/creators/search?q=${encodeURIComponent(q)}`
+  );
+}
+
+// Dividend Calendar
+export interface CalendarRound {
+  id: string;
+  creatorId: string;
+  quarter: number;
+  year: number;
+  periodStart: string;
+  periodEnd: string;
+  claimStartAt: string | null;
+  claimEndAt: string | null;
+  status: string;
+  totalPayoutUsdc: string | null;
+  verifiedRevenueUsdc: string | null;
+  payoutPct: number | null;
+  fundedAt: string | null;
+  creatorHandle: string | null;
+  creatorDisplayName: string | null;
+  creatorAvatarUrl: string | null;
+}
+
+export async function getDividendCalendar(mints: string[]) {
+  if (mints.length === 0) return { rounds: [] as CalendarRound[] };
+  return fetchAPI<{ rounds: CalendarRound[] }>(
+    `/api/dividends/calendar?mints=${mints.join(",")}`
+  );
+}
+
+// Leaderboard
+export interface LeaderboardCreator {
+  rank: number;
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  category: string | null;
+  tokenMint: string | null;
+  marketCapLamports: string | null;
+  valuationUsd: string | null;
+  volumeLamports: string;
+  tradeCount: number;
+  holders: number;
+  dividendsPaidUsdc: string;
+}
+
+export interface LeaderboardInvestor {
+  rank: number;
+  wallet: string;
+  volumeLamports: string;
+  tradeCount: number;
+  creatorsTraded: number;
+  dividendsClaimedUsdc: string;
+  creator: { handle: string; displayName: string; avatarUrl: string | null } | null;
+}
+
+export async function getLeaderboardCreators(period = "all") {
+  return fetchAPI<{ creators: LeaderboardCreator[] }>(
+    `/api/leaderboard/creators?period=${period}`
+  );
+}
+
+export async function getLeaderboardInvestors(period = "all") {
+  return fetchAPI<{ investors: LeaderboardInvestor[] }>(
+    `/api/leaderboard/investors?period=${period}`
   );
 }
 

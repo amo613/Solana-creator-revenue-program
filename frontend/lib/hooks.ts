@@ -67,7 +67,7 @@ export function useAuth() {
   return { authenticated, login, logout: logoutFn, loading, error };
 }
 
-export function useCreators(page = 1, sort = "newest") {
+export function useCreators(page = 1, sort = "newest", category?: string) {
   const [data, setData] = useState<{
     creators: (api.CreatorSummary & { rank?: number; volume7dLamports?: string | null })[];
     total: number;
@@ -81,11 +81,11 @@ export function useCreators(page = 1, sort = "newest") {
   useEffect(() => {
     setLoading(true);
     api
-      .getCreators(page, 20, undefined, sort)
+      .getCreators(page, 20, undefined, sort, category)
       .then(setData)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [page, sort]);
+  }, [page, sort, category]);
 
   return useMemo(() => ({ data, loading, error }), [data, loading, error]);
 }
@@ -763,6 +763,46 @@ export function useSearch(query: string) {
   }, [query]);
 
   return { results, loading };
+}
+
+export function useDividendCalendar(mints: string[]) {
+  const [rounds, setRounds] = useState<api.CalendarRound[]>([]);
+  const [loading, setLoading] = useState(false);
+  const mintsKey = mints.join(",");
+
+  useEffect(() => {
+    if (!mintsKey) { setRounds([]); return; }
+    setLoading(true);
+    api.getDividendCalendar(mintsKey.split(","))
+      .then((res) => setRounds(res.rounds))
+      .catch(() => setRounds([]))
+      .finally(() => setLoading(false));
+  }, [mintsKey]);
+
+  return { rounds, loading };
+}
+
+export function useLeaderboard(tab: "creators" | "investors", period: string) {
+  const [creators, setCreators] = useState<api.LeaderboardCreator[]>([]);
+  const [investors, setInvestors] = useState<api.LeaderboardInvestor[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    if (tab === "creators") {
+      api.getLeaderboardCreators(period)
+        .then((res) => setCreators(res.creators))
+        .catch(() => setCreators([]))
+        .finally(() => setLoading(false));
+    } else {
+      api.getLeaderboardInvestors(period)
+        .then((res) => setInvestors(res.investors))
+        .catch(() => setInvestors([]))
+        .finally(() => setLoading(false));
+    }
+  }, [tab, period]);
+
+  return { creators, investors, loading };
 }
 
 interface CreatorEarnings {

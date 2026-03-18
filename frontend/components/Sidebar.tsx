@@ -14,6 +14,7 @@ const navLinks = [
     { href: "/creators", label: "Marketplace", icon: "grid_view" },
     { href: "/ipo", label: "IPOs / Live", icon: "trending_up" },
     { href: "/portfolio", label: "Portfolio", icon: "pie_chart" },
+    { href: "/leaderboard", label: "Leaderboard", icon: "emoji_events" },
     { href: "/creator", label: "My Creator", icon: "analytics" },
     { href: "/creator-onboarding/step-1", label: "List Yourself", icon: "add_circle" },
 ];

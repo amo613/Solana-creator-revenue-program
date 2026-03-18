@@ -13,6 +13,7 @@ export default function OnboardingStep1() {
   const { authenticated, login, loading: authLoading } = useAuth();
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [category, setCategory] = useState("Lifestyle");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,7 +30,7 @@ export default function OnboardingStep1() {
     setSaving(true);
     setError("");
     try {
-      const creator = await api.initCreator({ handle, displayName });
+      const creator = await api.initCreator({ handle, displayName, category });
       localStorage.setItem(
         "onboarding",
         JSON.stringify({ handle, displayName, creatorId: creator.id })
@@ -124,6 +125,26 @@ export default function OnboardingStep1() {
                 onFocus={(e) => { e.target.style.borderColor = "rgba(139,92,246,0.5)"; e.target.style.boxShadow = "0 0 16px rgba(139,92,246,0.1)"; }}
                 onBlur={(e) => { e.target.style.borderColor = "rgba(255,255,255,0.08)"; e.target.style.boxShadow = "none"; }}
               />
+            </div>
+
+            {/* Category */}
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full rounded-xl px-4 py-3.5 text-sm text-white outline-none transition-all appearance-none cursor-pointer"
+                style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.08)" }}
+                onFocus={(e) => { e.target.style.borderColor = "rgba(139,92,246,0.5)"; e.target.style.boxShadow = "0 0 16px rgba(139,92,246,0.1)"; }}
+                onBlur={(e) => { e.target.style.borderColor = "rgba(255,255,255,0.08)"; e.target.style.boxShadow = "none"; }}
+              >
+                {["Gaming", "Finance", "Lifestyle", "Fitness", "Music", "Education", "Tech", "Entertainment", "Beauty", "Food", "Travel", "Comedy", "News", "Science", "Art", "Other"].map((cat) => (
+                  <option key={cat} value={cat} className="bg-[#0a0a14] text-white">{cat}</option>
+                ))}
+              </select>
+              <p className="text-[10px] text-white/20 mt-1.5 ml-1">Choose the category that best describes your content</p>
             </div>
 
             {/* Wallet */}
