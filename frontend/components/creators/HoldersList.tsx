@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { formatShares, shortenAddress } from "@/lib/format";
 
 interface Holder {
@@ -66,9 +67,9 @@ export default function HoldersList({
 
                 {/* Wallet + label */}
                 <div className="flex-1 min-w-0">
-                  <div className="font-mono text-sm text-white/80 truncate" title={h.wallet}>
+                  <Link href={`/user/${h.wallet}`} className="font-mono text-sm text-white/80 truncate hover:text-neon-cyan transition-colors" title={h.wallet}>
                     {shortenAddress(h.wallet)}
-                  </div>
+                  </Link>
                   {h.label && (
                     <div className="text-[10px] font-bold uppercase tracking-wider mt-0.5" style={{ color: "#00f2ff", opacity: 0.7 }}>
                       {h.label}

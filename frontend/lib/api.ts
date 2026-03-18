@@ -478,6 +478,39 @@ export async function deletePriceAlert(id: string) {
   return fetchAPI<{ success: boolean }>(`/api/alerts/${id}`, { method: "DELETE" });
 }
 
+// Public Investor Profile
+export interface PublicProfileTrade {
+  creatorMint: string;
+  isBuy: boolean;
+  tokenAmount: string;
+  solAmount: string;
+  pricePerToken: string;
+  phase: string;
+  txSignature: string;
+  timestamp: string;
+}
+
+export interface PublicProfileData {
+  wallet: string;
+  memberSince: string | null;
+  recentTrades: PublicProfileTrade[];
+  stats: {
+    totalPositions: number;
+    totalTradeCount: number;
+    winsCount: number;
+    lossesCount: number;
+    winRate: number | null;
+    totalDividendsUsdcClaimed: string;
+    totalVolumeLamports: string;
+  };
+}
+
+export async function getPublicProfile(wallet: string) {
+  return fetchAPI<PublicProfileData>(
+    `/api/trading/portfolio/public/${encodeURIComponent(wallet)}`
+  );
+}
+
 // Portfolio Stats
 export interface PortfolioStatsMint {
   totalBought: string;
@@ -560,6 +593,21 @@ export async function updateCommunityLinks(data: {
   return fetchAPI<{ success: boolean; creator: Creator }>(
     "/api/creators/community-links",
     { method: "PATCH", body: JSON.stringify(data) }
+  );
+}
+
+// Search
+export interface SearchResult {
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  status: string;
+  tokenMint: string | null;
+}
+
+export async function searchCreators(q: string) {
+  return fetchAPI<{ creators: SearchResult[] }>(
+    `/api/creators/search?q=${encodeURIComponent(q)}`
   );
 }
 

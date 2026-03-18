@@ -521,6 +521,121 @@ export async function tradingRoutes(app: FastifyInstance) {
     }
   );
 
+  // Public investor profile — no auth required
+  app.get<{ Params: { wallet: string } }>(
+    "/portfolio/public/:wallet",
+    async (request) => {
+      const { wallet } = request.params;
+
+      const [memberSinceRow, recentTrades, tradeCount] = await Promise.all([
+        prisma.tradeEvent.findFirst({
+          where: { traderWallet: wallet },
+          orderBy: { timestamp: "asc" },
+          select: { timestamp: true },
+        }),
+        prisma.tradeEvent.findMany({
+          where: { traderWallet: wallet },
+          orderBy: { timestamp: "desc" },
+          take: 15,
+          select: {
+            creatorMint: true,
+            isBuy: true,
+            tokenAmount: true,
+            solAmount: true,
+            pricePerToken: true,
+            phase: true,
+            txSignature: true,
+            timestamp: true,
+          },
+        }),
+        prisma.tradeEvent.count({ where: { traderWallet: wallet } }),
+      ]);
+
+      // Reuse portfolio/stats aggregation logic
+      const [buyGroups, sellGroups] = await Promise.all([
+        prisma.tradeEvent.groupBy({
+          by: ["creatorMint"],
+          where: { traderWallet: wallet, isBuy: true },
+          _sum: { tokenAmount: true, solAmount: true },
+        }),
+        prisma.tradeEvent.groupBy({
+          by: ["creatorMint"],
+          where: { traderWallet: wallet, isBuy: false },
+          _sum: { tokenAmount: true, solAmount: true },
+        }),
+      ]);
+
+      type MintStats = {
+        totalBought: bigint; totalSold: bigint;
+        totalSpentLamports: bigint; totalReceivedLamports: bigint;
+        totalDividendsUsdcClaimed: bigint;
+      };
+      const perMint = new Map<string, MintStats>();
+
+      for (const row of buyGroups) {
+        const s = perMint.get(row.creatorMint) ?? { totalBought: 0n, totalSold: 0n, totalSpentLamports: 0n, totalReceivedLamports: 0n, totalDividendsUsdcClaimed: 0n };
+        s.totalBought += row._sum.tokenAmount ?? 0n;
+        s.totalSpentLamports += row._sum.solAmount ?? 0n;
+        perMint.set(row.creatorMint, s);
+      }
+      for (const row of sellGroups) {
+        const s = perMint.get(row.creatorMint) ?? { totalBought: 0n, totalSold: 0n, totalSpentLamports: 0n, totalReceivedLamports: 0n, totalDividendsUsdcClaimed: 0n };
+        s.totalSold += row._sum.tokenAmount ?? 0n;
+        s.totalReceivedLamports += row._sum.solAmount ?? 0n;
+        perMint.set(row.creatorMint, s);
+      }
+
+      const claims = await prisma.dividendClaim.findMany({
+        where: { holderWallet: wallet, claimed: true },
+        select: { claimAmountUsdc: true, round: { select: { creator: { select: { tokenMint: true } } } } },
+      });
+      for (const c of claims) {
+        const mint = c.round.creator.tokenMint;
+        if (!mint) continue;
+        const s = perMint.get(mint) ?? { totalBought: 0n, totalSold: 0n, totalSpentLamports: 0n, totalReceivedLamports: 0n, totalDividendsUsdcClaimed: 0n };
+        s.totalDividendsUsdcClaimed += c.claimAmountUsdc;
+        perMint.set(mint, s);
+      }
+
+      let winsCount = 0; let lossesCount = 0;
+      let totalDividendsUsdcClaimed = 0n;
+      let totalVolumeLamports = 0n;
+      const decimalsMultiplier = 10n ** BigInt(TOKEN_DECIMALS);
+
+      for (const [, s] of perMint) {
+        const costOfSold = s.totalBought > 0n ? s.totalSpentLamports * s.totalSold / s.totalBought : 0n;
+        const realizedPnl = s.totalSold > 0n ? s.totalReceivedLamports - costOfSold : 0n;
+        if (s.totalSold > 0n) { realizedPnl > 0n ? winsCount++ : lossesCount++; }
+        totalDividendsUsdcClaimed += s.totalDividendsUsdcClaimed;
+        totalVolumeLamports += s.totalSpentLamports + s.totalReceivedLamports;
+      }
+
+      const winRate = winsCount + lossesCount > 0
+        ? Math.round((winsCount / (winsCount + lossesCount)) * 1000) / 10
+        : null;
+
+      return {
+        wallet,
+        memberSince: memberSinceRow?.timestamp ?? null,
+        recentTrades: recentTrades.map((t) => ({
+          ...t,
+          tokenAmount: t.tokenAmount.toString(),
+          solAmount: t.solAmount.toString(),
+          pricePerToken: t.pricePerToken.toString(),
+        })),
+        stats: {
+          totalPositions: perMint.size,
+          totalTradeCount: tradeCount,
+          winsCount,
+          lossesCount,
+          winRate,
+          totalDividendsUsdcClaimed: totalDividendsUsdcClaimed.toString(),
+          totalVolumeLamports: totalVolumeLamports.toString(),
+        },
+      };
+    }
+  );
+
   // WebSocket: Live price stream
   // Shared per-mint polling: one Redis read per mint, broadcast to all subscribers
   const WS_PING_INTERVAL_MS = 25_000;

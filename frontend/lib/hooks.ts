@@ -736,6 +736,35 @@ export function useCountUp(target: number | null, duration = 600): number | null
   return value;
 }
 
+// Search (debounced)
+export function useSearch(query: string) {
+  const [results, setResults] = useState<api.SearchResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+
+    if (!query || query.length < 2) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    timerRef.current = setTimeout(() => {
+      api.searchCreators(query)
+        .then((res) => setResults(res.creators))
+        .catch(() => setResults([]))
+        .finally(() => setLoading(false));
+    }, 300);
+
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [query]);
+
+  return { results, loading };
+}
+
 interface CreatorEarnings {
   presaleSolRaised: number;
   ipoEarnedSol: number;

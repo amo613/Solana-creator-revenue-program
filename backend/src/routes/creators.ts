@@ -1229,4 +1229,22 @@ export async function creatorRoutes(app: FastifyInstance) {
       return { success: true, creator: updated };
     }
   );
+
+  // Global search
+  app.get<{ Querystring: { q: string } }>("/search", async (request) => {
+    const { q } = request.query;
+    if (!q || q.length < 2) return { creators: [] };
+    const creators = await prisma.creator.findMany({
+      where: {
+        status: { in: ["LISTED", "IPO_ACTIVE"] },
+        OR: [
+          { handle: { contains: q, mode: "insensitive" } },
+          { displayName: { contains: q, mode: "insensitive" } },
+        ],
+      },
+      take: 5,
+      select: { handle: true, displayName: true, avatarUrl: true, status: true, tokenMint: true },
+    });
+    return { creators };
+  });
 }

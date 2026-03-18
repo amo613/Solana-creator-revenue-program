@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="460" height="140" viewBox="0 0 460 140" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="gStar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#7C3AED"/>
+      <stop offset="50%"  stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#00E5FF"/>
+    </linearGradient>
+    <linearGradient id="gSwoosh" x1="20" y1="0" x2="125" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#00E5FF" stop-opacity="0"/>
+      <stop offset="30%"  stop-color="#00E5FF" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="gText" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%"   stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#C4B5FD"/>
+    </linearGradient>
+
+    <!-- Pulsing outer glow (big blur, animated) -->
+    <filter id="fPulseGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+      </feMerge>
+    </filter>
+
+    <!-- Main star glow -->
+    <filter id="fStarGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Swoosh glow -->
+    <filter id="fSwooshGlow" x="-5%" y="-200%" width="110%" height="500%">
+      <feGaussianBlur stdDeviation="2.5" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Pulsing glow halo (behind everything) -->
+  <polygon
+    points="70,8 82,43 119,44 90,67 101,102 70,81 39,102 50,67 21,44 58,43"
+    fill="url(#gStar)"
+    filter="url(#fPulseGlow)"
+  >
+    <animate
+      attributeName="opacity"
+      values="0.15;0.95;0.15"
+      dur="2.2s"
+      repeatCount="indefinite"
+      calcMode="spline"
+      keySplines="0.4 0 0.6 1;0.4 0 0.6 1"
+    />
+  </polygon>
+
+  <!-- Main star -->
+  <polygon
+    points="70,8 82,43 119,44 90,67 101,102 70,81 39,102 50,67 21,44 58,43"
+    fill="url(#gStar)"
+    filter="url(#fStarGlow)"
+  />
+
+  <!-- Orbital swoosh arc -->
+  <path
+    d="M 20,88 C 42,130 98,126 125,70"
+    fill="none"
+    stroke="url(#gSwoosh)"
+    stroke-width="3"
+    stroke-linecap="round"
+    filter="url(#fSwooshGlow)"
+  />
+
+  <!-- Sparkle (pulsing) -->
+  <path
+    d="M112,18 L113.5,23 L119,24 L113.5,25 L112,30 L110.5,25 L105,24 L110.5,23 Z"
+    fill="#00E5FF"
+  >
+    <animate
+      attributeName="opacity"
+      values="0.3;1;0.3"
+      dur="2.2s"
+      repeatCount="indefinite"
+      calcMode="spline"
+      keySplines="0.4 0 0.6 1;0.4 0 0.6 1"
+    />
+  </path>
+
+  <!-- Wordmark -->
+  <text
+    x="148" y="88"
+    font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    font-size="76"
+    font-weight="900"
+    letter-spacing="-2"
+    fill="url(#gText)"
+  >Klout</text>
+</svg>

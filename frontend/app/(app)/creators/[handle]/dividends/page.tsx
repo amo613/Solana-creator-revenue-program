@@ -41,12 +41,15 @@ export default function DividendsPage({
   const [preparing, setPreparing] = useState<string | null>(null);
   const [funding, setFunding] = useState<string | null>(null);
   const [showNewRound, setShowNewRound] = useState(false);
+  const QUARTER_DATES: Record<number, [string, string]> = {
+    1: ["01-01", "03-31"],
+    2: ["04-01", "06-30"],
+    3: ["07-01", "09-30"],
+    4: ["10-01", "12-31"],
+  };
   const [newRoundForm, setNewRoundForm] = useState({
     quarter: Math.floor(new Date().getMonth() / 3) + 1,
     year: new Date().getFullYear(),
-    periodStart: "",
-    periodEnd: "",
-    payoutPct: 10,
     declaredRevenueUsdc: "",
   });
   const [starting, setStarting] = useState(false);
@@ -246,21 +249,26 @@ export default function DividendsPage({
   async function handleStartRound(e: React.FormEvent) {
     e.preventDefault();
     if (!creator?.id || starting) return;
-    const { quarter, year, periodStart, periodEnd, payoutPct, declaredRevenueUsdc } =
-      newRoundForm;
-    if (!periodStart || !periodEnd || !declaredRevenueUsdc.trim()) return;
+    const { quarter, year, declaredRevenueUsdc } = newRoundForm;
+    if (!declaredRevenueUsdc.trim()) return;
     const amount = Math.round(parseFloat(declaredRevenueUsdc) * 10 ** USDC_DECIMALS);
     if (!Number.isFinite(amount) || amount <= 0) return;
+
+    const q = Math.max(1, Math.min(4, Math.floor(Number(quarter)))) || 1;
+    const [startSuffix, endSuffix] = QUARTER_DATES[q];
+    const periodStart = `${year}-${startSuffix}`;
+    const periodEnd = `${year}-${endSuffix}`;
+    const payoutPct = creator.offeredPct ?? 10;
 
     setStarting(true);
     setActionError(null);
     try {
       await api.startDividendRound({
         creatorId: creator.id,
-        quarter: Math.max(1, Math.min(4, Math.floor(Number(quarter)))) || 1,
+        quarter: q,
         year,
-        periodStart: new Date(periodStart).toISOString().slice(0, 10),
-        periodEnd: new Date(periodEnd).toISOString().slice(0, 10),
+        periodStart,
+        periodEnd,
         payoutPct: Math.max(0, Math.min(100, payoutPct)) | 0,
         declaredRevenueUsdc: String(amount),
       });
@@ -268,9 +276,6 @@ export default function DividendsPage({
       setNewRoundForm({
         quarter: Math.floor(new Date().getMonth() / 3) + 1,
         year: new Date().getFullYear(),
-        periodStart: "",
-        periodEnd: "",
-        payoutPct: 10,
         declaredRevenueUsdc: "",
       });
       mutateDividends?.();
@@ -342,6 +347,7 @@ export default function DividendsPage({
               </button>
             ) : (
               <form onSubmit={handleStartRound} className="space-y-4">
+                {/* Quarter + Year */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm text-white/60 mb-1">Quarter</label>
@@ -379,72 +385,57 @@ export default function DividendsPage({
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm text-white/60 mb-1">Period start</label>
-                    <input
-                      type="date"
-                      required
-                      value={newRoundForm.periodStart}
-                      onChange={(e) =>
-                        setNewRoundForm((f) => ({ ...f, periodStart: e.target.value }))
-                      }
-                      className="input w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-white/60 mb-1">Period end</label>
-                    <input
-                      type="date"
-                      required
-                      value={newRoundForm.periodEnd}
-                      onChange={(e) =>
-                        setNewRoundForm((f) => ({ ...f, periodEnd: e.target.value }))
-                      }
-                      className="input w-full"
-                    />
-                  </div>
+
+                {/* Auto-derived period (read-only) */}
+                <div className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+                  <p className="text-[10px] text-white/40 uppercase tracking-widest mb-1">Period</p>
+                  <p className="text-sm text-white/80 font-mono">
+                    {newRoundForm.year}-{QUARTER_DATES[newRoundForm.quarter]?.[0]} &nbsp;→&nbsp; {newRoundForm.year}-{QUARTER_DATES[newRoundForm.quarter]?.[1]}
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm text-white/60 mb-1">
-                      Payout % (share of revenue to distribute)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={newRoundForm.payoutPct}
-                      onChange={(e) =>
-                        setNewRoundForm((f) => ({
-                          ...f,
-                          payoutPct: parseInt(e.target.value, 10) || 0,
-                        }))
-                      }
-                      className="input w-full"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-white/60 mb-1">
-                      Declared revenue this period (USDC)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      required
-                      placeholder="e.g. 100"
-                      value={newRoundForm.declaredRevenueUsdc}
-                      onChange={(e) =>
-                        setNewRoundForm((f) => ({
-                          ...f,
-                          declaredRevenueUsdc: e.target.value,
-                        }))
-                      }
-                      className="input w-full"
-                    />
-                  </div>
+
+                {/* Declared revenue + payout preview */}
+                <div>
+                  <label className="block text-sm text-white/60 mb-1">
+                    Declared revenue this period (USDC)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    required
+                    placeholder="e.g. 1000"
+                    value={newRoundForm.declaredRevenueUsdc}
+                    onChange={(e) =>
+                      setNewRoundForm((f) => ({
+                        ...f,
+                        declaredRevenueUsdc: e.target.value,
+                      }))
+                    }
+                    className="input w-full"
+                  />
                 </div>
+
+                {/* Payout % (read-only from offeredPct) + Total payout preview */}
+                <div className="rounded-lg p-3 space-y-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-white/40 uppercase tracking-widest">Payout to shareholders</span>
+                    <span className="text-sm font-bold text-neon-cyan">{creator?.offeredPct ?? 10}%</span>
+                  </div>
+                  {(() => {
+                    const rev = parseFloat(newRoundForm.declaredRevenueUsdc) || 0;
+                    const pct = creator?.offeredPct ?? 10;
+                    const total = rev * pct / 100;
+                    if (rev <= 0) return null;
+                    return (
+                      <div className="flex items-center justify-between border-t border-white/5 pt-2">
+                        <span className="text-[10px] text-white/40 uppercase tracking-widest">Total payout</span>
+                        <span className="text-sm font-bold text-white">${total.toFixed(2)} USDC</span>
+                      </div>
+                    );
+                  })()}
+                </div>
+
                 <div className="flex gap-2">
                   <button type="submit" disabled={starting} className="btn-primary">
                     {starting ? "Creating…" : "Create round"}

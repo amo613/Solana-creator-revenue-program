@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { usePortfolioValue, useCountUp, useCreatorMe } from "@/lib/hooks";
+import SearchField from "@/components/SearchField";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 
@@ -87,11 +89,22 @@ export default function Sidebar() {
         <aside className="w-64 glass-panel border-r border-card-border flex-shrink-0 flex flex-col z-20 h-full">
             {/* Logo */}
             <div className="px-6 h-16 border-b border-card-border/50 flex items-center shrink-0">
-                <Link href="/" className="flex items-start group">
-                    <h1 className="text-base font-bold tracking-tight logo-shimmer">
-                        CreatorFi<span className="text-white/40 text-[10px] align-top ml-1">PRO</span>
-                    </h1>
+                <Link href="/" className="flex items-center group">
+                    <Image
+                        src="/Klout-logo.svg"
+                        alt="Klout"
+                        width={130}
+                        height={44}
+                        className="object-contain"
+                        priority
+                        unoptimized
+                    />
                 </Link>
+            </div>
+
+            {/* Search */}
+            <div className="px-3 py-3 border-b border-card-border/50">
+                <SearchField />
             </div>
 
             {/* Nav */}
