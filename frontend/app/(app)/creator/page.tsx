@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp } from "@/lib/hooks";
+import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp, useSolPrice } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import * as api from "@/lib/api";
 
@@ -86,6 +86,7 @@ export default function CreatorDashboardPage() {
   const [discordLink, setDiscordLink] = useState("");
   const [telegramLink, setTelegramLink] = useState("");
   const [communityMinShares, setCommunityMinShares] = useState("");
+  const [discussionMinShares, setDiscussionMinShares] = useState("");
   const [commSaving, setCommSaving] = useState(false);
   const [commMsg, setCommMsg] = useState<string | null>(null);
 
@@ -95,13 +96,7 @@ export default function CreatorDashboardPage() {
   // Fee earnings
   const creatorExists = !!creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED");
   const { data: earnings, loading: earningsLoading } = useCreatorEarnings(creatorExists);
-  const [solUsdPrice, setSolUsdPrice] = useState<number | null>(null);
-  useEffect(() => {
-    fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
-      .then((r) => r.json())
-      .then((d) => setSolUsdPrice(d?.solana?.usd ?? null))
-      .catch(() => {});
-  }, []);
+  const solUsdPrice = useSolPrice();
   const animatedIpo = useCountUp(earnings?.ipoEarnedSol ?? null, 800);
   const animatedTrading = useCountUp(earnings?.tradingFeesEarned ?? null, 800);
   const animatedTotal = useCountUp(earnings?.totalEarnedSol ?? null, 900);
@@ -121,6 +116,11 @@ export default function CreatorDashboardPage() {
     setCommunityMinShares(
       creator.communityMinShares != null
         ? String(creator.communityMinShares)
+        : ""
+    );
+    setDiscussionMinShares(
+      creator.discussionMinShares != null
+        ? String(creator.discussionMinShares)
         : ""
     );
   }, [creator?.id]);
@@ -657,13 +657,25 @@ export default function CreatorDashboardPage() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Min Shares to Access (0 = public)</label>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Min Shares to Access Community (0 = public)</label>
               <input
                 type="number"
                 min="0"
                 placeholder="e.g. 50000"
                 value={communityMinShares}
                 onChange={(e) => setCommunityMinShares(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg text-sm font-mono text-white placeholder-white/20 outline-none"
+                style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Min Shares to Post in Discussion (1 = any holder)</label>
+              <input
+                type="number"
+                min="1"
+                placeholder="e.g. 100000"
+                value={discussionMinShares}
+                onChange={(e) => setDiscussionMinShares(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-lg text-sm font-mono text-white placeholder-white/20 outline-none"
                 style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
               />
@@ -682,6 +694,11 @@ export default function CreatorDashboardPage() {
                   setCommMsg("Min shares must be a positive number");
                   return;
                 }
+                const parsedDiscShares = discussionMinShares ? parseInt(discussionMinShares, 10) : null;
+                if (discussionMinShares && (isNaN(parsedDiscShares!) || parsedDiscShares! < 1)) {
+                  setCommMsg("Discussion min shares must be at least 1");
+                  return;
+                }
                 setCommSaving(true); setCommMsg(null);
                 let commTimer: ReturnType<typeof setTimeout> | null = null;
                 try {
@@ -689,6 +706,7 @@ export default function CreatorDashboardPage() {
                     discordLink: discordLink || undefined,
                     telegramLink: telegramLink || undefined,
                     communityMinShares: parsedCommShares,
+                    discussionMinShares: parsedDiscShares,
                   });
                   setCommMsg("✅ Saved!");
                   commTimer = setTimeout(() => setCommMsg(null), 3000);

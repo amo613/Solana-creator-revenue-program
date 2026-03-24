@@ -8,7 +8,7 @@ import { setIpoPrice, launchIpo, launchIpoV2, createCreatorToken, initializeVest
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
-import { publishActivity } from "../services/activityFeed";
+import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 import axios from "axios";
 
 // TODO: Change the values before mainnet launch
@@ -546,6 +546,9 @@ export async function creatorRoutes(app: FastifyInstance) {
       }
 
       const solPriceUsd = await getSolPriceUsd();
+      if (!solPriceUsd) {
+        return reply.code(503).send({ error: "SOL price unavailable. Please try again shortly." });
+      }
       const valuation = await getCreatorValuation(id, solPriceUsd);
 
       return { creatorId: id, solPriceUsd, valuation };
@@ -881,6 +884,22 @@ export async function creatorRoutes(app: FastifyInstance) {
         addMintToWebhook(result.mint).catch((e) =>
           logger.warn({ err: e }, "[Creators] Helius webhook add mint failed")
         );
+
+        // Publish NEW_CREATOR to Live Feed
+        publishFeedItem({
+          id: makeFeedId(),
+          type: "NEW_CREATOR",
+          timestamp: Date.now(),
+          creatorHandle: updated.handle,
+          creatorAvatarUrl: updated.avatarUrl ?? null,
+          creatorMint: result.mint,
+          payload: {
+            displayName: updated.displayName,
+            category: (updated as any).category ?? null,
+            offeredPct: updated.offeredPct,
+          },
+        }).catch(() => { });
+
         return { success: true, mint: result.mint, creator: updated };
       } catch (err: unknown) {
         const e = err as { message?: string; logs?: unknown };
@@ -924,6 +943,9 @@ export async function creatorRoutes(app: FastifyInstance) {
       }
 
       const solPriceUsd = await getSolPriceUsd();
+      if (!solPriceUsd) {
+        return reply.code(503).send({ error: "SOL price unavailable. Please try again shortly." });
+      }
       const valuation = await getCreatorValuation(id, solPriceUsd);
 
       try {
@@ -968,7 +990,7 @@ export async function creatorRoutes(app: FastifyInstance) {
       }
 
       const now = Math.floor(Date.now() / 1000);
-      const startTs = now + 60;
+      const startTs = now;
       const endTs = startTs + (durationSeconds || 2 * 60);
 
       try {
@@ -986,12 +1008,28 @@ export async function creatorRoutes(app: FastifyInstance) {
         });
 
         // Publish IPO launch to activity feed
+        const ipoTs = Date.now();
         publishActivity({
           type: "IPO_LAUNCHED",
           handle: updated.handle,
           label: `@${updated.handle}`,
           detail: `${updated.displayName} just launched their IPO`,
-          timestamp: Date.now(),
+          timestamp: ipoTs,
+        }).catch(() => { });
+
+        publishFeedItem({
+          id: makeFeedId(),
+          type: "IPO_LAUNCHED",
+          timestamp: ipoTs,
+          creatorHandle: updated.handle,
+          creatorAvatarUrl: updated.avatarUrl ?? null,
+          creatorMint: updated.tokenMint ?? null,
+          payload: {
+            displayName: updated.displayName,
+            ipoStartAt: updated.ipoStartAt?.toISOString() ?? null,
+            ipoEndAt: updated.ipoEndAt?.toISOString() ?? null,
+            ipoPricePerShareLamports: updated.ipoPricePerShareLamports?.toString() ?? null,
+          },
         }).catch(() => { });
 
         return { success: true, creator: updated, poolStatePda: result.poolStatePda };
@@ -1142,6 +1180,22 @@ export async function creatorRoutes(app: FastifyInstance) {
         }).catch(() => {});
       }
 
+      // Publish ALL announcements (public + gated) to Live Feed
+      publishFeedItem({
+        id: makeFeedId(),
+        type: "ANNOUNCEMENT",
+        timestamp: Date.now(),
+        creatorHandle: creator.handle,
+        creatorAvatarUrl: creator.avatarUrl ?? null,
+        creatorMint: creator.tokenMint ?? null,
+        payload: {
+          announcementId: announcement.id,
+          title: title.trim(),
+          body: bodyText.trim(),
+          minSharesRequired: minSharesRequired ?? 0,
+        },
+      }).catch(() => {});
+
       return { success: true, announcement };
     }
   );
@@ -1214,10 +1268,11 @@ export async function creatorRoutes(app: FastifyInstance) {
     { preHandler: requireWalletAuth },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
-      const { discordLink, telegramLink, communityMinShares } = request.body as {
+      const { discordLink, telegramLink, communityMinShares, discussionMinShares } = request.body as {
         discordLink?: string;
         telegramLink?: string;
         communityMinShares?: number | null;
+        discussionMinShares?: number | null;
       };
 
       const creator = await prisma.creator.findUnique({ where: { walletAddress: req.wallet } });
@@ -1230,6 +1285,9 @@ export async function creatorRoutes(app: FastifyInstance) {
           telegramLink: telegramLink !== undefined ? (telegramLink || null) : undefined,
           communityMinShares: communityMinShares !== undefined
             ? (communityMinShares != null ? BigInt(Math.round(Number(communityMinShares))) : null)
+            : undefined,
+          discussionMinShares: discussionMinShares !== undefined
+            ? BigInt(Math.round(Number(discussionMinShares ?? 1)))
             : undefined,
         },
       });

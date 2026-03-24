@@ -5,7 +5,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useMemo, useEffect, useState, useRef, useCallback } from "react";
-import { usePortfolioValue, useCountUp, useCreatorMe } from "@/lib/hooks";
+import { usePortfolioValue, useCountUp, useCreatorMe, useSolPrice } from "@/lib/hooks";
 import SearchField from "@/components/SearchField";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
@@ -15,6 +15,7 @@ const navLinks = [
     { href: "/ipo", label: "IPOs / Live", icon: "trending_up" },
     { href: "/portfolio", label: "Portfolio", icon: "pie_chart" },
     { href: "/leaderboard", label: "Leaderboard", icon: "emoji_events" },
+    { href: "/whale-watch", label: "Live Feed", icon: "rss_feed" },
     { href: "/creator", label: "My Creator", icon: "analytics" },
     { href: "/creator-onboarding/step-1", label: "List Yourself", icon: "add_circle" },
 ];
@@ -36,7 +37,7 @@ export default function Sidebar() {
         const step = creatorMe.youtubeChannelId ? 3 : 2;
         router.push(`/creator-onboarding/step-${step}`);
     }, [creatorMe, router]);
-    const [solUsdPrice, setSolUsdPrice] = useState<number | null>(null);
+    const solUsdPrice = useSolPrice();
     const prevTotalRef = useRef<number | null>(null);
     const [trend, setTrend] = useState<"up" | "down" | null>(null);
     const animatedSol = useCountUp(totalSol, 700);
@@ -50,22 +51,6 @@ export default function Sidebar() {
         prevTotalRef.current = totalSol;
     }, [totalSol]);
 
-    useEffect(() => {
-        let controller: AbortController;
-        let timeout: ReturnType<typeof setTimeout>;
-
-        const fetchPrice = () => {
-            controller = new AbortController();
-            fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", { signal: controller.signal })
-                .then((r) => r.json())
-                .then((d) => setSolUsdPrice(d?.solana?.usd ?? null))
-                .catch(() => {});
-            timeout = setTimeout(fetchPrice, 60_000);
-        };
-
-        fetchPrice();
-        return () => { controller?.abort(); clearTimeout(timeout); };
-    }, []);
 
     const links = useMemo(() => {
         const base: { href: string; label: string; icon: string; action?: () => void }[] =

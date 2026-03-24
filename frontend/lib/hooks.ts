@@ -772,11 +772,13 @@ export function useDividendCalendar(mints: string[]) {
 
   useEffect(() => {
     if (!mintsKey) { setRounds([]); return; }
+    let cancelled = false;
     setLoading(true);
     api.getDividendCalendar(mintsKey.split(","))
-      .then((res) => setRounds(res.rounds))
-      .catch(() => setRounds([]))
-      .finally(() => setLoading(false));
+      .then((res) => { if (!cancelled) setRounds(res.rounds); })
+      .catch(() => { if (!cancelled) setRounds([]); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [mintsKey]);
 
   return { rounds, loading };
@@ -788,18 +790,20 @@ export function useLeaderboard(tab: "creators" | "investors", period: string) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     if (tab === "creators") {
       api.getLeaderboardCreators(period)
-        .then((res) => setCreators(res.creators))
-        .catch(() => setCreators([]))
-        .finally(() => setLoading(false));
+        .then((res) => { if (!cancelled) setCreators(res.creators); })
+        .catch(() => { if (!cancelled) setCreators([]); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     } else {
       api.getLeaderboardInvestors(period)
-        .then((res) => setInvestors(res.investors))
-        .catch(() => setInvestors([]))
-        .finally(() => setLoading(false));
+        .then((res) => { if (!cancelled) setInvestors(res.investors); })
+        .catch(() => { if (!cancelled) setInvestors([]); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     }
+    return () => { cancelled = true; };
   }, [tab, period]);
 
   return { creators, investors, loading };
@@ -827,4 +831,325 @@ export function useCreatorEarnings(creatorExists: boolean) {
   }, [connected, creatorExists]);
 
   return { data, loading };
+}
+
+// ── Discussion / Comments ────────────────────────────────────────────────────
+export function useComments(handle: string | null) {
+  const [comments, setComments] = useState<api.CreatorComment[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [discussionMinShares, setDiscussionMinShares] = useState("1");
+  const [creatorWallet, setCreatorWallet] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const PAGE_SIZE = 10;
+
+  const fetchIdRef = useRef(0);
+  const fetchPage = useCallback(async (p: number, append = false) => {
+    if (!handle) return;
+    const id = ++fetchIdRef.current;
+    setLoading(true);
+    try {
+      const res = await api.getComments(handle, p, PAGE_SIZE);
+      if (id !== fetchIdRef.current) return; // stale response
+      if (append) {
+        setComments((prev) => [...prev, ...res.comments]);
+      } else {
+        setComments(res.comments);
+      }
+      setTotalCount(res.totalCount);
+      setDiscussionMinShares(res.discussionMinShares);
+      setCreatorWallet(res.creatorWallet);
+      setHasMore(p * PAGE_SIZE < res.totalCount);
+    } catch { /* ignore */ }
+    finally { if (id === fetchIdRef.current) setLoading(false); }
+  }, [handle]);
+
+  useEffect(() => {
+    setPage(1);
+    fetchPage(1);
+  }, [fetchPage]);
+
+  const loadMore = useCallback(() => {
+    const next = page + 1;
+    setPage(next);
+    fetchPage(next, true);
+  }, [page, fetchPage]);
+
+  const postAndPrepend = useCallback(async (body: string) => {
+    if (!handle) return;
+    await api.postComment(handle, body);
+    // Refetch first page to get the new comment
+    setPage(1);
+    await fetchPage(1);
+  }, [handle, fetchPage]);
+
+  const removeComment = useCallback(async (commentId: string) => {
+    await api.deleteComment(commentId);
+    setComments((prev) => prev.filter((c) => c.id !== commentId));
+    setTotalCount((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  return { comments, totalCount, discussionMinShares, creatorWallet, loading, hasMore, loadMore, postComment: postAndPrepend, deleteComment: removeComment };
+}
+
+// ── Whale Watch ──────────────────────────────────────────────────────────────
+export function useWhaleWatch() {
+  const [trades, setTrades] = useState<api.WhaleTrade[]>([]);
+  const [loading, setLoading] = useState(true);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    // REST hydration
+    api.getWhaleTrades(50)
+      .then((res) => setTrades(res.events ?? []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+
+    // WebSocket live stream
+    const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+    let destroyed = false;
+
+    function connect() {
+      if (destroyed) return;
+      const ws = new WebSocket(`${WS_BASE}/api/activity/whales/ws`);
+      wsRef.current = ws;
+
+      ws.onmessage = (e) => {
+        try {
+          const ev: api.WhaleTrade = JSON.parse(e.data);
+          if (ev.type === "WHALE_TRADE") {
+            setTrades((prev) => [ev, ...prev].slice(0, 50));
+          }
+        } catch { /* ignore */ }
+      };
+
+      ws.onclose = () => {
+        if (!destroyed) {
+          reconnectRef.current = setTimeout(connect, 3000);
+        }
+      };
+      ws.onerror = () => ws.close();
+    }
+
+    connect();
+    return () => {
+      destroyed = true;
+      if (reconnectRef.current) clearTimeout(reconnectRef.current);
+      wsRef.current?.close();
+    };
+  }, []);
+
+  return { trades, loading };
+}
+
+// ── Live Feed (unified) ──────────────────────────────────────────────────────
+export function useLiveFeed(filter: api.FeedFilter = "all") {
+  const [items, setItems] = useState<api.FeedItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const cursorRef = useRef<number | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Reset on filter change
+  useEffect(() => {
+    setItems([]);
+    setLoading(true);
+    setHasMore(true);
+    cursorRef.current = null;
+
+    api.getLiveFeed(20, filter)
+      .then((res) => {
+        setItems(res.items ?? []);
+        cursorRef.current = res.nextCursor;
+        setHasMore(res.items.length >= 20 && res.nextCursor !== null);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+
+    // WebSocket live stream
+    const WS_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+    let destroyed = false;
+
+    function connect() {
+      if (destroyed) return;
+      const ws = new WebSocket(`${WS_BASE}/api/activity/feed/ws`);
+      wsRef.current = ws;
+
+      ws.onmessage = (e) => {
+        try {
+          const item: api.FeedItem = JSON.parse(e.data);
+          if (!item.type || !item.id) return;
+          if (filter !== "all") {
+            const typeMap: Record<string, string[]> = {
+              whales: ["WHALE_TRADE"],
+              announcements: ["ANNOUNCEMENT"],
+              creators: ["NEW_CREATOR", "IPO_LAUNCHED", "MILESTONE_HIT"],
+              dividends: ["DIVIDEND_FUNDED"],
+            };
+            if (typeMap[filter] && !typeMap[filter].includes(item.type)) return;
+          }
+          setItems((prev) => {
+            if (prev.some((p) => p.id === item.id)) return prev;
+            return [item, ...prev];
+          });
+        } catch { /* ignore */ }
+      };
+
+      ws.onclose = () => {
+        if (!destroyed) {
+          reconnectRef.current = setTimeout(connect, 3000);
+        }
+      };
+      ws.onerror = () => ws.close();
+    }
+
+    connect();
+    return () => {
+      destroyed = true;
+      if (reconnectRef.current) clearTimeout(reconnectRef.current);
+      wsRef.current?.close();
+    };
+  }, [filter]);
+
+  const loadMore = useCallback(() => {
+    if (loadingMore || !hasMore || !cursorRef.current) return;
+    setLoadingMore(true);
+    api.getLiveFeed(20, filter, cursorRef.current)
+      .then((res) => {
+        setItems((prev) => {
+          const existingIds = new Set(prev.map((i) => i.id));
+          const newItems = (res.items ?? []).filter((i) => !existingIds.has(i.id));
+          return [...prev, ...newItems];
+        });
+        cursorRef.current = res.nextCursor;
+        setHasMore(res.items.length >= 20 && res.nextCursor !== null);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false));
+  }, [filter, loadingMore, hasMore]);
+
+  return { items, loading, loadingMore, hasMore, loadMore };
+}
+
+// ── User token balance map (for gating) ──────────────────────────────────────
+export function useTokenBalanceMap() {
+  const { publicKey, connected } = useWallet();
+  const { connection } = useConnection();
+  const [balances, setBalances] = useState<Map<string, bigint>>(new Map());
+
+  useEffect(() => {
+    if (!connected || !publicKey) { setBalances(new Map()); return; }
+    let cancelled = false;
+
+    connection.getParsedTokenAccountsByOwner(publicKey, { programId: TOKEN_2022_PROGRAM_ID })
+      .then((res) => {
+        if (cancelled) return;
+        const map = new Map<string, bigint>();
+        for (const acc of res.value) {
+          const info = acc.account.data.parsed.info;
+          const mint = info.mint as string;
+          const amount = BigInt(info.tokenAmount.amount || "0");
+          if (amount > BigInt(0)) map.set(mint, amount);
+        }
+        setBalances(map);
+      })
+      .catch(() => {});
+
+    return () => { cancelled = true; };
+  }, [connected, publicKey, connection]);
+
+  return balances;
+}
+
+// ── SOL/USD Price (Polymarket WebSocket) ──────────────────────────────────────
+
+const POLYMARKET_WS_URL = "wss://ws-live-data.polymarket.com";
+const PING_INTERVAL_MS = 5_000;
+
+type PriceListener = (price: number) => void;
+
+const solPriceState = {
+  price: null as number | null,
+  listeners: new Set<PriceListener>(),
+  started: false,
+};
+
+function broadcast(val: number) {
+  solPriceState.price = val;
+  solPriceState.listeners.forEach((fn) => fn(val));
+}
+
+function startSolPriceWs() {
+  if (solPriceState.started || typeof window === "undefined") return;
+  solPriceState.started = true;
+
+  function connect() {
+    const ws = new WebSocket(POLYMARKET_WS_URL);
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({
+        action: "subscribe",
+        subscriptions: [{
+          topic: "crypto_prices",
+          type: "update",
+          filters: JSON.stringify({ symbol: "solusdt" }),
+        }],
+      }));
+      pingTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send("PING");
+      }, PING_INTERVAL_MS);
+    };
+
+    ws.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data as string);
+        // Live update: { payload: { symbol, value } }
+        if (msg.payload?.symbol === "solusdt" && typeof msg.payload.value === "number") {
+          broadcast(msg.payload.value);
+          return;
+        }
+        // Initial bulk: { payload: { data: [{ value }] } }
+        if (msg.payload?.data && Array.isArray(msg.payload.data)) {
+          const last = msg.payload.data[msg.payload.data.length - 1];
+          if (last && typeof last.value === "number" && last.value > 0) {
+            broadcast(last.value);
+          }
+        }
+      } catch { /* ignore non-JSON like PONG */ }
+    };
+
+    ws.onclose = () => {
+      if (pingTimer) clearInterval(pingTimer);
+      setTimeout(connect, 5000);
+    };
+
+    ws.onerror = () => ws.close();
+  }
+
+  connect();
+}
+
+export function useSolPrice(): number | null {
+  const [price, setPrice] = useState<number | null>(solPriceState.price);
+
+  useEffect(() => {
+    startSolPriceWs();
+
+    if (solPriceState.price !== null) setPrice(solPriceState.price);
+
+    const listener: PriceListener = (p) => setPrice(p);
+    solPriceState.listeners.add(listener);
+    return () => { solPriceState.listeners.delete(listener); };
+  }, []);
+
+  return price;
 }

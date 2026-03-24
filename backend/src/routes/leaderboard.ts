@@ -97,12 +97,17 @@ export async function leaderboardRoutes(app: FastifyInstance) {
       };
     });
 
-    // Sort by market cap (fallback to valuation)
+    // Sort by market cap only (don't mix lamports with USD cents — different units)
     results.sort((a, b) => {
-      const aVal = a.marketCapLamports ? BigInt(a.marketCapLamports) : (a.valuationUsd ? BigInt(a.valuationUsd) : 0n);
-      const bVal = b.marketCapLamports ? BigInt(b.marketCapLamports) : (b.valuationUsd ? BigInt(b.valuationUsd) : 0n);
+      const aVal = a.marketCapLamports ? BigInt(a.marketCapLamports) : 0n;
+      const bVal = b.marketCapLamports ? BigInt(b.marketCapLamports) : 0n;
       if (bVal > aVal) return 1;
       if (bVal < aVal) return -1;
+      // Fallback: sort by volume if market cap is equal/missing
+      const aVol = BigInt(a.volumeLamports);
+      const bVol = BigInt(b.volumeLamports);
+      if (bVol > aVol) return 1;
+      if (bVol < aVol) return -1;
       return 0;
     });
 

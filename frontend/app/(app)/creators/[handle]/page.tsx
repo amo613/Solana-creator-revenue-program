@@ -14,9 +14,12 @@ import {
   usePriceAlerts,
   useAuth,
   useMilestones,
+  useComments,
+  useSolPrice,
 } from "@/lib/hooks";
 import { voteMilestone } from "@/lib/api";
 import StatusBadge from "@/components/StatusBadge";
+import { shortenAddress } from "@/lib/format";
 import { solscanTokenUrl } from "@/lib/explorer";
 import { sendBuyPresaleTx, sendBuyPresaleTxV2 } from "@/lib/solana/buyPresale";
 import { sendJupiterBuyTx, sendJupiterSellTx } from "@/lib/solana/jupiterSwap";
@@ -78,6 +81,20 @@ export default function CreatorTradingPage({
   const [votingId, setVotingId] = useState<string | null>(null);
   const [voteError, setVoteError] = useState<{ milestoneId: string; message: string } | null>(null);
   const { createAlert } = usePriceAlerts();
+  const {
+    comments,
+    totalCount: commentCount,
+    discussionMinShares,
+    creatorWallet: commentCreatorWallet,
+    loading: commentsLoading,
+    hasMore: hasMoreComments,
+    loadMore: loadMoreComments,
+    postComment,
+    deleteComment: removeComment,
+  } = useComments(creator?.handle ?? null);
+  const [commentBody, setCommentBody] = useState("");
+  const [commentPosting, setCommentPosting] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
   const [showAlertModal, setShowAlertModal] = useState(false);
   const [alertPrice, setAlertPrice] = useState("");
   const [alertDir, setAlertDir] = useState<"ABOVE" | "BELOW">("ABOVE");
@@ -104,13 +121,7 @@ export default function CreatorTradingPage({
     prevHolderRankRef.current = currentRank;
   }, [holdersData, wallet.publicKey]);
 
-  const [solUsdPrice, setSolUsdPrice] = useState<number | null>(null);
-  useEffect(() => {
-    fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd")
-      .then(r => r.json())
-      .then(data => { if (data?.solana?.usd) setSolUsdPrice(data.solana.usd) })
-      .catch(() => { });
-  }, []);
+  const solUsdPrice = useSolPrice();
 
   // Listen to activity feed — update lastTradeTs on every BUY/SELL for this creator
   useEffect(() => {
@@ -822,6 +833,187 @@ export default function CreatorTradingPage({
             </div>
           </div>
         )}
+
+        {/* Discussion */}
+        {creator.tokenMint && (() => {
+          const minShares = Number(discussionMinShares ?? 1);
+          const userShares = userSellBalanceShares ?? 0;
+          const canAccess = userShares >= minShares;
+          const walletStr = wallet.publicKey?.toBase58() ?? "";
+          const isPageCreator = walletStr === commentCreatorWallet;
+
+          function walletGrad(w: string): string {
+            const h1 = [...w.slice(0, 4)].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
+            const h2 = (h1 + 60) % 360;
+            return `linear-gradient(135deg, hsl(${h1},70%,50%), hsl(${h2},60%,35%))`;
+          }
+
+          function holdDuration(since: string | null): string | null {
+            if (!since) return null;
+            const days = Math.floor((Date.now() - new Date(since).getTime()) / 86400000);
+            if (days < 1) return "<1 day";
+            if (days === 1) return "1 day";
+            if (days < 30) return `${days} days`;
+            if (days < 365) return `${Math.floor(days / 30)} months`;
+            return `${Math.floor(days / 365)} years`;
+          }
+
+          return (
+            <div className="mt-6 rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(0,242,255,0.15)" }}>
+              <div className="flex items-center gap-2 px-5 py-3 border-b border-white/[0.06]">
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00f2ff", boxShadow: "0 0 8px #00f2ff", display: "inline-block" }} />
+                <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Discussion</span>
+                <span className="ml-auto text-[10px] text-cyan-400/50 font-mono">{commentCount} comment{commentCount !== 1 ? "s" : ""}</span>
+              </div>
+
+              {!canAccess ? (
+                /* Locked state */
+                <div className="px-5 py-8 text-center">
+                  <div className="flex items-center justify-center gap-2 mb-3">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#00f2ff" strokeWidth="2" opacity="0.5">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                    </svg>
+                    <span className="text-sm text-white/50">Holder-Gated Discussion</span>
+                  </div>
+                  <p className="text-[12px] text-white/30 mb-4">
+                    Hold at least <strong className="text-neon-cyan">{minShares.toLocaleString()}</strong> shares to join the discussion
+                  </p>
+                  {!wallet.publicKey && (
+                    <p className="text-[11px] text-white/20">Connect your wallet to check access</p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  {/* Comment input */}
+                  {authenticated && (
+                    <div className="px-5 py-4 border-b border-white/[0.04]">
+                      <textarea
+                        value={commentBody}
+                        onChange={(e) => setCommentBody(e.target.value)}
+                        placeholder="Share your thoughts..."
+                        maxLength={1000}
+                        rows={2}
+                        className="w-full bg-white/[0.03] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white/80 placeholder-white/20 resize-none focus:outline-none focus:border-neon-cyan/30 transition-colors"
+                      />
+                      <div className="flex items-center justify-between mt-2">
+                        <span className="text-[10px] text-white/20">{commentBody.length}/1000</span>
+                        <button
+                          disabled={!commentBody.trim() || commentPosting}
+                          onClick={async () => {
+                            setCommentPosting(true);
+                            setCommentError(null);
+                            try {
+                              await postComment(commentBody.trim());
+                              setCommentBody("");
+                            } catch (e: any) {
+                              setCommentError(e?.message || "Failed to post");
+                            } finally {
+                              setCommentPosting(false);
+                            }
+                          }}
+                          className="text-[11px] font-bold px-4 py-1.5 rounded-lg transition-all disabled:opacity-30"
+                          style={{ background: "rgba(0,242,255,0.1)", border: "1px solid rgba(0,242,255,0.3)", color: "#00f2ff" }}
+                        >
+                          {commentPosting ? "Posting..." : "Post"}
+                        </button>
+                      </div>
+                      {commentError && (
+                        <p className="text-[11px] text-red-400 mt-1">{commentError}</p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Comment list */}
+                  {commentsLoading && comments.length === 0 ? (
+                    <div className="px-5 py-6 text-center">
+                      <span className="text-[11px] text-white/20 animate-pulse">Loading comments...</span>
+                    </div>
+                  ) : comments.length === 0 ? (
+                    <div className="px-5 py-6 text-center">
+                      <span className="text-[11px] text-white/20">No comments yet. Be the first to share your thoughts!</span>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.04]">
+                      {comments.map((c) => {
+                        const isAuthor = walletStr === c.walletAddress;
+                        const isCreatorComment = c.walletAddress === commentCreatorWallet;
+                        const shares = Number(c.sharesAtPost);
+                        const dur = holdDuration(c.holdingSince);
+
+                        return (
+                          <div key={c.id} className="px-5 py-3 group hover:bg-white/[0.015] transition-colors">
+                            <div className="flex items-start gap-2.5">
+                              {/* Avatar */}
+                              {c.commenterAvatarUrl ? (
+                                <img src={c.commenterAvatarUrl} alt="" className="w-6 h-6 rounded-full flex-shrink-0 mt-0.5 object-cover" />
+                              ) : (
+                                <div className="w-6 h-6 rounded-full flex-shrink-0 mt-0.5" style={{ background: walletGrad(c.walletAddress) }} />
+                              )}
+
+                              <div className="flex-1 min-w-0">
+                                {/* Header row */}
+                                <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                  <Link href={c.commenterHandle ? `/creators/${c.commenterHandle}` : `/user/${c.walletAddress}`} className="text-[11px] font-mono text-white/50 hover:text-neon-cyan transition-colors">
+                                    {c.commenterHandle ? `@${c.commenterHandle}` : shortenAddress(c.walletAddress)}
+                                  </Link>
+                                  {isCreatorComment && (
+                                    <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded" style={{ background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.3)", color: "#8B5CF6" }}>
+                                      Creator
+                                    </span>
+                                  )}
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ background: "rgba(0,242,255,0.06)", color: "rgba(0,242,255,0.6)" }}>
+                                    {shares.toLocaleString()} shares
+                                  </span>
+                                  {dur && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ background: "rgba(139,92,246,0.06)", color: "rgba(139,92,246,0.6)" }}>
+                                      Holding {dur}
+                                    </span>
+                                  )}
+                                  <span className="text-[9px] text-white/15 ml-auto flex-shrink-0">
+                                    {new Date(c.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                                  </span>
+                                </div>
+
+                                {/* Body */}
+                                <p className="text-[12px] text-white/55 leading-relaxed break-words">{c.body}</p>
+                              </div>
+
+                              {/* Delete button */}
+                              {(isAuthor || isPageCreator) && (
+                                <button
+                                  onClick={() => removeComment(c.id)}
+                                  className="opacity-0 group-hover:opacity-100 text-white/20 hover:text-red-400 transition-all flex-shrink-0 mt-0.5"
+                                  title="Delete comment"
+                                >
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                    <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Load more */}
+                  {hasMoreComments && (
+                    <div className="px-5 py-3 border-t border-white/[0.04] text-center">
+                      <button
+                        onClick={loadMoreComments}
+                        disabled={commentsLoading}
+                        className="text-[11px] text-neon-cyan/60 hover:text-neon-cyan transition-colors disabled:opacity-30"
+                      >
+                        {commentsLoading ? "Loading..." : "Load more comments"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Milestones & Goals */}
         {milestonesData && milestonesData.milestones.length > 0 && (

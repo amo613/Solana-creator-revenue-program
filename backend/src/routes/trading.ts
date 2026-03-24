@@ -762,4 +762,109 @@ export async function tradingRoutes(app: FastifyInstance) {
       socket.on("error", clearAll);
     }
   );
+
+  // ── Category Index Prices ────────────────────────────────────────────────
+  app.get("/indices", async (_request, reply) => {
+    // Return cached if fresh
+    const cached = await redis.get("indices:all");
+    if (cached) {
+      try { return JSON.parse(cached); } catch { /* fall through */ }
+    }
+
+    try {
+      // 1. All listed creators with category + mint
+      const creators = await prisma.creator.findMany({
+        where: { status: { in: ["LISTED", "IPO_ACTIVE"] }, tokenMint: { not: null } },
+        select: { tokenMint: true, category: true, ipoPricePerShareLamports: true },
+      });
+      if (creators.length === 0) return reply.send({ indices: [] });
+
+      // 2. Fetch current price per creator (from Redis cache)
+      const now = Date.now();
+      const cutoff24h = new Date(now - 24 * 60 * 60 * 1000);
+
+      // Group creators by category
+      const categoryMap = new Map<string, { mints: string[]; prices: bigint[]; prices24hAgo: bigint[] }>();
+
+      for (const c of creators) {
+        if (!c.tokenMint) continue;
+        const cat = c.category || "Other";
+        if (!categoryMap.has(cat)) categoryMap.set(cat, { mints: [], prices: [], prices24hAgo: [] });
+        categoryMap.get(cat)!.mints.push(c.tokenMint);
+
+        // Current price
+        let currentPrice = 0n;
+        const priceCache = await redis.get(`price:${c.tokenMint}`);
+        if (priceCache) {
+          try {
+            const parsed = JSON.parse(priceCache);
+            currentPrice = BigInt(parsed.pricePerToken || "0");
+          } catch { /* ignore */ }
+        }
+        if (currentPrice === 0n && c.ipoPricePerShareLamports) {
+          currentPrice = c.ipoPricePerShareLamports;
+        }
+        categoryMap.get(cat)!.prices.push(currentPrice);
+
+        // 24h ago price: find the trade closest to 24h ago
+        const trade24hAgo = await prisma.tradeEvent.findFirst({
+          where: { creatorMint: c.tokenMint, timestamp: { lte: cutoff24h } },
+          orderBy: { timestamp: "desc" },
+          select: { pricePerToken: true },
+        });
+        const price24h = trade24hAgo ? trade24hAgo.pricePerToken : currentPrice;
+        categoryMap.get(cat)!.prices24hAgo.push(price24h);
+      }
+
+      // 3. Calculate per-category index
+      const TOTAL_SUPPLY = 1_000_000_000n;
+      const indices: Array<{
+        category: string;
+        indexValueLamports: string;
+        changePct24h: number;
+        creatorCount: number;
+      }> = [];
+
+      for (const [category, data] of categoryMap) {
+        if (data.prices.length === 0) continue;
+
+        // Market-cap weighted average price
+        let totalMarketCap = 0n;
+        let totalMarketCap24h = 0n;
+        for (let i = 0; i < data.prices.length; i++) {
+          totalMarketCap += data.prices[i] * TOTAL_SUPPLY;
+          totalMarketCap24h += data.prices24hAgo[i] * TOTAL_SUPPLY;
+        }
+
+        const avgMarketCap = totalMarketCap / BigInt(data.prices.length);
+        const avgMarketCap24h = totalMarketCap24h / BigInt(data.prices.length);
+
+        // Index value = average price across creators in category
+        const indexValue = totalMarketCap / (TOTAL_SUPPLY * BigInt(data.prices.length));
+
+        // 24h change percentage
+        let changePct = 0;
+        if (avgMarketCap24h > 0n) {
+          changePct = Number((avgMarketCap - avgMarketCap24h) * 10000n / avgMarketCap24h) / 100;
+        }
+
+        indices.push({
+          category,
+          indexValueLamports: indexValue.toString(),
+          changePct24h: Math.round(changePct * 10) / 10,
+          creatorCount: data.prices.length,
+        });
+      }
+
+      // Sort by creator count desc (most populated categories first)
+      indices.sort((a, b) => b.creatorCount - a.creatorCount);
+
+      const result = { indices };
+      await redis.set("indices:all", JSON.stringify(result), "EX", 60);
+      return result;
+    } catch (err) {
+      logger.error({ err }, "[Indices] Failed to compute category indices");
+      return reply.code(500).send({ error: "Failed to compute indices" });
+    }
+  });
 }

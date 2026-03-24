@@ -6,7 +6,7 @@ import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection, programIds } from "../config/solana";
 import { buildClaimInstruction, buildFundDistributorInstruction, releaseVestingTranche } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
-import { publishActivity } from "../services/activityFeed";
+import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 
 function isValidDateString(s: string): boolean {
   const d = new Date(s);
@@ -562,12 +562,28 @@ export async function dividendRoutes(app: FastifyInstance) {
       // Broadcast to live activity feed
       if (updated) {
         const revenueUsdc = Number(updated.verifiedRevenueUsdc ?? 0n) / 1e6;
+        const divTs = Date.now();
         publishActivity({
           type: "DIVIDEND_FUNDED",
           handle: updated.creator.handle,
           label: `@${updated.creator.handle}`,
           detail: `Q${updated.quarter} ${updated.year} dividend funded · $${revenueUsdc.toLocaleString(undefined, { maximumFractionDigits: 0 })} USDC`,
-          timestamp: Date.now(),
+          timestamp: divTs,
+        }).catch(() => { });
+
+        publishFeedItem({
+          id: makeFeedId(),
+          type: "DIVIDEND_FUNDED",
+          timestamp: divTs,
+          creatorHandle: updated.creator.handle,
+          creatorAvatarUrl: updated.creator.avatarUrl ?? null,
+          creatorMint: updated.creator.tokenMint ?? null,
+          payload: {
+            quarter: updated.quarter,
+            year: updated.year,
+            totalPayoutUsdc: updated.totalPayoutUsdc?.toString() ?? null,
+            revenueUsdc: revenueUsdc.toFixed(2),
+          },
         }).catch(() => { });
       }
 

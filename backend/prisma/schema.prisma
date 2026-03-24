@@ -58,10 +58,13 @@ model Creator {
   marketProgramVersion                  String                @default("v2")
   /// Timestamp when the V2 own AMM was activated (activate_amm called successfully)
   ammLiveAt                             DateTime?
+  /// Minimum shares needed to read/post in the discussion section
+  discussionMinShares                   BigInt                @default(1)
   metrics                               CreatorMetrics[]
   milestones                            CreatorMilestone[]
   dividendRounds                        DividendRound[]
   preLaunchSubscribers                  PreLaunchSubscriber[]
+  comments                              CreatorComment[]
   @@index([status])
   @@index([createdAt])
   @@index([preLaunchEnabled, preLaunchAt])
@@ -241,6 +244,19 @@ model MilestoneVote {
   @@index([milestoneId])
 }
 
+
+model CreatorComment {
+  id            String   @id @default(cuid())
+  creatorId     String
+  creator       Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  walletAddress String
+  body          String
+  sharesAtPost  BigInt
+  holdingSince  DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([creatorId, createdAt])
+}
 
 enum CreatorStatus {
   DRAFT

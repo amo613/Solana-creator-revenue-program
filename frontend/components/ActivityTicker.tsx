@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import Link from "next/link";
+import { getCategoryIndices, type CategoryIndex } from "@/lib/api";
 
 interface ActivityEvent {
     type: "BUY" | "SELL" | "PRESALE_BUY" | "IPO_LAUNCHED" | "DIVIDEND_FUNDED" | "NEW_CREATOR" | "ANNOUNCEMENT";
@@ -43,6 +45,8 @@ const API_REST_URL =
 const MAX_EVENTS = 40;
 const MUTE_KEY = "activity_muted";
 const FLASH_DURATION_MS = 1200;
+const FLIP_INTERVAL_MS = 25_000;
+const FLIP_DURATION_MS = 400;
 
 const GLOW_CLASS: Record<ActivityEvent["type"], string> = {
     BUY: "ticker-glow-buy",
@@ -62,8 +66,12 @@ export default function ActivityTicker() {
         if (typeof window === "undefined") return false;
         return localStorage.getItem(MUTE_KEY) === "true";
     });
-    // Track the ID of the newest event to animate it
     const [flashKey, setFlashKey] = useState<number | null>(null);
+
+    // ── Dual-mode state ────────────────────────────────────────────────────
+    const [mode, setMode] = useState<"activity" | "indices">("activity");
+    const [indices, setIndices] = useState<CategoryIndex[]>([]);
+    const [flipState, setFlipState] = useState<"idle" | "out" | "in">("idle");
 
     const wsRef = useRef<WebSocket | null>(null);
     const reconnectTimer = useRef<NodeJS.Timeout | null>(null);
@@ -89,11 +97,8 @@ export default function ActivityTicker() {
         if (mutedRef.current) return;
         const audio = audioRef.current;
         if (!audio) return;
-        // Rewind and play — catches rapid-fire events cleanly
         audio.currentTime = 0;
-        audio.play().catch(() => {
-            // Browser autoplay policy: silently swallow until user gesture
-        });
+        audio.play().catch(() => {});
     }, []);
 
     const toggleMute = useCallback(() => {
@@ -106,12 +111,11 @@ export default function ActivityTicker() {
         setFlashKey(ev.timestamp);
         setLastType(ev.type);
         playSound();
-        // Clear flash after animation completes
         setTimeout(() => setFlashKey(null), FLASH_DURATION_MS);
     }, [playSound]);
 
+    // ── WebSocket + REST hydration (unchanged) ─────────────────────────────
     useEffect(() => {
-        // Hydrate from REST on mount (no sound for history)
         fetch(API_REST_URL)
             .then((r) => r.json())
             .then((data: { events: ActivityEvent[] }) => {
@@ -119,7 +123,7 @@ export default function ActivityTicker() {
                     setEvents(data.events.slice(0, MAX_EVENTS));
                 }
             })
-            .catch(() => { });
+            .catch(() => {});
 
         let destroyed = false;
 
@@ -156,7 +160,46 @@ export default function ActivityTicker() {
         };
     }, [addLiveEvent]);
 
-    // Filter out gated announcements (minSharesRequired > 0) from the public ticker
+    // ── Fetch category indices (every 60s) ─────────────────────────────────
+    useEffect(() => {
+        let active = true;
+        const fetchIndices = () => {
+            getCategoryIndices()
+                .then((data) => { if (active) setIndices(data.indices ?? []); })
+                .catch(() => {});
+        };
+        fetchIndices();
+        const interval = setInterval(fetchIndices, 60_000);
+        return () => { active = false; clearInterval(interval); };
+    }, []);
+
+    // ── Auto-rotate between modes every 25s ────────────────────────────────
+    useEffect(() => {
+        // Don't flip if no indices data
+        if (indices.length === 0) return;
+
+        let timer1: ReturnType<typeof setTimeout> | null = null;
+        let timer2: ReturnType<typeof setTimeout> | null = null;
+
+        const interval = setInterval(() => {
+            // Phase 1: flip out current
+            setFlipState("out");
+            timer1 = setTimeout(() => {
+                // Phase 2: switch mode + flip in
+                setMode((prev) => prev === "activity" ? "indices" : "activity");
+                setFlipState("in");
+                timer2 = setTimeout(() => setFlipState("idle"), FLIP_DURATION_MS);
+            }, FLIP_DURATION_MS);
+        }, FLIP_INTERVAL_MS);
+
+        return () => {
+            clearInterval(interval);
+            if (timer1) clearTimeout(timer1);
+            if (timer2) clearTimeout(timer2);
+        };
+    }, [indices.length]);
+
+    // Filter out gated announcements from public ticker
     const visibleEvents = events.filter(
         (ev) => ev.type !== "ANNOUNCEMENT" || !ev.minSharesRequired || ev.minSharesRequired === 0
     );
@@ -173,48 +216,80 @@ export default function ActivityTicker() {
                 timestamp: Date.now(),
             }));
 
-    const looped = [...displayEvents, ...displayEvents];
+    const loopedEvents = [...displayEvents, ...displayEvents];
+    const loopedIndices = indices.length > 0 ? [...indices, ...indices, ...indices] : [];
+
+    // Determine bar glow class
+    const glowClass = mode === "indices" ? "ticker-glow-index" : GLOW_CLASS[lastType];
+
+    // Flip animation class for content
+    const flipClass = flipState === "out" ? "ticker-flip-out" : flipState === "in" ? "ticker-flip-in" : "";
 
     return (
-        <div className={`activity-ticker-bar ${GLOW_CLASS[lastType]}`}>
-            {/* LIVE dot */}
+        <div className={`activity-ticker-bar ${glowClass}`}>
+            {/* LIVE / INDEX label */}
             <div className="activity-ticker-live">
                 <span className={`activity-ticker-dot ${connected ? "connected" : "disconnected"}`} />
-                <span>LIVE</span>
+                <span>{mode === "indices" ? "INDEX" : "LIVE"}</span>
             </div>
 
-            {/* Scrolling track */}
+            {/* Scrolling track with flip container */}
             <div className="activity-ticker-mask">
-                <div className="activity-ticker-track">
-                    {looped.map((ev, i) => {
-                        const cfg = EVENT_CONFIG[ev.type];
-                        // Flash only the very first item (index 0) when it matches the latest
-                        const isFlashing = i === 0 && flashKey === ev.timestamp;
-                        return (
-                            <span
-                                key={i}
-                                className={`activity-ticker-item${isFlashing ? " ticker-flash" : ""}`}
-                            >
-                                {/* Separator */}
-                                <span className="activity-ticker-sep" />
-
-                                {/* Badge */}
-                                <span className={`activity-ticker-badge ${cfg.badgeClass}`}>
-                                    {cfg.icon} {cfg.badgeText}
-                                </span>
-
-                                {/* Content */}
-                                <span className="activity-ticker-text">
-                                    {ev.detail}
-                                </span>
-
-                                {/* Time */}
-                                <span className="activity-ticker-time">
-                                    {timeAgo(ev.timestamp)}
-                                </span>
-                            </span>
-                        );
-                    })}
+                <div className="ticker-flip-container">
+                    {mode === "activity" ? (
+                        <div className={`ticker-flip-face ${flipClass}`} key="activity">
+                            <div className="activity-ticker-track">
+                                {loopedEvents.map((ev, i) => {
+                                    const cfg = EVENT_CONFIG[ev.type];
+                                    const isFlashing = i === 0 && flashKey === ev.timestamp;
+                                    return (
+                                        <span
+                                            key={i}
+                                            className={`activity-ticker-item${isFlashing ? " ticker-flash" : ""}`}
+                                        >
+                                            <span className="activity-ticker-sep" />
+                                            <span className={`activity-ticker-badge ${cfg.badgeClass}`}>
+                                                {cfg.icon} {cfg.badgeText}
+                                            </span>
+                                            <span className="activity-ticker-text">
+                                                {ev.detail}
+                                            </span>
+                                            <span className="activity-ticker-time">
+                                                {timeAgo(ev.timestamp)}
+                                            </span>
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    ) : (
+                        <div className={`ticker-flip-face ${flipClass}`} key="indices">
+                            <div className="activity-ticker-track" style={{ animationDuration: "40s" }}>
+                                {loopedIndices.map((idx, i) => (
+                                    <Link
+                                        key={`${idx.category}-${i}`}
+                                        href={`/creators?category=${encodeURIComponent(idx.category)}`}
+                                        className="activity-ticker-item"
+                                        style={{ textDecoration: "none" }}
+                                    >
+                                        <span className="activity-ticker-sep" />
+                                        <span className="activity-ticker-badge badge-neon-index">
+                                            📊 {idx.category}
+                                        </span>
+                                        <span
+                                            className="activity-ticker-text"
+                                            style={{ color: idx.changePct24h >= 0 ? "#4ade80" : "#f87171", fontVariantNumeric: "tabular-nums" }}
+                                        >
+                                            {idx.changePct24h >= 0 ? "+" : ""}{idx.changePct24h.toFixed(1)}%
+                                        </span>
+                                        <span className="activity-ticker-time">
+                                            {idx.creatorCount} creator{idx.creatorCount !== 1 ? "s" : ""}
+                                        </span>
+                                    </Link>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -226,14 +301,12 @@ export default function ActivityTicker() {
                 aria-label={muted ? "Unmute" : "Mute"}
             >
                 {muted ? (
-                    // Muted icon
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                         <line x1="23" y1="9" x2="17" y2="15" />
                         <line x1="17" y1="9" x2="23" y2="15" />
                     </svg>
                 ) : (
-                    // Speaker with waves
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />

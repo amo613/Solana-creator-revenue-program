@@ -19,6 +19,7 @@ import { watchlistRoutes } from "./routes/watchlist";
 import { alertRoutes } from "./routes/alerts";
 import { milestoneRoutes } from "./routes/milestones";
 import { leaderboardRoutes } from "./routes/leaderboard";
+import { commentRoutes } from "./routes/comments";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -130,6 +131,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(alertRoutes, { prefix: "/api/alerts" });
   await app.register(milestoneRoutes, { prefix: "/api/milestones" });
   await app.register(leaderboardRoutes, { prefix: "/api/leaderboard" });
+  await app.register(commentRoutes, { prefix: "/api/comments" });
 
   return app;
 }

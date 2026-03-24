@@ -3,7 +3,7 @@ import logger from "../config/logger";
 import prisma from "../config/database";
 import { connection, programIds } from "../config/solana";
 import { TOKEN_DECIMALS } from "../constants";
-import { publishActivity } from "./activityFeed";
+import { publishActivity, publishWhaleActivity, publishFeedItem, makeFeedId, checkMilestone, WHALE_THRESHOLD_LAMPORTS } from "./activityFeed";
 import { checkPriceAlerts } from "./alertService";
 
 // Raydium CPMM devnet — vault authority PDA is the owner of all pool token vaults
@@ -183,6 +183,90 @@ async function processSignatureForCreator(
       : `-${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`,
     timestamp: Date.now(),
   });
+
+  // Whale Watch: publish if trade exceeds threshold
+  if (solAmount >= WHALE_THRESHOLD_LAMPORTS) {
+    const creatorData = await prisma.creator.findUnique({
+      where: { id: creator.id },
+      select: { avatarUrl: true, offeredShares: true },
+    });
+    const offeredShares = Number(creatorData?.offeredShares ?? 1_000_000_000);
+    const holdingPct = offeredShares > 0
+      ? (Number(tokenAmountRaw) / offeredShares) * 100
+      : 0;
+    const whaleTimestamp = Date.now();
+    publishWhaleActivity({
+      type: "WHALE_TRADE",
+      traderWallet: bestOwner,
+      creatorHandle: creator.handle,
+      creatorAvatarUrl: creatorData?.avatarUrl ?? null,
+      creatorMint: mint,
+      isBuy,
+      tokenAmount: tokenAmountRaw.toString(),
+      solAmount: solAmount.toString(),
+      pricePerToken: pricePerToken.toString(),
+      holdingPct: Math.round(holdingPct * 100) / 100,
+      timestamp: whaleTimestamp,
+      txSignature: signature,
+    }).catch(() => {});
+
+    // Also publish to unified Live Feed
+    publishFeedItem({
+      id: makeFeedId(),
+      type: "WHALE_TRADE",
+      timestamp: whaleTimestamp,
+      creatorHandle: creator.handle,
+      creatorAvatarUrl: creatorData?.avatarUrl ?? null,
+      creatorMint: mint,
+      payload: {
+        traderWallet: bestOwner,
+        isBuy,
+        tokenAmount: tokenAmountRaw.toString(),
+        solAmount: solAmount.toString(),
+        pricePerToken: pricePerToken.toString(),
+        holdingPct: Math.round(holdingPct * 100) / 100,
+        txSignature: signature,
+      },
+    }).catch(() => {});
+  }
+
+  // Milestone check: did holder count cross a threshold?
+  try {
+    // Count current holders (net positive token balance from trade events)
+    const holderRows = await prisma.$queryRaw<{ cnt: bigint }[]>`
+      SELECT COUNT(*) as cnt FROM (
+        SELECT "traderWallet",
+               SUM(CASE WHEN "isBuy" THEN "tokenAmount" ELSE -"tokenAmount" END) as net
+        FROM "TradeEvent"
+        WHERE "creatorMint" = ${mint}
+        GROUP BY "traderWallet"
+        HAVING SUM(CASE WHEN "isBuy" THEN "tokenAmount" ELSE -"tokenAmount" END) > 0
+      ) AS holders
+    `;
+    const newCount = Number(holderRows[0]?.cnt ?? 0);
+    // Quick estimate of previous count (before this trade)
+    const prevCount = isBuy ? newCount - 1 : newCount + 1;
+    const milestone = checkMilestone(Math.max(0, prevCount), newCount);
+    if (milestone) {
+      const creatorData = await prisma.creator.findFirst({
+        where: { tokenMint: mint },
+        select: { avatarUrl: true },
+      });
+      publishFeedItem({
+        id: makeFeedId(),
+        type: "MILESTONE_HIT",
+        timestamp: Date.now(),
+        creatorHandle: creator.handle,
+        creatorAvatarUrl: creatorData?.avatarUrl ?? null,
+        creatorMint: mint,
+        payload: {
+          milestoneType: "holders",
+          label: `Reached ${milestone} holders`,
+          detail: `${newCount} unique buyers`,
+        },
+      }).catch(() => {});
+    }
+  } catch { /* milestone check is best-effort */ }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

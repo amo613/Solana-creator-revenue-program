@@ -110,6 +110,7 @@ export interface Creator extends CreatorSummary {
   discordLink?: string | null;
   telegramLink?: string | null;
   communityMinShares?: string | null;
+  discussionMinShares?: string | null;
   presaleProgressPct?: number | null;
   vestingAccountPda?: string | null;
   ammLiveAt?: string | null;
@@ -329,6 +330,18 @@ export async function getHolders(mint: string) {
 
 export async function getStats(mint: string) {
   return fetchAPI<any>(`/api/trading/${mint}/stats`);
+}
+
+// Category Indices
+export interface CategoryIndex {
+  category: string;
+  indexValueLamports: string;
+  changePct24h: number;
+  creatorCount: number;
+}
+
+export async function getCategoryIndices(): Promise<{ indices: CategoryIndex[] }> {
+  return fetchAPI<{ indices: CategoryIndex[] }>("/api/trading/indices");
 }
 
 // Dividends
@@ -593,6 +606,7 @@ export async function updateCommunityLinks(data: {
   discordLink?: string;
   telegramLink?: string;
   communityMinShares?: number | null;
+  discussionMinShares?: number | null;
 }) {
   return fetchAPI<{ success: boolean; creator: Creator }>(
     "/api/creators/community-links",
@@ -678,6 +692,96 @@ export async function getLeaderboardInvestors(period = "all") {
   return fetchAPI<{ investors: LeaderboardInvestor[] }>(
     `/api/leaderboard/investors?period=${period}`
   );
+}
+
+// ── Discussion / Comments ────────────────────────────────────────────────────
+
+export interface CreatorComment {
+  id: string;
+  walletAddress: string;
+  body: string;
+  sharesAtPost: string;
+  holdingSince: string | null;
+  createdAt: string;
+  commenterAvatarUrl: string | null;
+  commenterHandle: string | null;
+}
+
+export interface CommentsResponse {
+  comments: CreatorComment[];
+  totalCount: number;
+  discussionMinShares: string;
+  creatorWallet: string;
+}
+
+export async function getComments(handle: string, page = 1, limit = 20) {
+  return fetchAPI<CommentsResponse>(
+    `/api/comments/${encodeURIComponent(handle)}?page=${page}&limit=${limit}`
+  );
+}
+
+export async function postComment(handle: string, body: string) {
+  return fetchAPI<{ id: string }>(`/api/comments/${encodeURIComponent(handle)}`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function deleteComment(commentId: string) {
+  return fetchAPI<{ success: boolean }>(`/api/comments/${encodeURIComponent(commentId)}`, {
+    method: "DELETE",
+  });
+}
+
+// ── Whale Watch ──────────────────────────────────────────────────────────────
+
+export interface WhaleTrade {
+  type: "WHALE_TRADE";
+  traderWallet: string;
+  creatorHandle: string;
+  creatorAvatarUrl: string | null;
+  creatorMint: string;
+  isBuy: boolean;
+  tokenAmount: string;
+  solAmount: string;
+  pricePerToken: string;
+  holdingPct: number;
+  timestamp: number;
+  txSignature: string;
+}
+
+export async function getWhaleTrades(limit = 50) {
+  return fetchAPI<{ events: WhaleTrade[] }>(
+    `/api/activity/whales?limit=${limit}`
+  );
+}
+
+// ── Live Feed ────────────────────────────────────────────────────────────────
+
+export type FeedItemType =
+  | "WHALE_TRADE"
+  | "ANNOUNCEMENT"
+  | "NEW_CREATOR"
+  | "IPO_LAUNCHED"
+  | "DIVIDEND_FUNDED"
+  | "MILESTONE_HIT";
+
+export interface FeedItem {
+  id: string;
+  type: FeedItemType;
+  timestamp: number;
+  creatorHandle: string;
+  creatorAvatarUrl: string | null;
+  creatorMint: string | null;
+  payload: Record<string, unknown>;
+}
+
+export type FeedFilter = "all" | "whales" | "announcements" | "creators" | "dividends";
+
+export async function getLiveFeed(limit = 20, filter: FeedFilter = "all", cursor?: number) {
+  let url = `/api/activity/feed?limit=${limit}&filter=${filter}`;
+  if (cursor != null) url += `&cursor=${cursor}`;
+  return fetchAPI<{ items: FeedItem[]; nextCursor: number | null }>(url);
 }
 
 export { API_BASE, getCsrfToken };

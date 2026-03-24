@@ -11,6 +11,7 @@ import { ensureWebhook } from "./services/heliusWebhookService";
 import { startPreLaunchJob } from "./jobs/preLaunchJob";
 import { startBadgeJob } from "./jobs/badgeJob";
 import { startVestingRetryJob } from "./jobs/vestingRetryJob";
+import { startSolPriceWs } from "./utils/solPrice";
 import "./jobs/metricsJob";
 import "./jobs/snapshotJob";
 
@@ -62,6 +63,7 @@ async function main() {
 
   try {
     startTradeSubscriptions();
+    startSolPriceWs();
     await app.listen({ port, host: "0.0.0.0" });
     app.log.info(`Server running on http://0.0.0.0:${port}`);
     setImmediate(() => {

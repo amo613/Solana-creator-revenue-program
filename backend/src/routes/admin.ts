@@ -11,7 +11,7 @@ import {
 } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 import { getSolPriceUsd } from "../utils/solPrice";
-import { publishActivity } from "../services/activityFeed";
+import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 
 export async function adminRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAdmin);
@@ -213,7 +213,7 @@ export async function adminRoutes(app: FastifyInstance) {
     }
 
     const now = Math.floor(Date.now() / 1000);
-    const startTs = now + 60;
+    const startTs = now;
     const endTs = startTs + (durationSeconds || 2 * 60);
 
     try {
@@ -231,12 +231,28 @@ export async function adminRoutes(app: FastifyInstance) {
       });
 
       // Publish IPO launch to activity feed
+      const adminIpoTs = Date.now();
       publishActivity({
         type: "IPO_LAUNCHED",
         handle: updated.handle,
         label: `@${updated.handle}`,
         detail: `${updated.displayName} just launched their IPO`,
-        timestamp: Date.now(),
+        timestamp: adminIpoTs,
+      }).catch(() => { });
+
+      publishFeedItem({
+        id: makeFeedId(),
+        type: "IPO_LAUNCHED",
+        timestamp: adminIpoTs,
+        creatorHandle: updated.handle,
+        creatorAvatarUrl: updated.avatarUrl ?? null,
+        creatorMint: updated.tokenMint ?? null,
+        payload: {
+          displayName: updated.displayName,
+          ipoStartAt: updated.ipoStartAt?.toISOString() ?? null,
+          ipoEndAt: updated.ipoEndAt?.toISOString() ?? null,
+          ipoPricePerShareLamports: updated.ipoPricePerShareLamports?.toString() ?? null,
+        },
       }).catch(() => { });
 
       return { success: true, creator: updated, poolStatePda: result.poolStatePda };
