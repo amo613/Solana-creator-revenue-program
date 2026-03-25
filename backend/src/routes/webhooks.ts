@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import redis from "../config/redis";
-import { publishActivity } from "../services/activityFeed";
+import { publishActivity, publishWhaleActivity, publishFeedItem, makeFeedId, WHALE_THRESHOLD_LAMPORTS } from "../services/activityFeed";
 import { checkPriceAlerts } from "../services/alertService";
 import { timingSafeEqual } from "crypto";
 
@@ -80,7 +80,7 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
   const [creators, existingTrades] = await Promise.all([
     prisma.creator.findMany({
       where: { tokenMint: { in: [...allMints] } },
-      select: { tokenMint: true, walletAddress: true, status: true, poolStatePda: true, raydiumPoolId: true },
+      select: { tokenMint: true, handle: true, walletAddress: true, avatarUrl: true, offeredShares: true, status: true, poolStatePda: true, raydiumPoolId: true },
     }),
     prisma.tradeEvent.findMany({
       where: { txSignature: { in: [...allSignatures] } },
@@ -156,25 +156,66 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
       )
     );
 
-    // Publish to live activity feed
+    // Publish to live activity feed + whale watch
     for (const data of toCreate) {
       const creator = creatorByMint.get(data.creatorMint as string);
-      const handle = creator?.walletAddress
-        ? data.creatorMint as string
-        : data.creatorMint as string;
+      const handle = creator?.handle ?? (data.creatorMint as string).slice(0, 8) + "…";
       const solAmt = Number(data.solAmount as bigint) / 1e9;
       const tokens = Number(data.tokenAmount as bigint);
       publishActivity({
         type: data.isBuy
           ? (data.phase === "PRESALE" ? "PRESALE_BUY" : "BUY")
           : "SELL",
-        handle: handle.slice(0, 8) + "…",
-        label: handle.slice(0, 8) + "…",
+        handle,
+        label: `@${handle}`,
         detail: data.isBuy
           ? `+${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`
           : `-${tokens.toLocaleString()} shares · ${solAmt.toFixed(3)} SOL`,
         timestamp: Date.now(),
       }).catch(() => { });
+
+      // Whale detection
+      const solAmountBig = data.solAmount as bigint;
+      if (solAmountBig >= WHALE_THRESHOLD_LAMPORTS) {
+        const offeredShares = Number(creator?.offeredShares ?? 1_000_000_000);
+        const tokenAmountBig = data.tokenAmount as bigint;
+        const holdingPct = offeredShares > 0
+          ? (Number(tokenAmountBig) / offeredShares) * 100
+          : 0;
+        const whaleTimestamp = Date.now();
+        publishWhaleActivity({
+          type: "WHALE_TRADE",
+          traderWallet: data.traderWallet as string,
+          creatorHandle: handle,
+          creatorAvatarUrl: creator?.avatarUrl ?? null,
+          creatorMint: data.creatorMint as string,
+          isBuy: data.isBuy as boolean,
+          tokenAmount: tokenAmountBig.toString(),
+          solAmount: solAmountBig.toString(),
+          pricePerToken: (data.pricePerToken as bigint).toString(),
+          holdingPct: Math.round(holdingPct * 100) / 100,
+          timestamp: whaleTimestamp,
+          txSignature: data.txSignature as string,
+        }).catch(() => { });
+
+        publishFeedItem({
+          id: makeFeedId(),
+          type: "WHALE_TRADE",
+          timestamp: whaleTimestamp,
+          creatorHandle: handle,
+          creatorAvatarUrl: creator?.avatarUrl ?? null,
+          creatorMint: data.creatorMint as string,
+          payload: {
+            traderWallet: data.traderWallet as string,
+            isBuy: data.isBuy as boolean,
+            tokenAmount: tokenAmountBig.toString(),
+            solAmount: solAmountBig.toString(),
+            pricePerToken: (data.pricePerToken as bigint).toString(),
+            holdingPct: Math.round(holdingPct * 100) / 100,
+            txSignature: data.txSignature as string,
+          },
+        }).catch(() => { });
+      }
     }
   }
 

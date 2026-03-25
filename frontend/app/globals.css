@@ -510,3 +510,71 @@ body {
     transform: translateY(-6px);
   }
 }
+
+/* ── Landing Page Animations ─────────────────────────────────────────────── */
+@keyframes float-slow {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50%       { transform: translateY(-18px) scale(1.02); }
+}
+
+@keyframes float-slow-alt {
+  0%, 100% { transform: translateY(-6px) scale(1); }
+  50%       { transform: translateY(14px) scale(0.98); }
+}
+
+@keyframes sparkline-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+.landing-orb-1 {
+  animation: float-slow 14s ease-in-out infinite;
+}
+
+.landing-orb-2 {
+  animation: float-slow-alt 18s ease-in-out infinite;
+}
+
+.landing-orb-3 {
+  animation: float-slow 22s ease-in-out infinite 3s;
+}
+
+.landing-sparkline {
+  stroke-dasharray: 700;
+  stroke-dashoffset: 700;
+  animation: sparkline-draw 2s ease-out 0.5s forwards;
+}
+
+/* Feature + how-it-works card hover */
+.landing-feature-card {
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+}
+
+.landing-feature-card:hover {
+  border-color: rgba(0, 242, 255, 0.18);
+  box-shadow: 0 0 0 1px rgba(0,242,255,0.08), 0 8px 40px rgba(0,0,0,0.4);
+  transform: translateY(-2px);
+}
+
+/* Step number badge */
+.landing-step-num {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  font-family: monospace;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+  background: rgba(0, 242, 255, 0.08);
+  border: 1px solid rgba(0, 242, 255, 0.22);
+  color: #00f2ff;
+}
+
+.landing-step-num.purple {
+  background: rgba(139, 92, 246, 0.08);
+  border-color: rgba(139, 92, 246, 0.22);
+  color: #8B5CF6;
+}
