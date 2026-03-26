@@ -13,6 +13,8 @@ interface HeliusWebhookEvent {
   signature: string;
   slot: number;
   timestamp: number;
+  fee?: number;
+  feePayer?: string;
   events: Record<string, any>;
   nativeTransfers?: Array<{
     fromUserAccount: string;
@@ -24,6 +26,10 @@ interface HeliusWebhookEvent {
     fromUserAccount: string;
     toUserAccount: string;
     tokenAmount: number;
+  }>;
+  accountData?: Array<{
+    account: string;
+    nativeBalanceChange: number;
   }>;
 }
 
@@ -108,21 +114,38 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
       const isBuy = !internalAddrs.has(transfer.toUserAccount);
       const traderWallet = isBuy ? transfer.toUserAccount : transfer.fromUserAccount;
 
+      // 1) Try nativeTransfers (works for system_program::transfer, i.e. buys)
       const solTransfer = event.nativeTransfers?.find(
         (nt) =>
           nt.fromUserAccount === traderWallet ||
           nt.toUserAccount === traderWallet
       );
+      let solAmountRaw = solTransfer?.amount || 0;
+
+      // 2) Fallback: accountData.nativeBalanceChange (captures direct lamport
+      //    manipulation used by the AMM sell instruction)
+      if (solAmountRaw === 0 && event.accountData) {
+        const traderData = event.accountData.find(
+          (ad) => ad.account === traderWallet
+        );
+        if (traderData && traderData.nativeBalanceChange !== 0) {
+          const change = Math.abs(traderData.nativeBalanceChange);
+          const fee = event.feePayer === traderWallet ? (event.fee || 0) : 0;
+          // For buys: balanceChange = -(solSpent + fee), so |change| - fee = solSpent
+          // For sells: balanceChange = +(solReceived - fee), so |change| + fee = solReceived
+          solAmountRaw = isBuy ? Math.max(0, change - fee) : change + fee;
+        }
+      }
 
       toCreate.push({
         creatorMint: transfer.mint,
         traderWallet,
         isBuy,
         tokenAmount: BigInt(Math.floor(transfer.tokenAmount)),
-        solAmount: BigInt(solTransfer?.amount || 0),
+        solAmount: BigInt(solAmountRaw),
         pricePerToken:
           transfer.tokenAmount > 0
-            ? BigInt(Math.floor((solTransfer?.amount || 0) / transfer.tokenAmount))
+            ? BigInt(Math.floor(solAmountRaw / transfer.tokenAmount))
             : BigInt(0),
         phase: creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM",
         txSignature: event.signature,
@@ -136,7 +159,7 @@ async function processHeliusEvents(events: HeliusWebhookEvent[]) {
           mint: transfer.mint,
           pricePerToken:
             transfer.tokenAmount > 0
-              ? Math.floor((solTransfer?.amount || 0) / transfer.tokenAmount).toString()
+              ? Math.floor(solAmountRaw / transfer.tokenAmount).toString()
               : "0",
           phase: creator.status === "IPO_ACTIVE" ? "PRESALE" : "RAYDIUM",
           timestamp: new Date(event.timestamp * 1000).toISOString(),
