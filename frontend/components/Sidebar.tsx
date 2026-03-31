@@ -13,6 +13,7 @@ const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 const navLinks = [
     { href: "/creators", label: "Marketplace", icon: "grid_view" },
     { href: "/ipo", label: "IPOs / Live", icon: "trending_up" },
+    { href: "/bundles", label: "Bundles", icon: "inventory_2" },
     { href: "/portfolio", label: "Portfolio", icon: "pie_chart" },
     { href: "/leaderboard", label: "Leaderboard", icon: "emoji_events" },
     { href: "/whale-watch", label: "Live Feed", icon: "rss_feed" },

@@ -3,6 +3,21 @@ const isDev = process.env.NODE_ENV !== "production";
 
 const nextConfig = {
   reactStrictMode: true,
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "pub-5780221d520142f584d4a574ae944e2d.r2.dev",
+        pathname: "/**",
+      },
+      // Generic R2 public bucket pattern — covers future bucket changes
+      {
+        protocol: "https",
+        hostname: "*.r2.dev",
+        pathname: "/**",
+      },
+    ],
+  },
   webpack: (config) => {
     config.resolve.fallback = {
       ...config.resolve.fallback,

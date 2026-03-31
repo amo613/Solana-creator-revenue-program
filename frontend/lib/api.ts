@@ -784,4 +784,66 @@ export async function getLiveFeed(limit = 20, filter: FeedFilter = "all", cursor
   return fetchAPI<{ items: FeedItem[]; nextCursor: number | null }>(url);
 }
 
+// ── Bundles ──────────────────────────────────────────────────────────────────
+
+export interface BundleAvatarPreview {
+  handle: string;
+  avatarUrl: string | null;
+}
+
+export interface BundleSummary {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  type: "CATEGORY" | "PERFORMANCE";
+  rule: string;
+  refreshedAt: string | null;
+  itemCount: number;
+  performance24h: number;
+  avatarPreviews: BundleAvatarPreview[];
+}
+
+export interface BundleCreator {
+  id: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  tokenMint: string | null;
+  offeredShares: string | null;
+  ipoPricePerShareLamports: string | null;
+  category: string;
+  status: string;
+}
+
+export interface BundleItemDetail {
+  id: string;
+  rank: number;
+  weightPct: number;
+  creator: BundleCreator;
+  currentPriceLamports: string;
+  marketCapLamports: string;
+  changePct24h: number;
+}
+
+export interface BundleDetail {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  type: "CATEGORY" | "PERFORMANCE";
+  rule: string;
+  refreshedAt: string | null;
+  performance24h: number;
+  items: BundleItemDetail[];
+}
+
+export async function getBundles() {
+  return fetchAPI<{ bundles: BundleSummary[] }>("/api/bundles");
+}
+
+export async function getBundle(slug: string) {
+  return fetchAPI<{ bundle: BundleDetail }>(`/api/bundles/${encodeURIComponent(slug)}`);
+}
+
 export { API_BASE, getCsrfToken };

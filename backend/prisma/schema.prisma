@@ -65,6 +65,7 @@ model Creator {
   dividendRounds                        DividendRound[]
   preLaunchSubscribers                  PreLaunchSubscriber[]
   comments                              CreatorComment[]
+  bundleItems                           BundleItem[]
   @@index([status])
   @@index([createdAt])
   @@index([preLaunchEnabled, preLaunchAt])
@@ -316,5 +317,42 @@ enum MilestoneStatus {
   REJECTED
   COMPLETED
   FAILED
+}
+
+// ── Creator Bundles / Index Baskets ──────────────────────────────────────────
+model Bundle {
+  id          String       @id @default(cuid())
+  slug        String       @unique   // e.g. "gaming-creators", "rising-stars"
+  name        String                  // "Gaming Creators"
+  description String
+  type        BundleType              // CATEGORY or PERFORMANCE
+  rule        String                  // e.g. "category:Gaming" or "metric:subscriberGrowth"
+  isActive    Boolean      @default(true)
+  refreshedAt DateTime?               // last time items were recalculated
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  items       BundleItem[]
+
+  @@index([isActive])
+}
+
+model BundleItem {
+  id            String   @id @default(cuid())
+  bundleId      String
+  bundle        Bundle   @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  creatorId     String
+  creator       Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  rank          Int                   // 1 = top creator in bundle
+  weightPct     Int                   // equal weight: 100/N, e.g. 20 for 5 creators
+  createdAt     DateTime @default(now())
+
+  @@unique([bundleId, creatorId])
+  @@index([bundleId])
+  @@index([creatorId])
+}
+
+enum BundleType {
+  CATEGORY
+  PERFORMANCE
 }
 

@@ -1153,3 +1153,46 @@ export function useSolPrice(): number | null {
 
   return price;
 }
+
+// ── Bundles ──────────────────────────────────────────────────────────────────
+
+export function useBundles() {
+  const [data, setData] = useState<import("./api").BundleSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setData([]);
+    setError(null);
+    setLoading(true);
+    api.getBundles()
+      .then((res) => { if (!controller.signal.aborted) setData(res.bundles); })
+      .catch((err) => { if (!controller.signal.aborted) setError(err?.message ?? "Failed to load bundles"); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
+
+  return { bundles: data, loading, error };
+}
+
+export function useBundle(slug: string) {
+  const [data, setData] = useState<import("./api").BundleDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!slug) return;
+    const controller = new AbortController();
+    setData(null);
+    setError(null);
+    setLoading(true);
+    api.getBundle(slug)
+      .then((res) => { if (!controller.signal.aborted) setData(res.bundle); })
+      .catch((err) => { if (!controller.signal.aborted) setError(err?.message ?? "Failed to load bundle"); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [slug]);
+
+  return { bundle: data, loading, error };
+}
