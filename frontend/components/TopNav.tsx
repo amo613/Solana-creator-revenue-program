@@ -34,7 +34,7 @@ export default function TopNav() {
 
     return (
         <div className="flex flex-col w-full z-30">
-            <header className="relative z-50 glass-panel border-b border-card-border px-8 h-16 flex items-center justify-end shrink-0">
+            <header className="relative z-50 glass-panel border-b border-card-border px-4 sm:px-8 h-16 flex items-center justify-end shrink-0">
                 <div className="flex items-center space-x-3 pr-2">
                     <div className="flex items-center gap-3">
                         {balance !== null && (

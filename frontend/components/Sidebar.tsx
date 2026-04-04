@@ -73,7 +73,7 @@ export default function Sidebar() {
     }, [publicKey, creatorMe, creatorLoading, handleContinueOnboarding]);
 
     return (
-        <aside className="w-64 glass-panel border-r border-card-border flex-shrink-0 flex flex-col z-20 h-full">
+        <aside className="w-64 glass-panel border-r border-card-border flex-shrink-0 hidden md:flex flex-col z-20 h-full">
             {/* Logo */}
             <div className="px-6 h-16 border-b border-card-border/50 flex items-center shrink-0">
                 <Link href="/" className="flex items-center group">
