@@ -16,6 +16,7 @@ export default function OnboardingStep4() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
+  const [valuation, setValuation] = useState<any>(null);
 
   useEffect(() => {
     const stored = localStorage.getItem("onboarding");
@@ -31,6 +32,13 @@ export default function OnboardingStep4() {
       return;
     }
     setOnboarding(parsed);
+
+    // Fetch valuation if we have a creatorId
+    if (parsed.creatorId) {
+      api.getValuation(parsed.creatorId)
+        .then((data: any) => setValuation(data?.valuation ?? null))
+        .catch(() => {/* valuation is optional, ignore errors */});
+    }
   }, [router]);
 
   async function handleSubmit() {
@@ -196,6 +204,49 @@ export default function OnboardingStep4() {
               <span>{100 - onboarding.offeredPct}% creator</span>
             </div>
           </div>
+
+          {/* Estimated Valuation Card */}
+          {valuation && (
+            <div
+              className="rounded-xl overflow-hidden"
+              style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.2)" }}
+            >
+              <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/[0.05]">
+                <span
+                  style={{ width: 6, height: 6, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 6px #8B5CF6", display: "inline-block", flexShrink: 0 }}
+                />
+                <span className="text-[10px] font-bold uppercase tracking-widest text-white/35">Estimated Valuation</span>
+              </div>
+              <div className="grid grid-cols-3 divide-x divide-white/[0.05] px-0">
+                <div className="px-4 py-3">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">Creator Value</div>
+                  <div className="text-base font-black tabular-nums" style={{ color: "#8B5CF6" }}>
+                    ${valuation.totalValuationUsd != null
+                      ? Math.round(valuation.totalValuationUsd).toLocaleString()
+                      : "—"}
+                  </div>
+                </div>
+                <div className="px-4 py-3">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">IPO Raise ({offeredPct}%)</div>
+                  <div className="text-base font-black tabular-nums" style={{ color: "#00f2ff" }}>
+                    ${valuation.totalValuationUsd != null
+                      ? Math.round(valuation.totalValuationUsd * (offeredPct / 100)).toLocaleString()
+                      : "—"}
+                  </div>
+                </div>
+                <div className="px-4 py-3">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">Price / Share</div>
+                  <div className="text-base font-black tabular-nums" style={{ color: "#00ff88" }}>
+                    ${valuation.pricePerShareUsd != null
+                      ? valuation.pricePerShareUsd < 0.01
+                        ? valuation.pricePerShareUsd.toFixed(5)
+                        : valuation.pricePerShareUsd.toFixed(3)
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Info notice */}
           <div className="rounded-xl px-4 py-3 flex gap-3 items-start"

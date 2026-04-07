@@ -31,33 +31,57 @@ export async function getCreatorValuation(creatorId: string, solPriceUsd: number
     include: {
       metrics: {
         orderBy: { snapshotAt: "desc" },
-        take: 1, // Wir nehmen den aktuellsten Snapshot
+        take: 10, // Letzte 10 Snapshots um alle Plattformen zu erfassen
       },
     }
   });
 
   if (!creator) throw new Error("Creator not found");
 
-  const latestMetrics = creator.metrics[0];
-  const offeredPct = creator.offeredPct || 10; // Fallback auf 10% falls nicht angegeben
+  // Neueste Metriken pro Platform
+  const youtubeMetrics = creator.metrics.find(m => m.platform === "YOUTUBE");
+  const twitterMetrics = creator.metrics.find(m => m.platform === "TWITTER");
 
-  // Verifiziertes Einkommen (Admin) hat Vorrang vor Metrics-Schätzung
+  const offeredPct = creator.offeredPct || 10;
+
+  // Verifiziertes Einkommen (Admin) hat Vorrang
   const monthlyRevenueUsdFromDeclared = creator.declaredMonthlyRevenueCents != null
     ? Number(creator.declaredMonthlyRevenueCents) / 100
     : undefined;
 
+  // Dynamischer platformCount
+  let platformCount = 0;
+  if (youtubeMetrics) platformCount++;
+  if (twitterMetrics) platformCount++;
+
+  // Subscriber-Aggregation: X-Follower mit 0.6× gewichtet (Brand-Deal-Wert niedriger als YouTube)
+  const youtubeSubscribers = youtubeMetrics ? Number(youtubeMetrics.subscribers) : 0;
+  const twitterFollowersWeighted = twitterMetrics ? Number(twitterMetrics.subscribers) * 0.6 : 0;
+  const totalSubscribers = youtubeSubscribers + twitterFollowersWeighted;
+
+  // Engagement: Ø aus allen verfügbaren Plattformen
+  const engagementRates: number[] = [];
+  if (youtubeMetrics) engagementRates.push(youtubeMetrics.engagementRate);
+  if (twitterMetrics) engagementRates.push(twitterMetrics.engagementRate);
+  const combinedEngagementRate = engagementRates.length > 0
+    ? engagementRates.reduce((a, b) => a + b, 0) / engagementRates.length
+    : 0;
+
+  // Primäre Metriken für Berechnung (YouTube hat Vorrang für Views/Revenue)
+  const primaryMetrics = youtubeMetrics ?? twitterMetrics;
+
   let input: ValuationInput;
 
-  if (latestMetrics) {
+  if (primaryMetrics) {
     input = {
       monthlyRevenueUsd:
-        monthlyRevenueUsdFromDeclared ?? (latestMetrics.estimatedRevenueUsd || 0) / 3,
+        monthlyRevenueUsdFromDeclared ?? (primaryMetrics.estimatedRevenueUsd || 0) / 3,
       activeBrandDeals: 0,
-      totalSubscribers: Number(latestMetrics.subscribers),
-      avgMonthlyViews: Number(latestMetrics.avgViews),
-      engagementRate: latestMetrics.engagementRate,
-      monthlySubscriberGrowthPct: latestMetrics.subscriberGrowthPctLastMonth || 0,
-      platformCount: 1,
+      totalSubscribers,
+      avgMonthlyViews: Number(primaryMetrics.avgViews),
+      engagementRate: combinedEngagementRate,
+      monthlySubscriberGrowthPct: primaryMetrics.subscriberGrowthPctLastMonth || 0,
+      platformCount,
       viralMomentScore: 50,
     };
   } else {

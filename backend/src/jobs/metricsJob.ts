@@ -8,6 +8,7 @@ import {
   fetchTikTokMetrics,
   fetchInstagramMetrics,
 } from "../services/socialApiService";
+import { fetchXMetrics } from "../services/xApiService";
 
 const QUEUE_NAME = "metrics-update";
 
@@ -99,6 +100,28 @@ export const metricsWorker = new Worker(
                 engagementRate: metrics.engagementRate,
                 subscriberGrowthPctLastMonth:
                   metrics.subscriberGrowthPctLastMonth,
+              },
+            });
+          }
+        }
+
+        if (creator.xUserId) {
+          const metrics = await fetchXMetrics(creator.id);
+          if (metrics) {
+            await prisma.creatorMetrics.create({
+              data: {
+                creatorId: creator.id,
+                platform: "TWITTER",
+                subscribers: BigInt(metrics.subscribers),
+                avgViews: BigInt(metrics.avgViews),
+                avgLikes: BigInt(metrics.avgLikes),
+                avgComments: BigInt(metrics.avgComments),
+                engagementRate: metrics.engagementRate,
+                subscriberGrowthPctLastMonth: 0,
+                impressions: metrics.avgViews > 0 ? BigInt(metrics.avgViews) : null,
+                xVerified: metrics.xVerified,
+                xListedCount: metrics.xListedCount,
+                xAvgRetweets: metrics.xAvgRetweets,
               },
             });
           }

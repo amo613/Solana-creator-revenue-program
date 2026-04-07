@@ -49,6 +49,11 @@ model Creator {
   vestingAccountPda                     String?
   /// Set to true if the vesting release CPI failed after a dividend FUNDED event — triggers retry job.
   vestingReleaseFailed                  Boolean               @default(false)
+  xUserId                               String?
+  xHandle                               String?
+  xAccessToken                          String?
+  xRefreshToken                         String?
+  xTokenExpiry                          DateTime?
   discordLink                           String?
   telegramLink                          String?
   communityMinShares                    BigInt?
@@ -87,6 +92,10 @@ model CreatorMetrics {
   estimatedRevenueUsd          Float?
   rpmUsd                       Float?
   watchTimeHours               Float?
+  impressions                  BigInt?
+  xVerified                    Boolean?
+  xListedCount                 Int?
+  xAvgRetweets                 Float?
   creator                      Creator  @relation(fields: [creatorId], references: [id])
 
   @@index([creatorId, snapshotAt])
@@ -274,6 +283,7 @@ enum Platform {
   TWITCH
   TIKTOK
   INSTAGRAM
+  TWITTER
 }
 
 enum DividendStatus {

@@ -12,10 +12,16 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
     platform?: string;
     subscribers?: string | number;
     avgViews?: string | number;
+    avgLikes?: string | number;
+    avgComments?: string | number;
     engagementRate?: number;
-    estimatedRevenueUsd?: number;
-    rpmUsd?: number;
-    watchTimeHours?: number;
+    estimatedRevenueUsd?: number | null;
+    rpmUsd?: number | null;
+    watchTimeHours?: number | null;
+    impressions?: string | number | null;
+    xVerified?: boolean | null;
+    xListedCount?: number | null;
+    xAvgRetweets?: number | null;
   }> | undefined;
 
   return (
@@ -149,6 +155,100 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
                       {formatNumber(m.watchTimeHours ?? 0)}
                     </div>
                   </div>
+                </div>
+              </div>
+            ))}
+
+            {/* X / Twitter section */}
+            {metrics?.filter((m) => m.platform === "TWITTER").map((m, i) => (
+              <div key={`x-${i}`} className="space-y-3 pt-3 border-t border-white/[0.06]">
+                <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
+                  <div className="flex items-center gap-2">
+                    {/* X logo */}
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="rgba(231,233,234,0.8)">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.748l7.73-8.835L1.254 2.25H8.08l4.253 5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                    </svg>
+                    <span className="font-bold text-sm text-white/80">X / Twitter</span>
+                    {creator.xHandle && (
+                      <span className="text-[10px] text-white/30 font-mono">@{creator.xHandle}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {m.xVerified && (
+                      <span
+                        className="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded"
+                        style={{ color: "#60a5fa", background: "rgba(96,165,250,0.1)", border: "1px solid rgba(96,165,250,0.2)" }}
+                      >
+                        Verified
+                      </span>
+                    )}
+                    <span
+                      className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded"
+                      style={{ color: "#00ff88", background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.2)" }}
+                    >
+                      API Verified
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {/* Followers */}
+                  <div className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Followers</div>
+                    <div className="text-xl font-black font-mono text-white/90 tabular-nums leading-none">
+                      {formatNumber(m.subscribers ?? 0)}
+                    </div>
+                  </div>
+
+                  {/* Engagement */}
+                  <div className="rounded-xl p-3.5 transition-colors hover:bg-cyan-500/[0.03]"
+                    style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.12)" }}>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-400/50 mb-1.5">Engagement</div>
+                    <div className="text-xl font-black font-mono tabular-nums leading-none" style={{ color: "#00f2ff" }}>
+                      {((m.engagementRate ?? 0) * 100).toFixed(2)}%
+                    </div>
+                  </div>
+
+                  {/* Avg Likes */}
+                  <div className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Avg Likes</div>
+                    <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                      {formatNumber(m.avgLikes ?? 0)}
+                    </div>
+                  </div>
+
+                  {/* Avg Retweets */}
+                  <div className="rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                    style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Avg Retweets</div>
+                    <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                      {formatNumber(m.xAvgRetweets ?? 0)}
+                    </div>
+                  </div>
+
+                  {/* Avg Impressions */}
+                  {m.impressions != null && Number(m.impressions) > 0 && (
+                    <div className="col-span-2 rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                      style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Avg Impressions</div>
+                      <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                        {formatNumber(m.impressions ?? 0)}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Listed Count */}
+                  {(m.xListedCount ?? 0) > 0 && (
+                    <div className="col-span-2 rounded-xl p-3.5 transition-colors hover:bg-white/[0.04]"
+                      style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Listed In</div>
+                      <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                        {formatNumber(m.xListedCount ?? 0)} <span className="text-[11px] text-white/30 font-medium">lists</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

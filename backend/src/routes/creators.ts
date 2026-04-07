@@ -4,6 +4,7 @@ import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
+import { getXAuthUrl, handleXCallback, fetchXMetrics } from "../services/xApiService";
 import { setIpoPrice, launchIpo, launchIpoV2, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
@@ -313,7 +314,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         include: {
           metrics: {
             orderBy: { snapshotAt: "desc" },
-            take: 4,
+            take: 8, // 4 per platform (YouTube + Twitter + future)
           },
           dividendRounds: {
             orderBy: { createdAt: "desc" },
@@ -517,6 +518,72 @@ export async function creatorRoutes(app: FastifyInstance) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.error("[YouTube Callback] Error: %s", msg);
         return reply.code(500).send({ error: "Failed to authenticate YouTube" });
+      }
+    }
+  );
+
+  // 3. X/Twitter OAuth — Start
+  app.get<{ Params: { id: string } }>(
+    "/:id/connect-x",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) {
+        return reply.code(403).send({ error: "Not your creator profile" });
+      }
+
+      const url = await getXAuthUrl(id);
+      return reply.redirect(url);
+    }
+  );
+
+  // 4. X/Twitter OAuth — Callback
+  app.get<{
+    Querystring: { code?: string; state?: string; error?: string };
+  }>(
+    "/x/callback",
+    async (request, reply) => {
+      const { code, state: creatorId, error } = request.query;
+
+      if (error || !code || !creatorId) {
+        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_error`);
+      }
+
+      try {
+        await handleXCallback(code, creatorId);
+
+        // Direkt nach OAuth initiale Metriken holen und speichern
+        const metrics = await fetchXMetrics(creatorId);
+        if (metrics) {
+          await prisma.creatorMetrics.create({
+            data: {
+              creatorId,
+              platform: "TWITTER",
+              subscribers: BigInt(metrics.subscribers),
+              avgViews: BigInt(metrics.avgViews),
+              avgLikes: BigInt(metrics.avgLikes),
+              avgComments: BigInt(metrics.avgComments),
+              engagementRate: metrics.engagementRate,
+              subscriberGrowthPctLastMonth: 0,
+              impressions: metrics.avgViews > 0 ? BigInt(metrics.avgViews) : null,
+              xVerified: metrics.xVerified,
+              xListedCount: metrics.xListedCount,
+              xAvgRetweets: metrics.xAvgRetweets,
+            },
+          });
+        }
+
+        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_success`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error("[X Callback] Error: %s", msg);
+        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_error`);
       }
     }
   );

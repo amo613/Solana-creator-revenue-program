@@ -7,11 +7,25 @@ import * as api from "@/lib/api";
 
 type UploadState = "idle" | "uploading" | "done" | "error";
 
+interface ConnectedStats {
+  subscribers: number;
+  engagementRate: number;
+  platform: "YOUTUBE" | "TWITTER";
+}
+
+function formatStat(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
+  return String(n);
+}
+
 function Step2Content() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [onboarding, setOnboarding] = useState<any>(null);
-  const [connected, setConnected] = useState(false);
+  const [youtubeConnected, setYoutubeConnected] = useState(false);
+  const [xConnected, setXConnected] = useState(false);
+  const [connectedStats, setConnectedStats] = useState<ConnectedStats | null>(null);
 
   // Avatar state
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -35,8 +49,25 @@ function Step2Content() {
     }
     setOnboarding(data);
 
-    if (searchParams?.get("status") === "success") {
-      setConnected(true);
+    const status = searchParams?.get("status");
+    if (status === "success") setYoutubeConnected(true);
+    if (status === "x_success") setXConnected(true);
+
+    // Fetch latest metrics to show stats flash after connect
+    if ((status === "success" || status === "x_success") && data.creatorId) {
+      const platform = status === "x_success" ? "TWITTER" : "YOUTUBE";
+      api.getCreator(data.handle)
+        .then((creator) => {
+          const latest = creator.metrics?.find((m) => m.platform === platform);
+          if (latest) {
+            setConnectedStats({
+              subscribers: Number(latest.subscribers),
+              engagementRate: latest.engagementRate,
+              platform,
+            });
+          }
+        })
+        .catch(() => {});
     }
   }, [router, searchParams]);
 
@@ -54,7 +85,6 @@ function Step2Content() {
     setUploadError("");
     setUploadState("uploading");
 
-    // FileReader for CSP-safe data: URI preview
     const reader = new FileReader();
     reader.onload = (e) => setAvatarPreview(e.target?.result as string);
     reader.readAsDataURL(file);
@@ -86,9 +116,16 @@ function Step2Content() {
     window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube`;
   }
 
+  function handleConnectX() {
+    if (!onboarding?.creatorId) return;
+    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x`;
+  }
+
   function handleNext() {
     router.push("/creator-onboarding/step-3");
   }
+
+  const atLeastOneConnected = youtubeConnected || xConnected;
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -100,7 +137,7 @@ function Step2Content() {
           <div className="w-1 h-7 rounded-full" style={{ background: "linear-gradient(180deg, #8B5CF6, #00f2ff)", boxShadow: "0 0 12px rgba(139,92,246,0.5)" }} />
           <h1 className="text-2xl font-black tracking-tight logo-shimmer">Connect Socials</h1>
         </div>
-        <p className="text-white/35 text-sm ml-4">Step 2 of 4 — Link your YouTube to auto-import your stats</p>
+        <p className="text-white/35 text-sm ml-4">Step 2 of 4 — Link your platforms to auto-import your stats</p>
       </div>
 
       <div className="space-y-4">
@@ -136,8 +173,6 @@ function Step2Content() {
                     </svg>
                   )}
                 </div>
-
-                {/* Uploading spinner */}
                 {uploadState === "uploading" && (
                   <div className="absolute inset-[2px] rounded-full flex items-center justify-center" style={{ background: "rgba(10,10,20,0.8)" }}>
                     <svg className="animate-spin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#00f2ff" strokeWidth="2.5">
@@ -145,13 +180,9 @@ function Step2Content() {
                     </svg>
                   </div>
                 )}
-
-                {/* Done checkmark */}
                 {uploadState === "done" && (
-                  <div
-                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-[#0a0a14]"
-                    style={{ background: "#00ff88", boxShadow: "0 0 8px #00ff88" }}
-                  >
+                  <div className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-[#0a0a14]"
+                    style={{ background: "#00ff88", boxShadow: "0 0 8px #00ff88" }}>
                     <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="#000" strokeWidth="2.5">
                       <polyline points="1.5,6 4.5,9 10.5,3"/>
                     </svg>
@@ -168,15 +199,7 @@ function Step2Content() {
                 className="flex-1 rounded-xl flex flex-col items-center justify-center gap-1.5 py-5 cursor-pointer transition-all"
                 style={{
                   background: dragOver ? "rgba(0,242,255,0.05)" : "rgba(255,255,255,0.02)",
-                  border: `1px dashed ${
-                    dragOver
-                      ? "rgba(0,242,255,0.45)"
-                      : uploadState === "done"
-                      ? "rgba(0,255,136,0.3)"
-                      : uploadState === "error"
-                      ? "rgba(239,68,68,0.3)"
-                      : "rgba(255,255,255,0.08)"
-                  }`,
+                  border: `1px dashed ${dragOver ? "rgba(0,242,255,0.45)" : uploadState === "done" ? "rgba(0,255,136,0.3)" : uploadState === "error" ? "rgba(239,68,68,0.3)" : "rgba(255,255,255,0.08)"}`,
                   boxShadow: dragOver ? "0 0 20px rgba(0,242,255,0.08)" : "none",
                   transition: "all 0.2s",
                 }}
@@ -189,10 +212,8 @@ function Step2Content() {
                       <polyline points="20 6 9 17 4 12"/>
                     </svg>
                     <span className="text-[11px] font-semibold" style={{ color: "#00ff88" }}>Uploaded!</span>
-                    <span
-                      className="text-[10px] text-white/25 hover:text-white/45 transition-colors"
-                      onClick={(e) => { e.stopPropagation(); setAvatarPreview(null); setUploadState("idle"); setUploadError(""); }}
-                    >
+                    <span className="text-[10px] text-white/25 hover:text-white/45 transition-colors"
+                      onClick={(e) => { e.stopPropagation(); setAvatarPreview(null); setUploadState("idle"); setUploadError(""); }}>
                       Click to change
                     </span>
                   </>
@@ -203,110 +224,78 @@ function Step2Content() {
                       <polyline points="17 8 12 3 7 8"/>
                       <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <span className="text-[11px] text-white/30">
-                      Drop image or <span className="text-cyan-400/70">click to upload</span>
-                    </span>
+                    <span className="text-[11px] text-white/30">Drop image or <span className="text-cyan-400/70">click to upload</span></span>
                     <span className="text-[9px] text-white/18">JPG, PNG, WebP · max 10 MB</span>
                   </>
                 )}
               </div>
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={onFileChange}
-              />
+              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onFileChange} />
             </div>
-
-            {uploadError && (
-              <p className="text-[11px] text-red-400 mt-3 ml-1">{uploadError}</p>
-            )}
+            {uploadError && <p className="text-[11px] text-red-400 mt-3 ml-1">{uploadError}</p>}
           </div>
         </div>
 
-        {/* ── YouTube / Social Connect Panel ──────────────────────────────────── */}
+        {/* ── Social Platforms Panel ───────────────────────────────────────────── */}
         <div className="glass-panel rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
-          {/* Panel header */}
           <div className="px-6 py-4 border-b border-white/[0.06] flex items-center gap-2" style={{ background: "rgba(0,0,0,0.25)" }}>
             <div className="w-1.5 h-4 rounded-full" style={{ background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6" }} />
             <span className="font-bold text-base text-white tracking-tight">Social Verification</span>
+            <span className="ml-auto text-[10px] font-bold uppercase tracking-widest text-white/20">Min. 1 required</span>
           </div>
 
-          <div className="p-6 space-y-6">
-            {connected ? (
-              /* Connected state */
-              <div className="text-center py-6">
-                <div
-                  className="w-16 h-16 rounded-full mx-auto mb-4 flex items-center justify-center"
-                  style={{ background: "rgba(0,255,136,0.1)", border: "1px solid rgba(0,255,136,0.3)", boxShadow: "0 0 24px rgba(0,255,136,0.15)" }}
-                >
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-                    <path d="M5 13l4 4L19 7" stroke="#00ff88" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
+          <div className="p-5 space-y-3">
+            {/* What we import — info row */}
+            <div className="rounded-xl p-3.5 flex flex-wrap gap-x-5 gap-y-2" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
+              {[
+                { icon: "group", label: "Followers / Subscribers" },
+                { icon: "trending_up", label: "Revenue data" },
+                { icon: "bar_chart", label: "Engagement rate" },
+              ].map(({ icon, label }) => (
+                <div key={label} className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-sm" style={{ color: "#00f2ff", fontSize: "14px" }}>{icon}</span>
+                  <span className="text-[11px] text-white/40">{label}</span>
                 </div>
-                <h2 className="text-xl font-black text-white mb-2">YouTube Connected!</h2>
-                <p className="text-white/40 text-sm">Your analytics have been successfully synced.</p>
+              ))}
+            </div>
 
-                {/* Stats preview */}
-                <div className="grid grid-cols-3 gap-3 mt-6">
-                  {["Subscribers", "Avg Views", "Engagement"].map((label) => (
-                    <div key={label} className="rounded-xl px-3 py-3 text-center"
-                      style={{ background: "rgba(0,255,136,0.04)", border: "1px solid rgba(0,255,136,0.1)" }}>
-                      <div className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: "rgba(0,255,136,0.5)" }}>{label}</div>
-                      <div className="text-sm font-mono font-semibold text-white">Synced</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              /* Connect state */
-              <div className="space-y-5">
-                {/* What we use it for */}
-                <div className="rounded-xl p-4 space-y-2.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-white/25 mb-3">What we import</div>
-                  {[
-                    { icon: "group", label: "Subscriber count", desc: "Used for audience valuation" },
-                    { icon: "play_circle", label: "Average monthly views", desc: "Determines influence score" },
-                    { icon: "trending_up", label: "Revenue data", desc: "Basis for your IPO valuation" },
-                  ].map(({ icon, label, desc }) => (
-                    <div key={label} className="flex items-start gap-3">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
-                        style={{ background: "rgba(0,242,255,0.08)", border: "1px solid rgba(0,242,255,0.15)" }}>
-                        <span className="material-symbols-outlined text-sm" style={{ fontFamily: "Material Symbols Outlined", color: "#00f2ff", fontSize: "14px" }}>{icon}</span>
-                      </div>
-                      <div>
-                        <div className="text-sm text-white/70 font-medium">{label}</div>
-                        <div className="text-[11px] text-white/30">{desc}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            {/* ── YouTube Card ── */}
+            <PlatformCard
+              name="YouTube"
+              description="Subscribers, views, revenue & CPM"
+              connected={youtubeConnected}
+              onConnect={handleConnectYouTube}
+              icon={
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M23.495 6.205a3.007 3.007 0 0 0-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 0 0 .527 6.205a31.247 31.247 0 0 0-.522 5.805 31.247 31.247 0 0 0 .522 5.783 3.007 3.007 0 0 0 2.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 0 0 2.088-2.088 31.247 31.247 0 0 0 .5-5.783 31.247 31.247 0 0 0-.5-5.805zM9.609 15.601V8.408l6.264 3.602z"/>
+                </svg>
+              }
+              accentColor="#FF0000"
+              accentGlow="rgba(255,0,0,0.25)"
+              connectedLabel="YouTube connected — analytics synced"
+              stats={youtubeConnected && connectedStats?.platform === "YOUTUBE" ? connectedStats : null}
+            />
 
-                {/* YouTube connect button */}
-                <button
-                  onClick={handleConnectYouTube}
-                  className="w-full py-4 rounded-xl font-black text-white text-sm tracking-wide transition-all flex items-center justify-center gap-3"
-                  style={{
-                    background: "linear-gradient(135deg, rgba(255,0,0,0.8), rgba(200,0,0,0.9))",
-                    border: "1px solid rgba(255,80,80,0.3)",
-                    boxShadow: "0 0 20px rgba(255,0,0,0.2)",
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 0 30px rgba(255,0,0,0.35)"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.boxShadow = "0 0 20px rgba(255,0,0,0.2)"; }}
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
-                    <path d="M23.495 6.205a3.007 3.007 0 0 0-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 0 0 .527 6.205a31.247 31.247 0 0 0-.522 5.805 31.247 31.247 0 0 0 .522 5.783 3.007 3.007 0 0 0 2.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 0 0 2.088-2.088 31.247 31.247 0 0 0 .5-5.783 31.247 31.247 0 0 0-.5-5.805zM9.609 15.601V8.408l6.264 3.602z"/>
-                  </svg>
-                  Connect YouTube Account
-                </button>
+            {/* ── X / Twitter Card ── */}
+            <PlatformCard
+              name="X / Twitter"
+              description="Followers, engagement & tweet reach"
+              connected={xConnected}
+              onConnect={handleConnectX}
+              icon={
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.748l7.73-8.835L1.254 2.25H8.08l4.253 5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                </svg>
+              }
+              accentColor="#E7E9EA"
+              accentGlow="rgba(231,233,234,0.15)"
+              connectedLabel="X / Twitter connected — metrics synced"
+              stats={xConnected && connectedStats?.platform === "TWITTER" ? connectedStats : null}
+            />
 
-                <p className="text-[10px] text-white/20 text-center">
-                  Read-only access via official YouTube Data API v3 · We never post on your behalf
-                </p>
-              </div>
-            )}
+            <p className="text-[10px] text-white/20 text-center pt-1">
+              Read-only access via official APIs · We never post on your behalf
+            </p>
 
             {/* Navigation */}
             <div className="flex gap-3 pt-2">
@@ -321,12 +310,12 @@ function Step2Content() {
               </button>
               <button
                 onClick={handleNext}
-                disabled={!connected}
+                disabled={!atLeastOneConnected}
                 className="flex-1 py-3 rounded-xl font-black text-sm tracking-wide transition-all disabled:opacity-30 disabled:cursor-not-allowed"
                 style={{
-                  background: connected ? "linear-gradient(135deg, #8B5CF6, #00f2ff)" : "rgba(255,255,255,0.05)",
-                  color: connected ? "#000" : "rgba(255,255,255,0.3)",
-                  boxShadow: connected ? "0 0 20px rgba(139,92,246,0.35)" : "none",
+                  background: atLeastOneConnected ? "linear-gradient(135deg, #8B5CF6, #00f2ff)" : "rgba(255,255,255,0.05)",
+                  color: atLeastOneConnected ? "#000" : "rgba(255,255,255,0.3)",
+                  boxShadow: atLeastOneConnected ? "0 0 20px rgba(139,92,246,0.35)" : "none",
                 }}
               >
                 Continue to Step 3 →
@@ -335,6 +324,135 @@ function Step2Content() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Platform Card Component ───────────────────────────────────────────────────
+
+function PlatformCard({
+  name,
+  description,
+  connected,
+  onConnect,
+  icon,
+  accentColor,
+  accentGlow,
+  connectedLabel,
+  stats,
+}: {
+  name: string;
+  description: string;
+  connected: boolean;
+  onConnect: () => void;
+  icon: React.ReactNode;
+  accentColor: string;
+  accentGlow: string;
+  connectedLabel: string;
+  stats?: ConnectedStats | null;
+}) {
+  return (
+    <div
+      className="rounded-xl overflow-hidden transition-all"
+      style={{
+        background: connected ? "rgba(0,255,136,0.04)" : "rgba(255,255,255,0.03)",
+        border: connected ? "1px solid rgba(0,255,136,0.2)" : "1px solid rgba(255,255,255,0.07)",
+        boxShadow: connected ? "0 0 16px rgba(0,255,136,0.06)" : "none",
+      }}
+    >
+      {/* Main row */}
+      <div className="p-4 flex items-center gap-4">
+        {/* Platform icon */}
+        <div
+          className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+          style={{
+            background: connected ? "rgba(0,255,136,0.1)" : "rgba(255,255,255,0.06)",
+            border: connected ? "1px solid rgba(0,255,136,0.25)" : "1px solid rgba(255,255,255,0.1)",
+            color: connected ? "#00ff88" : accentColor,
+          }}
+        >
+          {icon}
+        </div>
+
+        {/* Text */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-white">{name}</span>
+            {connected && (
+              <span
+                className="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full"
+                style={{ background: "rgba(0,255,136,0.15)", color: "#00ff88" }}
+              >
+                Connected
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] mt-0.5" style={{ color: connected ? "rgba(0,255,136,0.6)" : "rgba(255,255,255,0.3)" }}>
+            {connected ? connectedLabel : description}
+          </p>
+        </div>
+
+        {/* Action */}
+        {connected ? (
+          <div
+            className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
+            style={{ background: "rgba(0,255,136,0.15)", border: "1px solid rgba(0,255,136,0.3)" }}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#00ff88" strokeWidth="2.5">
+              <polyline points="1.5,6 4.5,9 10.5,3"/>
+            </svg>
+          </div>
+        ) : (
+          <button
+            onClick={onConnect}
+            className="flex-shrink-0 px-4 py-2 rounded-lg text-[12px] font-black tracking-wide transition-all"
+            style={{
+              background: `linear-gradient(135deg, ${accentColor}22, ${accentColor}11)`,
+              border: `1px solid ${accentColor}33`,
+              color: accentColor,
+              boxShadow: `0 0 12px ${accentGlow}`,
+            }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 0 20px ${accentGlow}`; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 0 12px ${accentGlow}`; }}
+          >
+            Connect
+          </button>
+        )}
+      </div>
+
+      {/* Stats flash — shown only right after connect */}
+      {connected && stats && (
+        <div
+          className="px-4 pb-4 grid grid-cols-2 gap-2"
+        >
+          <div
+            className="rounded-lg px-3 py-2.5 flex items-center gap-2.5"
+            style={{ background: "rgba(0,255,136,0.05)", border: "1px solid rgba(0,255,136,0.12)" }}
+          >
+            <span className="material-symbols-outlined text-sm flex-shrink-0" style={{ fontSize: "14px", color: "#00ff88", fontFamily: "Material Symbols Outlined" }}>group</span>
+            <div>
+              <div className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "rgba(0,255,136,0.45)" }}>
+                {stats.platform === "TWITTER" ? "Followers" : "Subscribers"}
+              </div>
+              <div className="text-sm font-black font-mono" style={{ color: "#00ff88" }}>
+                {formatStat(stats.subscribers)}
+              </div>
+            </div>
+          </div>
+          <div
+            className="rounded-lg px-3 py-2.5 flex items-center gap-2.5"
+            style={{ background: "rgba(0,242,255,0.05)", border: "1px solid rgba(0,242,255,0.12)" }}
+          >
+            <span className="material-symbols-outlined text-sm flex-shrink-0" style={{ fontSize: "14px", color: "#00f2ff", fontFamily: "Material Symbols Outlined" }}>trending_up</span>
+            <div>
+              <div className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "rgba(0,242,255,0.45)" }}>Engagement</div>
+              <div className="text-sm font-black font-mono" style={{ color: "#00f2ff" }}>
+                {(stats.engagementRate * 100).toFixed(2)}%
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

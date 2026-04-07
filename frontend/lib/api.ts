@@ -86,7 +86,21 @@ export interface CreatorSummary {
   offeredShares?: string | null;
   tokenMint?: string | null;
   ipoPricePerShareLamports?: string | null;
-  metrics?: Array<{ platform: string; subscribers: string; avgViews: string; engagementRate: number }>;
+  metrics?: Array<{
+    platform: string;
+    subscribers: string;
+    avgViews: string;
+    avgLikes: string;
+    avgComments: string;
+    engagementRate: number;
+    estimatedRevenueUsd?: number | null;
+    rpmUsd?: number | null;
+    watchTimeHours?: number | null;
+    impressions?: string | null;
+    xVerified?: boolean | null;
+    xListedCount?: number | null;
+    xAvgRetweets?: number | null;
+  }>;
   revenueVerificationLevel?: "NONE" | "VERIFIED" | "ELITE";
   rank?: number | null;
   volume7dLamports?: string | null;
@@ -98,6 +112,7 @@ export interface CreatorSummary {
 export interface Creator extends CreatorSummary {
   walletAddress?: string;
   youtubeChannelId?: string | null;
+  xHandle?: string | null;
   declaredMonthlyRevenueCents?: string | null;
   ipoEndAt?: string | null;
   poolStatePda?: string | null;
