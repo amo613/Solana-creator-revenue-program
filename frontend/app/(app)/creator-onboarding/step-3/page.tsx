@@ -51,8 +51,8 @@ export default function OnboardingStep3() {
     if (parsed.creatorId) {
       setValuationLoading(true);
       api.getValuation(parsed.creatorId)
-        .then((data) => setValuation(data))
-        .catch(() => {}) // silently fail — valuation is a preview, not blocking
+        .then((data) => setValuation(data?.valuation ?? null))
+        .catch(() => {})
         .finally(() => setValuationLoading(false));
     }
   }, [router]);

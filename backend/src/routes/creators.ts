@@ -606,11 +606,6 @@ export async function creatorRoutes(app: FastifyInstance) {
       if (!creator) {
         return reply.code(404).send({ error: "Creator not found" });
       }
-      if (!creator.offeredPct) {
-        return reply
-          .code(400)
-          .send({ error: "Creator has not set offeredPct" });
-      }
 
       const solPriceUsd = await getSolPriceUsd();
       if (!solPriceUsd) {

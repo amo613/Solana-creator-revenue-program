@@ -50,24 +50,39 @@ function Step2Content() {
     setOnboarding(data);
 
     const status = searchParams?.get("status");
-    if (status === "success") setYoutubeConnected(true);
-    if (status === "x_success") setXConnected(true);
 
-    // Fetch latest metrics to show stats flash after connect
-    if ((status === "success" || status === "x_success") && data.creatorId) {
-      const platform = status === "x_success" ? "TWITTER" : "YOUTUBE";
+    // Always fetch creator to determine which platforms are connected
+    if (data.handle) {
       api.getCreator(data.handle)
         .then((creator) => {
-          const latest = creator.metrics?.find((m) => m.platform === platform);
-          if (latest) {
-            setConnectedStats({
-              subscribers: Number(latest.subscribers),
-              engagementRate: latest.engagementRate,
-              platform,
-            });
+          const platforms = (creator.metrics ?? []).map((m: any) => m.platform);
+          const hasYouTube = platforms.includes("YOUTUBE");
+          const hasTwitter = platforms.includes("TWITTER");
+
+          setYoutubeConnected(hasYouTube);
+          setXConnected(hasTwitter);
+
+          // Stats flash for the platform just connected
+          const flashPlatform = status === "x_success" ? "TWITTER" : status === "success" ? "YOUTUBE" : null;
+          if (flashPlatform) {
+            const latest = (creator.metrics ?? []).find((m: any) => m.platform === flashPlatform);
+            if (latest) {
+              setConnectedStats({
+                subscribers: Number(latest.subscribers),
+                engagementRate: latest.engagementRate,
+                platform: flashPlatform as "YOUTUBE" | "TWITTER",
+              });
+            }
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          // Fallback: use status param only
+          if (status === "success") setYoutubeConnected(true);
+          if (status === "x_success") setXConnected(true);
+        });
+    } else {
+      if (status === "success") setYoutubeConnected(true);
+      if (status === "x_success") setXConnected(true);
     }
   }, [router, searchParams]);
 

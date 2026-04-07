@@ -659,13 +659,22 @@ export default function CreatorTradingPage({
                 },
                 {
                   label: "Subscribers",
-                  value: creator.metrics?.[0]?.subscribers
-                    ? (Number(creator.metrics[0].subscribers) >= 1_000_000
-                      ? `${(Number(creator.metrics[0].subscribers) / 1_000_000).toFixed(1)}M`
-                      : Number(creator.metrics[0].subscribers) >= 1_000
-                      ? `${(Number(creator.metrics[0].subscribers) / 1_000).toFixed(0)}K`
-                      : String(creator.metrics[0].subscribers))
-                    : "—",
+                  value: (() => {
+                    if (!creator.metrics?.length) return "—";
+                    // Deduplicate by platform, take latest per platform, sum all
+                    const seen = new Set<string>();
+                    let total = 0;
+                    for (const m of creator.metrics) {
+                      if (m.platform && !seen.has(m.platform)) {
+                        seen.add(m.platform);
+                        total += Number(m.subscribers ?? 0);
+                      }
+                    }
+                    if (total === 0) return "—";
+                    if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M`;
+                    if (total >= 1_000) return `${(total / 1_000).toFixed(0)}K`;
+                    return String(total);
+                  })(),
                   accent: "#00ff88",
                 },
                 {

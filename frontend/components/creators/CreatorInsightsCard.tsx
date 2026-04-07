@@ -24,6 +24,13 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
     xAvgRetweets?: number | null;
   }> | undefined;
 
+  // Deduplicate: keep only the latest row per platform
+  const latestByPlatform = metrics?.reduce((acc, m) => {
+    if (m.platform && !acc.has(m.platform)) acc.set(m.platform, m);
+    return acc;
+  }, new Map<string, typeof metrics[number]>());
+  const deduped = latestByPlatform ? Array.from(latestByPlatform.values()) : [];
+
   return (
     <div
       className="rounded-2xl overflow-hidden flex flex-col h-full"
@@ -63,9 +70,9 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
           </div>
         )}
 
-        {(metrics?.length ?? 0) > 0 ? (
+        {deduped.length > 0 ? (
           <div className="space-y-5 flex-1">
-            {metrics?.filter((m) => m.platform === "YOUTUBE").map((m, i) => (
+            {deduped.filter((m) => m.platform === "YOUTUBE").map((m, i) => (
               <div key={`yt-${i}`} className="space-y-3">
                 {/* Platform header */}
                 <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
@@ -160,7 +167,7 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
             ))}
 
             {/* X / Twitter section */}
-            {metrics?.filter((m) => m.platform === "TWITTER").map((m, i) => (
+            {deduped.filter((m) => m.platform === "TWITTER").map((m, i) => (
               <div key={`x-${i}`} className="space-y-3 pt-3 border-t border-white/[0.06]">
                 <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
                   <div className="flex items-center gap-2">
