@@ -12,6 +12,7 @@ interface ValuationData {
   ipoPricePerShareLamports: number;
   confidenceScore: number;
   breakdown: {
+    annualRevenueUsd: number;
     revenueValuation: number;
     audienceValuation: number;
     brandValuation: number;
