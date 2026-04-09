@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { CreatorSummary } from "@/lib/api";
 import { formatSOL } from "@/lib/format";
 import {
@@ -36,11 +37,14 @@ function CreatorAvatar({
 }) {
   const dim = size === "sm" ? "w-8 h-8 text-xs" : "w-11 h-11 text-sm";
   if (avatarUrl) {
+    const px = size === "sm" ? 32 : 44;
     return (
-      <img
+      <Image
         src={avatarUrl}
         alt={handle}
+        width={px} height={px}
         className={`${dim} rounded-full object-cover border border-white/10 flex-shrink-0`}
+        unoptimized
       />
     );
   }

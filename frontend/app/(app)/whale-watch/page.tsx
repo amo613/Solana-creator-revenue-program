@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useLiveFeed, useTokenBalanceMap } from "@/lib/hooks";
 import { shortenAddress } from "@/lib/format";
 import type { FeedItem, FeedFilter } from "@/lib/api";
@@ -370,7 +371,7 @@ function CreatorLink({ handle, avatar }: { handle: string; avatar: string | null
       className="flex items-center gap-1.5 hover:text-neon-cyan transition-colors"
     >
       {avatar ? (
-        <img src={avatar} alt={handle} className="w-5 h-5 rounded-full object-cover flex-shrink-0" />
+        <Image src={avatar} alt={handle} width={20} height={20} className="w-5 h-5 rounded-full object-cover flex-shrink-0" unoptimized />
       ) : (
         <div className="w-5 h-5 rounded-full flex-shrink-0" style={{ background: "rgba(139,92,246,0.3)" }} />
       )}

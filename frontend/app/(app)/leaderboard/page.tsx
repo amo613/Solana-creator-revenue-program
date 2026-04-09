@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useLeaderboard } from "@/lib/hooks";
 import { shortenAddress } from "@/lib/format";
 
@@ -156,7 +157,7 @@ export default function LeaderboardPage() {
                         style={{ background: "linear-gradient(135deg, #00f2ff, #8B5CF6)" }}
                       >
                         {c.avatarUrl ? (
-                          <img src={c.avatarUrl} alt={c.displayName} className="w-full h-full rounded-full object-cover" />
+                          <Image src={c.avatarUrl} alt={c.displayName} width={32} height={32} className="w-full h-full rounded-full object-cover" unoptimized />
                         ) : (
                           c.displayName?.[0]?.toUpperCase() ?? "?"
                         )}
@@ -241,7 +242,7 @@ export default function LeaderboardPage() {
                         style={{ background: walletGradient(inv.wallet) }}
                       >
                         {inv.creator?.avatarUrl && (
-                          <img src={inv.creator.avatarUrl} alt={inv.creator.displayName} className="w-full h-full rounded-full object-cover" />
+                          <Image src={inv.creator.avatarUrl} alt={inv.creator.displayName} width={32} height={32} className="w-full h-full rounded-full object-cover" unoptimized />
                         )}
                       </div>
                       <div className="min-w-0">

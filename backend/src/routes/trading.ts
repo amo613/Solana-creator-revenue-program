@@ -169,10 +169,10 @@ export async function tradingRoutes(app: FastifyInstance) {
       }
     }
 
-    // Always perform a lightweight RPC sync before reading from the DB so that
-    // Raydium swaps (and late creator-market trades) are reflected in the
-    // TradeEvent table. The history result itself is still short-cached.
-    await syncRecentTradesFromRpc(mint).catch((e) =>
+    // Fire-and-forget RPC sync so the response isn't blocked by RPC latency.
+    // The 30s throttle inside syncRecentTradesFromRpc prevents duplicate work.
+    // Next request (after 3s cache expires) will pick up any new trades.
+    syncRecentTradesFromRpc(mint).catch((e) =>
       logger.error({ err: e }, "[History] RPC sync error")
     );
 

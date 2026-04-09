@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Image from "next/image";
 import * as api from "@/lib/api";
 
 // ─── Countdown hook ────────────────────────────────────────────────────────
@@ -247,7 +248,7 @@ export default function PreLaunchPage({ params }: PageProps) {
                     {/* Avatar */}
                     <div className="prelaunch-avatar">
                         {data.avatarUrl ? (
-                            <img src={data.avatarUrl} alt={data.displayName} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                            <Image src={data.avatarUrl} alt={data.displayName} width={120} height={120} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} unoptimized />
                         ) : (
                             data.displayName.charAt(0).toUpperCase()
                         )}

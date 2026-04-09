@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useCreators, useWatchlist, useAuth } from "@/lib/hooks";
 import { formatNumber, formatSOL } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
@@ -232,10 +233,12 @@ export default function CreatorsPage() {
                         >
                           <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
                             {creator.avatarUrl ? (
-                              <img
+                              <Image
                                 src={creator.avatarUrl}
                                 alt={creator.displayName}
+                                width={56} height={56}
                                 className="w-full h-full rounded-full object-cover"
+                                unoptimized
                               />
                             ) : (
                               displayHandle[0]?.toUpperCase() || "?"

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { formatSOL, formatNumber } from "@/lib/format";
 import { useCountdown } from "@/lib/hooks";
 import * as api from "@/lib/api";
@@ -109,10 +110,12 @@ export default function IpoPage() {
                       >
                         <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
                           {creator.avatarUrl ? (
-                            <img
+                            <Image
                               src={creator.avatarUrl}
                               alt={creator.displayName}
+                              width={56} height={56}
                               className="w-full h-full rounded-full object-cover"
+                              unoptimized
                             />
                           ) : (
                             creator.handle[0]?.toUpperCase()

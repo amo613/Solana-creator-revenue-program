@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { getSimilarCreators } from "@/lib/api";
 import { CreatorSummary } from "@/lib/api";
 import StatusBadge from "@/components/StatusBadge";
@@ -93,10 +94,12 @@ export default function SimilarCreators({ handle }: Props) {
               >
                 <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-sm font-black text-white">
                   {creator.avatarUrl ? (
-                    <img
+                    <Image
                       src={creator.avatarUrl}
                       alt={creator.displayName}
+                      width={40} height={40}
                       className="w-full h-full rounded-full object-cover"
+                      unoptimized
                     />
                   ) : (
                     safeHandle[0]?.toUpperCase() || "?"

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
+import Image from "next/image";
 import { useAuth } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import { fetchAPI, type Creator } from "@/lib/api";
@@ -250,10 +251,12 @@ export default function AdminPage() {
                   <div className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black shrink-0"
                     style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
                     {creator.avatarUrl ? (
-                      <img
+                      <Image
                         src={creator.avatarUrl}
                         alt={creator.displayName}
+                        width={36} height={36}
                         className="w-full h-full rounded-full object-cover"
+                        unoptimized
                       />
                     ) : (
                       (creator.handle ?? "")[0]?.toUpperCase() || "?"

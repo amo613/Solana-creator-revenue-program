@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { formatShares, shortenAddress, formatSOL } from "@/lib/format";
@@ -148,10 +149,12 @@ export default function PortfolioPage() {
         <div className="flex items-center gap-5 mb-6">
           {/* Avatar */}
           {creatorProfile?.avatarUrl ? (
-            <img
+            <Image
               src={creatorProfile.avatarUrl}
               alt={creatorProfile.displayName}
+              width={56} height={56}
               className="w-14 h-14 rounded-full flex-shrink-0 shadow-lg ring-2 ring-white/10 object-cover"
+              unoptimized
             />
           ) : (
             <div
@@ -362,10 +365,12 @@ export default function PortfolioPage() {
                       style={{ background: walletGradient(token.mint) }}
                     >
                       {token.creator?.avatarUrl ? (
-                        <img
+                        <Image
                           src={token.creator.avatarUrl}
                           alt={token.creator.displayName ?? "Creator avatar"}
+                          width={36} height={36}
                           className="w-full h-full rounded-full object-cover"
+                          unoptimized
                         />
                       ) : (
                         token.creator?.displayName?.[0]?.toUpperCase() ?? "?"
@@ -487,10 +492,12 @@ export default function PortfolioPage() {
                 <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
                   style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
                   {c.avatarUrl ? (
-                    <img
+                    <Image
                       src={c.avatarUrl}
                       alt={c.displayName}
+                      width={32} height={32}
                       className="w-full h-full rounded-full object-cover"
+                      unoptimized
                     />
                   ) : (
                     c.displayName?.[0]?.toUpperCase() ?? "?"

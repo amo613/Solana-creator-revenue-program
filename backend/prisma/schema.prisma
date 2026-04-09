@@ -125,6 +125,7 @@ model DividendRound {
 
   @@index([creatorId])
   @@index([status])
+  @@index([creatorId, status])
 }
 
 model DividendClaim {
@@ -157,6 +158,7 @@ model TradeEvent {
   timestamp     DateTime
 
   @@index([creatorMint, timestamp])
+  @@index([traderWallet, timestamp])
 }
 
 model PreLaunchSubscriber {

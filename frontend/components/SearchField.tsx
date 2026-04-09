@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useSearch } from "@/lib/hooks";
 import { shortenAddress } from "@/lib/format";
@@ -86,7 +87,7 @@ export default function SearchField() {
               className="flex items-center gap-3 px-4 py-2.5 hover:bg-white/[0.04] transition-colors"
             >
               {c.avatarUrl ? (
-                <img src={c.avatarUrl} alt="" className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
+                <Image src={c.avatarUrl} alt="" width={28} height={28} className="w-7 h-7 rounded-full object-cover flex-shrink-0" unoptimized />
               ) : (
                 <div className="w-7 h-7 rounded-full bg-gradient-to-br from-neon-purple/30 to-neon-cyan/30 flex-shrink-0" />
               )}

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useCreator, useTradingStats, useCountdown } from "@/lib/hooks";
 import { useAuth } from "@/lib/hooks";
@@ -191,10 +192,12 @@ export default function IpoParticipationPage({
                   style={{ background: "linear-gradient(135deg, #00ff88, #00c853, #00f2ff)", boxShadow: "0 0 28px rgba(0,255,136,0.4)" }}>
                   <div className="h-full w-full rounded-full bg-[#08080f] flex items-center justify-center">
                     {creator.avatarUrl ? (
-                      <img
+                      <Image
                         src={creator.avatarUrl}
                         alt={creator.displayName}
+                        width={72} height={72}
                         className="h-full w-full rounded-full object-cover"
+                        unoptimized
                       />
                     ) : (
                       <span className="text-white font-black text-2xl">

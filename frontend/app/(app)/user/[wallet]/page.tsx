@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
@@ -152,10 +153,12 @@ export default function PublicProfilePage() {
 
         <div className="flex items-center gap-5 mb-6 relative z-10">
           {profile?.creator?.avatarUrl ? (
-            <img
+            <Image
               src={profile.creator.avatarUrl}
               alt={profile.creator.displayName}
+              width={56} height={56}
               className="w-14 h-14 rounded-full flex-shrink-0 shadow-lg ring-2 ring-white/10 object-cover"
+              unoptimized
             />
           ) : (
             <div
@@ -294,7 +297,7 @@ export default function PublicProfilePage() {
                     className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/[0.02] transition-colors"
                   >
                     {h.creator?.avatarUrl ? (
-                      <img src={h.creator.avatarUrl} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
+                      <Image src={h.creator.avatarUrl} alt="" width={32} height={32} className="w-8 h-8 rounded-full object-cover flex-shrink-0" unoptimized />
                     ) : (
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-neon-purple/30 to-neon-cyan/30 flex-shrink-0" />
                     )}

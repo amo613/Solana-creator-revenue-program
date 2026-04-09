@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp, useSolPrice } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
@@ -236,10 +237,12 @@ export default function CreatorDashboardPage() {
             style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
             <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
               {creator.avatarUrl ? (
-                <img
+                <Image
                   src={creator.avatarUrl}
                   alt={creator.displayName}
+                  width={56} height={56}
                   className="w-full h-full rounded-full object-cover"
+                  unoptimized
                 />
               ) : (
                 (creator.handle ?? "?")[0]?.toUpperCase()

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import {
   useCreator,
@@ -501,10 +502,12 @@ export default function CreatorTradingPage({
                 >
                   <div className="h-full w-full rounded-full bg-[#08080f] flex items-center justify-center">
                     {creator.avatarUrl ? (
-                      <img
+                      <Image
                         src={creator.avatarUrl}
                         alt={creator.displayName}
+                        width={72} height={72}
                         className="h-full w-full rounded-full object-cover"
+                        unoptimized
                       />
                     ) : (
                       <span className="text-white font-black text-2xl">
@@ -954,7 +957,7 @@ export default function CreatorTradingPage({
                             <div className="flex items-start gap-2.5">
                               {/* Avatar */}
                               {c.commenterAvatarUrl ? (
-                                <img src={c.commenterAvatarUrl} alt="" className="w-6 h-6 rounded-full flex-shrink-0 mt-0.5 object-cover" />
+                                <Image src={c.commenterAvatarUrl} alt="" width={24} height={24} className="w-6 h-6 rounded-full flex-shrink-0 mt-0.5 object-cover" unoptimized />
                               ) : (
                                 <div className="w-6 h-6 rounded-full flex-shrink-0 mt-0.5" style={{ background: walletGrad(c.walletAddress) }} />
                               )}
