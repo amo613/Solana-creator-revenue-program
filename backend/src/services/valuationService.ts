@@ -17,6 +17,7 @@ export interface ValuationResult {
   ipoPricePerShareLamports: number;
   confidenceScore: number; // 0-100
   breakdown: {
+    annualRevenueUsd: number;
     revenueValuation: number;
     audienceValuation: number;
     brandValuation: number;
@@ -159,6 +160,7 @@ export function calculateValuation(
     ipoPricePerShareLamports,
     confidenceScore,
     breakdown: {
+      annualRevenueUsd: annualRevenue,
       revenueValuation,
       audienceValuation,
       brandValuation,

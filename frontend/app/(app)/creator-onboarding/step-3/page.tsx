@@ -195,30 +195,32 @@ export default function OnboardingStep3() {
                 {/* Breakdown bar */}
                 <div className="rounded-xl p-3 mb-4" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}>
                   <div className="text-[9px] font-bold uppercase tracking-widest text-white/20 mb-2">Valuation Breakdown</div>
-                  <div className="flex rounded-md overflow-hidden h-2 mb-2">
-                    {[
-                      { val: valuation.breakdown.revenueValuation, color: "#8B5CF6" },
-                      { val: valuation.breakdown.audienceValuation, color: "#00f2ff" },
-                      { val: valuation.breakdown.brandValuation, color: "#00ff88" },
-                    ].map(({ val, color }, i) => {
-                      const total = valuation.breakdown.revenueValuation + valuation.breakdown.audienceValuation + valuation.breakdown.brandValuation;
-                      const pct = total > 0 ? (val / total) * 100 : 33.3;
-                      return <div key={i} style={{ width: `${pct}%`, background: color }} />;
-                    })}
-                  </div>
-                  <div className="flex gap-3 flex-wrap">
-                    {[
-                      { label: "Revenue", val: valuation.breakdown.revenueValuation, color: "#8B5CF6" },
+                  {(() => {
+                    const items = [
+                      { label: "Annual Revenue", val: valuation.breakdown.annualRevenueUsd ?? 0, color: "#8B5CF6" },
                       { label: "Audience", val: valuation.breakdown.audienceValuation, color: "#00f2ff" },
                       { label: "Brand", val: valuation.breakdown.brandValuation, color: "#00ff88" },
-                    ].map(({ label, val, color }) => (
-                      <div key={label} className="flex items-center gap-1.5">
-                        <div className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
-                        <span className="text-[10px] text-white/35">{label}</span>
-                        <span className="text-[10px] font-mono font-bold" style={{ color }}>{formatUsd(val)}</span>
-                      </div>
-                    ))}
-                  </div>
+                    ];
+                    const total = items.reduce((s, x) => s + x.val, 0);
+                    return (
+                      <>
+                        <div className="flex rounded-md overflow-hidden h-2 mb-2">
+                          {items.map(({ val, color }, i) => (
+                            <div key={i} style={{ width: `${total > 0 ? (val / total) * 100 : 33.3}%`, background: color }} />
+                          ))}
+                        </div>
+                        <div className="flex gap-3 flex-wrap">
+                          {items.map(({ label, val, color }) => (
+                            <div key={label} className="flex items-center gap-1.5">
+                              <div className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
+                              <span className="text-[10px] text-white/35">{label}</span>
+                              <span className="text-[10px] font-mono font-bold" style={{ color }}>{formatUsd(val)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {/* Disclaimer */}
