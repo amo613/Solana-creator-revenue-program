@@ -65,70 +65,12 @@ export default function AdminPage() {
     try {
       await fetchAPI(`/api/admin/creators/${id}/verify`, {
         method: "POST",
-        body: JSON.stringify({ verifiedRevenueCents: 500000, notes: "Manual verification" }),
       });
       setMessage({ text: "Creator verified", type: "success" });
       loadCreators();
     } catch (err: unknown) {
       console.error("Admin verifyCreator failed:", err instanceof Error ? err.message : err);
       setMessage({ text: "Failed to verify creator. Check logs for details.", type: "error" });
-    } finally {
-      setActionLoading(null);
-    }
-  }
-
-  async function createToken(id: string, handle: string) {
-    setActionLoading(id);
-    setMessage(null);
-    try {
-      await fetchAPI(`/api/admin/creators/${id}/create-token`, {
-        method: "POST",
-        body: JSON.stringify({ handle, symbol: handle.slice(0, 10).toUpperCase() }),
-      });
-      setMessage({ text: "Token created", type: "success" });
-      loadCreators();
-    } catch (err: unknown) {
-      console.error("Admin createToken failed:", err instanceof Error ? err.message : err);
-      setMessage({ text: "Failed to create token. Check logs for details.", type: "error" });
-    } finally {
-      setActionLoading(null);
-    }
-  }
-
-  async function setPrice(id: string) {
-    setActionLoading(id);
-    setMessage(null);
-    try {
-      const res = await fetchAPI<{ valuation?: { ipoPricePerShareLamports?: number; totalValuationUsd?: number } }>(
-        `/api/admin/creators/${id}/set-price`,
-        { method: "POST", body: JSON.stringify({}) }
-      );
-      setMessage({
-        text: `Price set: ${res.valuation?.ipoPricePerShareLamports} lamports/share. Valuation: $${Math.floor(res.valuation?.totalValuationUsd || 0)}`,
-        type: "success",
-      });
-      loadCreators();
-    } catch (err: unknown) {
-      console.error("Admin setPrice failed:", err instanceof Error ? err.message : err);
-      setMessage({ text: "Failed to set IPO price. Check logs for details.", type: "error" });
-    } finally {
-      setActionLoading(null);
-    }
-  }
-
-  async function launchIpo(id: string) {
-    setActionLoading(id);
-    setMessage(null);
-    try {
-      await fetchAPI(`/api/admin/creators/${id}/launch-ipo`, {
-        method: "POST",
-        body: JSON.stringify({ durationSeconds: 2 * 60 }),
-      });
-      setMessage({ text: "IPO launched!", type: "success" });
-      loadCreators();
-    } catch (err: unknown) {
-      console.error("Admin launchIpo failed:", err instanceof Error ? err.message : err);
-      setMessage({ text: "Failed to launch IPO. Check logs for details.", type: "error" });
     } finally {
       setActionLoading(null);
     }
@@ -354,26 +296,17 @@ export default function AdminPage() {
                       {actionLoading === creator.id ? "…" : "Verify"}
                     </button>
                   )}
-                  {creator.status === "REVENUE_VERIFIED" && !creator.tokenMint && (
-                    <button onClick={() => createToken(creator.id, creator.handle)} disabled={actionLoading === creator.id}
-                      className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all disabled:opacity-40"
-                      style={{ background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.3)", color: "#8B5CF6" }}>
-                      {actionLoading === creator.id ? "…" : "Create Token"}
-                    </button>
-                  )}
-                  {creator.status === "REVENUE_VERIFIED" && creator.tokenMint && (
-                    <button onClick={() => setPrice(creator.id)} disabled={actionLoading === creator.id}
-                      className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all disabled:opacity-40"
-                      style={{ background: "rgba(0,242,255,0.1)", border: "1px solid rgba(0,242,255,0.3)", color: "#00f2ff" }}>
-                      {actionLoading === creator.id ? "…" : "Set Price"}
-                    </button>
+                  {creator.status === "REVENUE_VERIFIED" && (
+                    <div className="text-[11px] font-bold px-3 py-1.5 rounded-lg"
+                      style={{ background: "rgba(0,255,136,0.06)", border: "1px solid rgba(0,255,136,0.2)", color: "rgba(0,255,136,0.6)" }}>
+                      ✓ Verified
+                    </div>
                   )}
                   {creator.status === "VERIFIED_READY_FOR_IPO" && (
-                    <button onClick={() => launchIpo(creator.id)} disabled={actionLoading === creator.id}
-                      className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all disabled:opacity-40"
-                      style={{ background: "linear-gradient(135deg, #00ff88, #00c853)", color: "#000" }}>
-                      {actionLoading === creator.id ? "…" : "Launch IPO"}
-                    </button>
+                    <div className="text-[11px] font-bold px-3 py-1.5 rounded-lg"
+                      style={{ background: "rgba(0,242,255,0.06)", border: "1px solid rgba(0,242,255,0.2)", color: "rgba(0,242,255,0.6)" }}>
+                      IPO Ready
+                    </div>
                   )}
                   {creator.status === "IPO_ACTIVE" && (
                     <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: "#00ff88" }}>
@@ -398,9 +331,9 @@ export default function AdminPage() {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.05]">
           {[
-            { step: "1", label: "Pending", desc: "Creator registered. Review revenue proof and click Verify.", color: "#fbbf24" },
-            { step: "2", label: "Set Price", desc: "Create token on-chain, then set IPO price from valuation.", color: "#00f2ff" },
-            { step: "3", label: "Launch IPO", desc: "Start the presale. Investors buy at fixed price.", color: "#00ff88" },
+            { step: "1", label: "Pending", desc: "Creator registered. Review their profile and social metrics, then click Verify.", color: "#fbbf24" },
+            { step: "2", label: "Verified", desc: "Creator is verified. They create their token, set IPO price, and launch on their own dashboard.", color: "#00f2ff" },
+            { step: "3", label: "IPO Active", desc: "Creator launched IPO. Investors buy at fixed price until sold out or deadline.", color: "#00ff88" },
             { step: "4", label: "Listed", desc: "IPO ended, Raydium pool live, free trading begins.", color: "#8B5CF6" },
           ].map(({ step, label, desc, color }) => (
             <div key={step} className="px-5 py-4">

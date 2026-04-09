@@ -44,13 +44,8 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.post<{
     Params: { id: string };
-    Body: {
-      verifiedRevenueCents: number;
-      notes?: string;
-    };
   }>("/creators/:id/verify", async (request, reply) => {
     const { id } = request.params;
-    const { verifiedRevenueCents, notes } = request.body;
     const req = request as AuthenticatedRequest;
 
     const creator = await prisma.creator.findUnique({ where: { id } });
@@ -58,10 +53,12 @@ export async function adminRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: "Creator not found" });
     }
 
+    // Only sets status to REVENUE_VERIFIED and records who verified + when.
+    // All revenue values (declaredMonthlyRevenueCents, estimatedRevenueUsd) are
+    // set by the creator themselves and remain untouched.
     const updated = await prisma.creator.update({
       where: { id },
       data: {
-        declaredMonthlyRevenueCents: BigInt(verifiedRevenueCents),
         revenueVerifiedAt: new Date(),
         revenueVerifiedByAdmin: req.wallet,
         status: "REVENUE_VERIFIED",

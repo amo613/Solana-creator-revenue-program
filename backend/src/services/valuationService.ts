@@ -44,10 +44,12 @@ export async function getCreatorValuation(creatorId: string, solPriceUsd: number
 
   const offeredPct = creator.offeredPct || 10;
 
-  // Verifiziertes Einkommen (Admin) hat Vorrang
-  const monthlyRevenueUsdFromDeclared = creator.declaredMonthlyRevenueCents != null
+  // declaredMonthlyRevenueCents hat Vorrang.
+  // Fallback: YouTube estimatedRevenueUsd ist ein 90-Tage-Aggregat → /3 = Monatsschnitt
+  const monthlyRevenueUsd = creator.declaredMonthlyRevenueCents != null
     ? Number(creator.declaredMonthlyRevenueCents) / 100
-    : undefined;
+    : (youtubeMetrics?.estimatedRevenueUsd ?? 0) / 3;
+
 
   // Dynamischer platformCount
   let platformCount = 0;
@@ -74,8 +76,7 @@ export async function getCreatorValuation(creatorId: string, solPriceUsd: number
 
   if (primaryMetrics) {
     input = {
-      monthlyRevenueUsd:
-        monthlyRevenueUsdFromDeclared ?? (primaryMetrics.estimatedRevenueUsd || 0) / 3,
+      monthlyRevenueUsd,
       activeBrandDeals: 0,
       totalSubscribers,
       avgMonthlyViews: Number(primaryMetrics.avgViews),
@@ -86,7 +87,7 @@ export async function getCreatorValuation(creatorId: string, solPriceUsd: number
     };
   } else {
     input = {
-      monthlyRevenueUsd: monthlyRevenueUsdFromDeclared ?? 0,
+      monthlyRevenueUsd,
       activeBrandDeals: 0,
       totalSubscribers: 0,
       avgMonthlyViews: 0,
