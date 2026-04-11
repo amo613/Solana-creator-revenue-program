@@ -8,6 +8,7 @@ import {
   HeroPreviewCard,
   LandingActivityBar,
 } from "./components/LandingComponents";
+import ValuationTool from "./components/ValuationTool";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
@@ -173,6 +174,22 @@ export default async function Home() {
 
       {/* ── 2. ACTIVITY BAR ─────────────────────────────────────────────────── */}
       <LandingActivityBar />
+
+      {/* ── 2b. VALUATION TOOL — "Tokenize Me" viral widget ─────────────────── */}
+      <section id="valuation" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <AnimateIn className="text-center mb-10">
+          <p className="text-[10px] uppercase tracking-[0.22em] text-white/35 font-mono">
+            Free Tool
+          </p>
+          <h2 className="text-3xl sm:text-4xl font-bold mt-3">
+            What are you worth?
+          </h2>
+          <p className="text-white/45 mt-3 max-w-lg mx-auto">
+            Enter any YouTube channel or X account and get an instant valuation — powered by real metrics.
+          </p>
+        </AnimateIn>
+        <ValuationTool />
+      </section>
 
       {/* ── 3. STATS BAR ────────────────────────────────────────────────────── */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">

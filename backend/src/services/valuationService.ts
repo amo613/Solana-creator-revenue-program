@@ -109,43 +109,61 @@ export function calculateValuation(
 ): ValuationResult {
   const annualRevenue = input.monthlyRevenueUsd * 12;
 
-  // Revenue Multiple: 5x base + growth/engagement bonuses
+  // ── Revenue Multiple ─────────────────────────────────────────────
+  // Base 5x, scales with growth + engagement, capped at 12x
   const growthBonus = Math.min(input.monthlySubscriberGrowthPct / 10, 3.0);
   const engagementBonus = Math.min(input.engagementRate * 10, 2.0);
-  const multiple = 5 + growthBonus + engagementBonus;
+  // Size bonus: larger proven revenue streams deserve higher multiples
+  const revenueScaleBonus = annualRevenue > 10_000_000 ? 2.0
+    : annualRevenue > 1_000_000 ? 1.0
+    : 0;
+  const multiple = Math.min(5 + growthBonus + engagementBonus + revenueScaleBonus, 12);
   const revenueValuation = annualRevenue * multiple;
 
-  // Audience: $3 per engaged subscriber
-  const audienceValuation =
-    input.totalSubscribers * input.engagementRate * 3.0;
+  // ── Audience Value ───────────────────────────────────────────────
+  // Logarithmic scaling: $3 base × log multiplier for mega-creators
+  // 100K subs → $3, 1M → $6, 10M → $9, 100M → $12, 500M → $14
+  const subs = input.totalSubscribers;
+  const logMultiplier = subs > 100_000
+    ? 1 + Math.log10(subs / 100_000)
+    : 1;
+  const valuePerEngagedSub = 3.0 * logMultiplier;
+  const audienceValuation = subs * input.engagementRate * valuePerEngagedSub;
 
-  // Brand pipeline
+  // ── Brand Pipeline ───────────────────────────────────────────────
+  // Estimated annual brand deal value from active deals
   const avgBrandDealAnnual = input.monthlyRevenueUsd * 0.4 * 12;
   const brandValuation = input.activeBrandDeals * avgBrandDealAnnual;
 
-  // Weighted raw valuation
+  // ── Weighted raw valuation ───────────────────────────────────────
   const rawValuation =
     revenueValuation * 0.45 +
-    audienceValuation * 0.3 +
+    audienceValuation * 0.30 +
     brandValuation * 0.25;
 
-  // Multipliers
+  // ── Multipliers ──────────────────────────────────────────────────
   const diversityMultiplier = 1 + (input.platformCount - 1) * 0.05;
   const viralMultiplier = 1 + (input.viralMomentScore / 100) * 0.3;
-  const totalValuationUsd = rawValuation * diversityMultiplier * viralMultiplier;
 
-  // Price per share (1B total supply)
+  // Size premium: mega-creators have platform-level influence
+  const sizePremium = subs > 100_000_000 ? 1.25
+    : subs > 50_000_000 ? 1.15
+    : subs > 10_000_000 ? 1.08
+    : 1.0;
+
+  const totalValuationUsd = rawValuation * diversityMultiplier * viralMultiplier * sizePremium;
+
+  // ── Price per share (1B total supply) ────────────────────────────
   const offeredShares = 1_000_000_000 * (offeredPct / 100);
   const marketCapOfOffered = totalValuationUsd * (offeredPct / 100);
   const pricePerShareUsd =
     offeredShares > 0 ? marketCapOfOffered / offeredShares : 0;
 
-  // Convert to lamports
   const pricePerShareSol =
     solPriceUsd > 0 ? pricePerShareUsd / solPriceUsd : 0;
   const ipoPricePerShareLamports = Math.floor(pricePerShareSol * 1e9);
 
-  // Confidence score (0-100)
+  // ── Confidence score (0-100) ─────────────────────────────────────
   const confidenceScore = Math.min(
     40 +
       (input.monthlyRevenueUsd > 0 ? 20 : 0) +
@@ -164,7 +182,7 @@ export function calculateValuation(
       revenueValuation,
       audienceValuation,
       brandValuation,
-      appliedMultiple: multiple * diversityMultiplier * viralMultiplier,
+      appliedMultiple: multiple * diversityMultiplier * viralMultiplier * sizePremium,
     },
   };
 }

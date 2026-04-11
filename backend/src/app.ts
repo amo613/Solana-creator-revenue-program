@@ -21,6 +21,7 @@ import { milestoneRoutes } from "./routes/milestones";
 import { leaderboardRoutes } from "./routes/leaderboard";
 import { commentRoutes } from "./routes/comments";
 import { bundleRoutes } from "./routes/bundles";
+import { valuationRoutes } from "./routes/valuation";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -134,6 +135,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(leaderboardRoutes, { prefix: "/api/leaderboard" });
   await app.register(commentRoutes, { prefix: "/api/comments" });
   await app.register(bundleRoutes, { prefix: "/api/bundles" });
+  await app.register(valuationRoutes, { prefix: "/api/valuation" });
 
   return app;
 }

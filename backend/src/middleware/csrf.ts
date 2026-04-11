@@ -9,6 +9,7 @@ const SKIP_CSRF_PATHS = [
   "/api/auth/logout",   // logout is safe to skip: worst-case CSRF just logs the user out
   "/api/webhooks/",
   "/api/pre-launch/",   // public subscribe endpoint — no auth, CSRF not applicable
+  "/api/valuation/",    // public valuation tool — no auth, read-only
   "/health",
 ];
 

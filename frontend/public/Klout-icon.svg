@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="400" height="400" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="gStar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#7C3AED"/>
+      <stop offset="50%"  stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#00E5FF"/>
+    </linearGradient>
+    <linearGradient id="gSwoosh" x1="60" y1="0" x2="370" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#00E5FF" stop-opacity="0"/>
+      <stop offset="30%"  stop-color="#00E5FF" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0.1"/>
+    </linearGradient>
+
+    <filter id="fStarGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="fSwooshGlow" x="-5%" y="-200%" width="110%" height="500%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="400" height="400" fill="#050507"/>
+
+  <!-- Star (scaled ~2.85x, centered at 200,200) -->
+  <polygon
+    points="200,24 234,124 340,127 257,192 288,292 200,232 112,292 143,192 60,127 166,124"
+    fill="url(#gStar)"
+    filter="url(#fStarGlow)"
+  />
+
+  <!-- Swoosh arc (scaled and repositioned) -->
+  <path
+    d="M 57,252 C 120,372 280,360 355,200"
+    fill="none"
+    stroke="url(#gSwoosh)"
+    stroke-width="7"
+    stroke-linecap="round"
+    filter="url(#fSwooshGlow)"
+  />
+
+  <!-- Sparkle -->
+  <path
+    d="M320,52 L324,66 L340,68 L324,70 L320,84 L316,70 L300,68 L316,66 Z"
+    fill="#00E5FF"
+  />
+</svg>
