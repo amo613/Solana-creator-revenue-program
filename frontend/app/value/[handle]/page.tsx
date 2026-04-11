@@ -1,5 +1,4 @@
 import { Metadata } from "next";
-import { redirect } from "next/navigation";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
@@ -82,8 +81,28 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   };
 }
 
-export default async function ValuePage({ params, searchParams }: Props) {
-  await params;
-  await searchParams;
-  redirect("/#valuation");
+export default async function ValuePage() {
+  return (
+    <html>
+      <body
+        style={{
+          background: "#050507",
+          color: "white",
+          fontFamily: "system-ui, sans-serif",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100vh",
+          margin: 0,
+        }}
+      >
+        <p>Redirecting to Klout...</p>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.location.href = "/#valuation";`,
+          }}
+        />
+      </body>
+    </html>
+  );
 }
