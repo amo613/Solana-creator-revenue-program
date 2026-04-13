@@ -55,6 +55,7 @@ model Creator {
   xRefreshToken                         String?
   xTokenExpiry                          DateTime?
   tiktokOpenId                          String?
+  tiktokHandle                          String?
   tiktokAccessToken                     String?
   tiktokRefreshToken                    String?
   tiktokTokenExpiry                     DateTime?
@@ -100,6 +101,10 @@ model CreatorMetrics {
   xVerified                    Boolean?
   xListedCount                 Int?
   xAvgRetweets                 Float?
+  tiktokVideoCount             Int?
+  tiktokTotalHearts            BigInt?
+  tiktokAvgPlays               BigInt?
+  tiktokAvgShares              Float?
   creator                      Creator  @relation(fields: [creatorId], references: [id])
 
   @@index([creatorId, snapshotAt])

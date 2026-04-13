@@ -67,7 +67,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         include: {
           metrics: {
             orderBy: { snapshotAt: "desc" },
-            take: 1,
+            take: 10, // enough to cover all platforms (YouTube, Twitter, TikTok, etc.)
           },
         },
       }),
@@ -621,7 +621,34 @@ export async function creatorRoutes(app: FastifyInstance) {
       }
 
       try {
-        await handleTikTokCallback(code, creatorId);
+        const tiktokData = await handleTikTokCallback(code, creatorId);
+
+        // Save initial metrics directly from the data already fetched during OAuth
+        // (avoids a second API call that may fail in sandbox or rate-limit)
+        const avgLikesPerVideo = tiktokData.videoCount > 0
+          ? Math.round(tiktokData.likesCount / tiktokData.videoCount)
+          : 0;
+        const engagementRate = tiktokData.followerCount > 0 && avgLikesPerVideo > 0
+          ? avgLikesPerVideo / tiktokData.followerCount
+          : 0;
+
+        await prisma.creatorMetrics.create({
+          data: {
+            creatorId,
+            platform: "TIKTOK",
+            subscribers: BigInt(tiktokData.followerCount),
+            avgViews: 0n,
+            avgLikes: BigInt(avgLikesPerVideo),
+            avgComments: 0n,
+            engagementRate,
+            subscriberGrowthPctLastMonth: 0,
+            tiktokVideoCount: tiktokData.videoCount,
+            tiktokTotalHearts: BigInt(tiktokData.likesCount),
+            tiktokAvgPlays: 0n,
+            tiktokAvgShares: 0,
+          },
+        });
+
         return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);

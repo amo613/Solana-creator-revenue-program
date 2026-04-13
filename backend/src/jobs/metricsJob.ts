@@ -65,8 +65,8 @@ export const metricsWorker = new Worker(
           }
         }
 
-        if (creator.tiktokUserId) {
-          const metrics = await fetchTikTokMetrics(creator.tiktokUserId);
+        if (creator.tiktokOpenId) {
+          const metrics = await fetchTikTokMetrics(creator.id);
           if (metrics) {
             await prisma.creatorMetrics.create({
               data: {
@@ -77,8 +77,11 @@ export const metricsWorker = new Worker(
                 avgLikes: BigInt(metrics.avgLikes),
                 avgComments: BigInt(metrics.avgComments),
                 engagementRate: metrics.engagementRate,
-                subscriberGrowthPctLastMonth:
-                  metrics.subscriberGrowthPctLastMonth,
+                subscriberGrowthPctLastMonth: metrics.subscriberGrowthPctLastMonth,
+                tiktokVideoCount: metrics.tiktokVideoCount ?? null,
+                tiktokTotalHearts: metrics.tiktokTotalHearts != null ? BigInt(metrics.tiktokTotalHearts) : null,
+                tiktokAvgPlays: metrics.tiktokAvgPlays != null ? BigInt(metrics.tiktokAvgPlays) : null,
+                tiktokAvgShares: metrics.tiktokAvgShares ?? null,
               },
             });
           }

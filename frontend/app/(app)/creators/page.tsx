@@ -195,7 +195,20 @@ export default function CreatorsPage() {
               const rank = creator.rank as number | undefined;
               const { path: sparkPath, isPositive } = sparklineMap.get(safeHandle) ?? { path: "", isPositive: true };
               const isWatched = watchedHandles.has(safeHandle);
+              // Sum subscribers across all platforms (deduplicated), use first for other stats
               const metric = creator.metrics?.[0];
+              const totalSubscribers = (() => {
+                if (!creator.metrics?.length) return null;
+                const seen = new Set<string>();
+                let sum = 0;
+                for (const m of creator.metrics) {
+                  if (m.platform && !seen.has(m.platform)) {
+                    seen.add(m.platform);
+                    sum += Number(m.subscribers ?? 0);
+                  }
+                }
+                return sum > 0 ? sum : null;
+              })();
               const canTrade = safeHandle && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED");
 
               const rankColors: Record<number, { text: string; glow: string }> = {
@@ -305,7 +318,7 @@ export default function CreatorsPage() {
                       {[
                         {
                           label: "Subscribers",
-                          value: metric ? formatNumber(metric.subscribers) : "—",
+                          value: totalSubscribers !== null ? formatNumber(totalSubscribers) : "—",
                           color: "#00f2ff",
                         },
                         {

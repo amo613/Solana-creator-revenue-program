@@ -114,6 +114,7 @@ export interface Creator extends CreatorSummary {
   youtubeChannelId?: string | null;
   xHandle?: string | null;
   tiktokOpenId?: string | null;
+  tiktokHandle?: string | null;
   declaredMonthlyRevenueCents?: string | null;
   ipoEndAt?: string | null;
   poolStatePda?: string | null;

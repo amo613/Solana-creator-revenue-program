@@ -8,6 +8,11 @@ export interface SocialMetrics {
   avgComments: number;
   engagementRate: number;
   subscriberGrowthPctLastMonth: number;
+  // TikTok-specific
+  tiktokVideoCount?: number;
+  tiktokTotalHearts?: number;
+  tiktokAvgPlays?: number;
+  tiktokAvgShares?: number;
 }
 
 export async function fetchYouTubeMetrics(

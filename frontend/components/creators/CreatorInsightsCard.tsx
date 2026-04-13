@@ -22,6 +22,10 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
     xVerified?: boolean | null;
     xListedCount?: number | null;
     xAvgRetweets?: number | null;
+    tiktokVideoCount?: number | null;
+    tiktokTotalHearts?: string | number | null;
+    tiktokAvgPlays?: string | number | null;
+    tiktokAvgShares?: number | null;
   }> | undefined;
 
   // Deduplicate: keep only the latest row per platform
@@ -260,22 +264,102 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
               </div>
             ))}
 
-            {/* Future platforms */}
-            <div className="flex gap-3 pt-3 border-t border-white/[0.06]">
-              {[
-                { label: "Instagram", color: "#ec4899" },
-                { label: "TikTok", color: "#22d3ee" },
-              ].map(({ label, color }) => (
-                <div
-                  key={label}
-                  className="flex-1 rounded-xl px-3 py-2.5 flex items-center justify-between opacity-40"
-                  style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}
-                >
-                  <span className="text-sm font-bold" style={{ color }}>{label}</span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-white/25">Soon</span>
+            {/* TikTok section — real data if connected, placeholder if not */}
+            {deduped.filter((m) => m.platform === "TIKTOK").length > 0
+              ? deduped.filter((m) => m.platform === "TIKTOK").map((m, i) => (
+                <div key={`tt-${i}`} className="space-y-3 pt-3 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2">
+                      <span style={{ color: "#FF0050", fontSize: "13px" }}>♪</span>
+                      <span className="font-bold text-sm text-white/80">TikTok</span>
+                    </div>
+                    <span
+                      className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded"
+                      style={{ color: "#00ff88", background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.2)" }}
+                    >
+                      API Verified
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {/* Followers */}
+                    <div className="rounded-xl p-3.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Followers</div>
+                      <div className="text-xl font-black font-mono text-white/90 tabular-nums leading-none">
+                        {formatNumber(m.subscribers ?? 0)}
+                      </div>
+                    </div>
+
+                    {/* Engagement */}
+                    <div className="rounded-xl p-3.5" style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.12)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-400/50 mb-1.5">Engagement</div>
+                      <div className="text-xl font-black font-mono tabular-nums leading-none" style={{ color: "#00f2ff" }}>
+                        {((m.engagementRate ?? 0) * 100).toFixed(2)}%
+                      </div>
+                    </div>
+
+                    {/* Total Hearts */}
+                    <div className="rounded-xl p-3.5" style={{ background: "rgba(255,0,80,0.04)", border: "1px solid rgba(255,0,80,0.12)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest mb-1.5" style={{ color: "rgba(255,0,80,0.5)" }}>Total Hearts</div>
+                      <div className="text-xl font-black font-mono tabular-nums leading-none" style={{ color: "#FF0050" }}>
+                        {formatNumber(m.tiktokTotalHearts ?? 0)}
+                      </div>
+                    </div>
+
+                    {/* Videos */}
+                    <div className="rounded-xl p-3.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Total Videos</div>
+                      <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                        {formatNumber(m.tiktokVideoCount ?? 0)}
+                      </div>
+                    </div>
+
+                    {/* Avg Likes per video */}
+                    <div className="rounded-xl p-3.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                      <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Avg Likes/Video</div>
+                      <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                        {formatNumber(m.avgLikes ?? 0)}
+                      </div>
+                    </div>
+
+                    {/* Avg Plays (if available) */}
+                    {Number(m.tiktokAvgPlays ?? 0) > 0 && (
+                      <div className="rounded-xl p-3.5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1.5">Avg Plays</div>
+                        <div className="text-xl font-black font-mono text-white/80 tabular-nums leading-none">
+                          {formatNumber(m.tiktokAvgPlays ?? 0)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              ))}
-            </div>
+              ))
+              : (
+                <div className="flex gap-3 pt-3 border-t border-white/[0.06]">
+                  <div
+                    className="flex-1 rounded-xl px-3 py-2.5 flex items-center justify-between"
+                    style={
+                      creator.tiktokOpenId
+                        ? { background: "rgba(255,0,80,0.06)", border: "1px solid rgba(255,0,80,0.2)" }
+                        : { background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)", opacity: 0.4 }
+                    }
+                  >
+                    <span className="text-sm font-bold" style={{ color: "#FF0050" }}>TikTok</span>
+                    {creator.tiktokOpenId ? (
+                      <span className="text-[9px] font-black uppercase tracking-widest" style={{ color: "#FF0050" }}>Syncing</span>
+                    ) : (
+                      <span className="text-[9px] font-black uppercase tracking-widest text-white/25">Soon</span>
+                    )}
+                  </div>
+                  <div
+                    className="flex-1 rounded-xl px-3 py-2.5 flex items-center justify-between opacity-40"
+                    style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.05)" }}
+                  >
+                    <span className="text-sm font-bold" style={{ color: "#ec4899" }}>Instagram</span>
+                    <span className="text-[9px] font-black uppercase tracking-widest text-white/25">Soon</span>
+                  </div>
+                </div>
+              )
+            }
           </div>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center min-h-[200px] text-center space-y-3">
