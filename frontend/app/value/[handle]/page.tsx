@@ -34,7 +34,7 @@ async function fetchValuation(handle: string, platform: string) {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { handle } = await params;
   const { platform } = await searchParams;
-  const plat = platform === "x" ? "x" : "youtube";
+  const plat = platform === "x" ? "x" : platform === "tiktok" ? "tiktok" : "youtube";
   const data = await fetchValuation(handle, plat);
 
   if (!data) {

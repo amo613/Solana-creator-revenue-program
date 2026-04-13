@@ -6,7 +6,7 @@ import logger from "../config/logger";
 // ── Helpers to resolve YouTube / X handles to metrics ──────────────────────
 
 interface PublicMetrics {
-  platform: "youtube" | "x";
+  platform: "youtube" | "x" | "tiktok";
   handle: string;
   displayName: string;
   avatarUrl: string | null;
@@ -234,6 +234,88 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
   }
 }
 
+async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
+  const apifyToken = process.env.APIFY_API_TOKEN;
+  if (!apifyToken) return null;
+
+  // Clean handle: strip @ and URL parts
+  const handle = input.trim()
+    .replace(/^@/, "")
+    .replace(/.*tiktok\.com\/@?/, "")
+    .replace(/\/.*/, "")
+    .trim();
+  if (!handle) return null;
+
+  try {
+    // Single call with resultsType "posts" — each post item includes authorMeta
+    const runRes = await axios.post(
+      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
+      {
+        profiles: [`https://www.tiktok.com/@${handle}`],
+        resultsType: "posts",
+        maxPostsPerProfile: 10,
+      }
+    );
+
+    const datasetId = runRes.data.data?.defaultDatasetId;
+    if (!datasetId) return null;
+
+    const itemsRes = await axios.get(
+      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=10`
+    );
+    const posts: any[] = itemsRes.data ?? [];
+    if (posts.length === 0) return null;
+
+    // authorMeta is the same on every post item — grab from first
+    const m = posts[0].authorMeta;
+    if (!m) return null;
+
+    const followers: number = m.fans ?? 0;
+
+    const totals = posts.reduce(
+      (acc, p) => ({
+        views: acc.views + (p.playCount ?? 0),
+        likes: acc.likes + (p.diggCount ?? 0),
+        comments: acc.comments + (p.commentCount ?? 0),
+      }),
+      { views: 0, likes: 0, comments: 0 }
+    );
+    const avgViews = Math.round(totals.views / posts.length);
+    const avgLikes = Math.round(totals.likes / posts.length);
+    const avgComments = Math.round(totals.comments / posts.length);
+
+    // Engagement = (likes + comments) / views (impression-based, like X)
+    let engagementRate = avgViews > 0
+      ? (avgLikes + avgComments) / avgViews
+      : followers > 0
+        ? (m.heart ?? 0) / Math.max(m.videoCount ?? 1, 1) / followers
+        : 0;
+
+    // Fallback tier if still zero
+    if (engagementRate === 0 && followers > 0) {
+      engagementRate = followers > 10_000_000 ? 0.03
+        : followers > 1_000_000 ? 0.05
+        : 0.08;
+    }
+
+    return {
+      platform: "tiktok",
+      handle: m.name ?? handle,
+      displayName: m.nickName ?? handle,
+      avatarUrl: m.avatar ?? null,
+      subscribers: followers,
+      avgViews,
+      avgLikes,
+      avgComments,
+      engagementRate,
+      videosPerMonth: 15, // TikTok posting frequency average
+    };
+  } catch (err: any) {
+    logger.error({ err: err?.message }, "[Valuation] TikTok lookup failed");
+    return null;
+  }
+}
+
 // ── Estimate endpoint ──────────────────────────────────────────────────────
 
 export async function valuationRoutes(app: FastifyInstance) {
@@ -249,13 +331,15 @@ export async function valuationRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "platform and input are required" });
     }
 
-    if (!["youtube", "x"].includes(platform)) {
-      return reply.status(400).send({ error: "platform must be youtube or x" });
+    if (!["youtube", "x", "tiktok"].includes(platform)) {
+      return reply.status(400).send({ error: "platform must be youtube, x, or tiktok" });
     }
 
     const metrics = platform === "youtube"
       ? await resolveYouTube(input)
-      : await resolveX(input);
+      : platform === "tiktok"
+        ? await resolveTikTok(input)
+        : await resolveX(input);
 
     if (!metrics) {
       return reply.status(404).send({ error: "Could not find that account. Check the URL or handle and try again." });
@@ -281,6 +365,13 @@ export async function valuationRoutes(app: FastifyInstance) {
       const sponsoredVideosPerMonth = subs > 10_000_000 ? 3 : subs > 1_000_000 ? 2 : 1;
       const ratePerSponsorship = (subs / 10_000) * 20;
       sponsorshipRevenueMonthly = sponsoredVideosPerMonth * Math.min(ratePerSponsorship, 2_000_000);
+    } else if (platform === "tiktok") {
+      // TikTok: Creator Fund (~$0.03 per 1000 views) + sponsorships
+      const followers = metrics.subscribers;
+      adRevenueMonthly = (metrics.avgViews * metrics.videosPerMonth * 0.03) / 1000;
+      const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
+      const ratePerPost = (followers / 10_000) * 10;
+      sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 300_000);
     } else {
       // X: sponsorship-based (no direct ad revenue)
       const followers = metrics.subscribers;

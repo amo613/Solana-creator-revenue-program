@@ -10,7 +10,7 @@ type UploadState = "idle" | "uploading" | "done" | "error";
 interface ConnectedStats {
   subscribers: number;
   engagementRate: number;
-  platform: "YOUTUBE" | "TWITTER";
+  platform: "YOUTUBE" | "TWITTER" | "TIKTOK";
 }
 
 function formatStat(n: number): string {
@@ -25,6 +25,7 @@ function Step2Content() {
   const [onboarding, setOnboarding] = useState<any>(null);
   const [youtubeConnected, setYoutubeConnected] = useState(false);
   const [xConnected, setXConnected] = useState(false);
+  const [tiktokConnected, setTiktokConnected] = useState(false);
   const [connectedStats, setConnectedStats] = useState<ConnectedStats | null>(null);
 
   // Avatar state
@@ -58,19 +59,24 @@ function Step2Content() {
           const platforms = (creator.metrics ?? []).map((m: any) => m.platform);
           const hasYouTube = platforms.includes("YOUTUBE");
           const hasTwitter = platforms.includes("TWITTER");
+          const hasTikTok = platforms.includes("TIKTOK");
 
           setYoutubeConnected(hasYouTube);
           setXConnected(hasTwitter);
+          setTiktokConnected(hasTikTok || !!creator.tiktokOpenId);
 
           // Stats flash for the platform just connected
-          const flashPlatform = status === "x_success" ? "TWITTER" : status === "success" ? "YOUTUBE" : null;
+          const flashPlatform =
+            status === "x_success" ? "TWITTER" :
+            status === "tiktok_success" ? "TIKTOK" :
+            status === "success" ? "YOUTUBE" : null;
           if (flashPlatform) {
             const latest = (creator.metrics ?? []).find((m: any) => m.platform === flashPlatform);
             if (latest) {
               setConnectedStats({
                 subscribers: Number(latest.subscribers),
                 engagementRate: latest.engagementRate,
-                platform: flashPlatform as "YOUTUBE" | "TWITTER",
+                platform: flashPlatform as "YOUTUBE" | "TWITTER" | "TIKTOK",
               });
             }
           }
@@ -79,10 +85,12 @@ function Step2Content() {
           // Fallback: use status param only
           if (status === "success") setYoutubeConnected(true);
           if (status === "x_success") setXConnected(true);
+          if (status === "tiktok_success") setTiktokConnected(true);
         });
     } else {
       if (status === "success") setYoutubeConnected(true);
       if (status === "x_success") setXConnected(true);
+      if (status === "tiktok_success") setTiktokConnected(true);
     }
   }, [router, searchParams]);
 
@@ -136,11 +144,16 @@ function Step2Content() {
     window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x`;
   }
 
+  function handleConnectTikTok() {
+    if (!onboarding?.creatorId) return;
+    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-tiktok`;
+  }
+
   function handleNext() {
     router.push("/creator-onboarding/step-3");
   }
 
-  const atLeastOneConnected = youtubeConnected || xConnected;
+  const atLeastOneConnected = youtubeConnected || xConnected || tiktokConnected;
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -308,6 +321,23 @@ function Step2Content() {
               stats={xConnected && connectedStats?.platform === "TWITTER" ? connectedStats : null}
             />
 
+            {/* ── TikTok Card ── */}
+            <PlatformCard
+              name="TikTok"
+              description="Followers, video views & engagement"
+              connected={tiktokConnected}
+              onConnect={handleConnectTikTok}
+              icon={
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V9.15a8.19 8.19 0 004.79 1.54V7.24a4.85 4.85 0 01-1.02-.55z"/>
+                </svg>
+              }
+              accentColor="#FF0050"
+              accentGlow="rgba(255,0,80,0.2)"
+              connectedLabel="TikTok connected — metrics synced"
+              stats={tiktokConnected && connectedStats?.platform === "TIKTOK" ? connectedStats : null}
+            />
+
             <p className="text-[10px] text-white/20 text-center pt-1">
               Read-only access via official APIs · We never post on your behalf
             </p>
@@ -447,7 +477,7 @@ function PlatformCard({
             <span className="material-symbols-outlined text-sm flex-shrink-0" style={{ fontSize: "14px", color: "#00ff88", fontFamily: "Material Symbols Outlined" }}>group</span>
             <div>
               <div className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "rgba(0,255,136,0.45)" }}>
-                {stats.platform === "TWITTER" ? "Followers" : "Subscribers"}
+                {stats.platform === "YOUTUBE" ? "Subscribers" : "Followers"}
               </div>
               <div className="text-sm font-black font-mono" style={{ color: "#00ff88" }}>
                 {formatStat(stats.subscribers)}

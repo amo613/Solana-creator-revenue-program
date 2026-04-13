@@ -54,6 +54,10 @@ model Creator {
   xAccessToken                          String?
   xRefreshToken                         String?
   xTokenExpiry                          DateTime?
+  tiktokOpenId                          String?
+  tiktokAccessToken                     String?
+  tiktokRefreshToken                    String?
+  tiktokTokenExpiry                     DateTime?
   discordLink                           String?
   telegramLink                          String?
   communityMinShares                    BigInt?

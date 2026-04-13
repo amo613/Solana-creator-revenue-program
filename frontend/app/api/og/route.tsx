@@ -28,8 +28,8 @@ export async function GET(req: NextRequest) {
   const engagement = parseFloat(searchParams.get("engagement") ?? "0");
   const revenue = parseFloat(searchParams.get("revenue") ?? "0");
 
-  const platformIcon = platform === "youtube" ? "▶" : "𝕏";
-  const platformLabel = platform === "youtube" ? "YouTube" : "X";
+  const platformIcon = platform === "youtube" ? "▶" : platform === "tiktok" ? "♪" : "𝕏";
+  const platformLabel = platform === "youtube" ? "YouTube" : platform === "tiktok" ? "TikTok" : "X";
 
   return new ImageResponse(
     (

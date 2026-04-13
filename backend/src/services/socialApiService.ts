@@ -165,15 +165,10 @@ export async function fetchTwitchMetrics(
 }
 
 export async function fetchTikTokMetrics(
-  userId: string
+  creatorId: string
 ): Promise<SocialMetrics | null> {
-  const clientKey = process.env.TIKTOK_CLIENT_KEY;
-  if (!clientKey || !userId) return null;
-
-  // TikTok Display API requires OAuth user access token
-  // Placeholder until OAuth flow is implemented
-  logger.warn("[TikTok] API integration requires OAuth flow");
-  return null;
+  const { fetchTikTokMetricsForCreator } = await import("./tiktokApiService");
+  return fetchTikTokMetricsForCreator(creatorId);
 }
 
 export async function fetchInstagramMetrics(

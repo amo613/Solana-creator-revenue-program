@@ -7,7 +7,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
 interface ValuationResult {
   metrics: {
-    platform: "youtube" | "x";
+    platform: "youtube" | "x" | "tiktok";
     handle: string;
     displayName: string;
     avatarUrl: string | null;
@@ -44,7 +44,7 @@ function formatNumber(n: number): string {
 }
 
 export default function ValuationTool() {
-  const [platform, setPlatform] = useState<"youtube" | "x">("youtube");
+  const [platform, setPlatform] = useState<"youtube" | "x" | "tiktok">("youtube");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ValuationResult | null>(null);
@@ -105,8 +105,8 @@ export default function ValuationTool() {
     if (!result) return;
     const v = result.valuation;
     const m = result.metrics;
-    const platformLabel = m.platform === "youtube" ? "YouTube" : "X";
-    const text = `My ${platformLabel} channel is valued at ${formatUsd(v.totalValuationUsd)} on @KloutApp\n\nCheck yours →`;
+    const platformLabel = m.platform === "youtube" ? "YouTube" : m.platform === "tiktok" ? "TikTok" : "X";
+    const text = `My ${platformLabel} is valued at ${formatUsd(v.totalValuationUsd)} on @KloutApp\n\nCheck yours →`;
     const shareUrl = `${window.location.origin}/value/${encodeURIComponent(m.handle)}?platform=${m.platform}`;
     const xUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
     window.open(xUrl, "_blank");
@@ -163,7 +163,7 @@ export default function ValuationTool() {
             </span>
           </h2>
           <p className="text-white/45 mt-3 max-w-lg mx-auto text-sm sm:text-base">
-            Paste your YouTube or X handle. Our algorithm estimates your creator value in seconds.
+            Paste your YouTube, X, or TikTok handle. Our algorithm estimates your creator value in seconds.
           </p>
         </div>
 
@@ -171,7 +171,7 @@ export default function ValuationTool() {
         <form onSubmit={handleSubmit} className="max-w-2xl mx-auto">
           <div className="glass-panel rounded-2xl border border-white/[0.09] p-3">
             {/* Platform toggle */}
-            <div className="flex gap-2 mb-3">
+            <div className="flex gap-2 mb-3 flex-wrap">
               <button
                 type="button"
                 onClick={() => { setPlatform("youtube"); setResult(null); setError(null); }}
@@ -198,6 +198,23 @@ export default function ValuationTool() {
                 <span className="text-base font-black">𝕏</span>
                 X / Twitter
               </button>
+              <button
+                type="button"
+                onClick={() => { setPlatform("tiktok"); setResult(null); setError(null); }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                  platform === "tiktok"
+                    ? "border"
+                    : "bg-white/[0.03] text-white/40 border border-transparent hover:text-white/60"
+                }`}
+                style={platform === "tiktok" ? {
+                  background: "rgba(255,0,80,0.12)",
+                  color: "#ff4d7d",
+                  borderColor: "rgba(255,0,80,0.3)",
+                } : {}}
+              >
+                <span className="text-base">♪</span>
+                TikTok
+              </button>
             </div>
 
             {/* Input + button */}
@@ -209,7 +226,9 @@ export default function ValuationTool() {
                 placeholder={
                   platform === "youtube"
                     ? "Paste YouTube URL or @handle..."
-                    : "Enter X handle (e.g. @elonmusk)..."
+                    : platform === "tiktok"
+                      ? "Enter TikTok handle (e.g. @charlidamelio)..."
+                      : "Enter X handle (e.g. @elonmusk)..."
                 }
                 className="flex-1 bg-white/[0.04] border border-white/[0.08] rounded-xl px-4 py-3.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-neon-purple/40 focus:ring-1 focus:ring-neon-purple/20 transition-all"
               />
@@ -309,19 +328,25 @@ export default function ValuationTool() {
                           background:
                             result.metrics.platform === "youtube"
                               ? "rgba(239,68,68,0.15)"
-                              : "rgba(255,255,255,0.08)",
+                              : result.metrics.platform === "tiktok"
+                                ? "rgba(255,0,80,0.12)"
+                                : "rgba(255,255,255,0.08)",
                           color:
                             result.metrics.platform === "youtube"
                               ? "#f87171"
-                              : "rgba(255,255,255,0.5)",
+                              : result.metrics.platform === "tiktok"
+                                ? "#ff4d7d"
+                                : "rgba(255,255,255,0.5)",
                           border: `1px solid ${
                             result.metrics.platform === "youtube"
                               ? "rgba(239,68,68,0.25)"
-                              : "rgba(255,255,255,0.12)"
+                              : result.metrics.platform === "tiktok"
+                                ? "rgba(255,0,80,0.3)"
+                                : "rgba(255,255,255,0.12)"
                           }`,
                         }}
                       >
-                        {result.metrics.platform === "youtube" ? "YouTube" : "X"}
+                        {result.metrics.platform === "youtube" ? "YouTube" : result.metrics.platform === "tiktok" ? "TikTok" : "X"}
                       </span>
                     </div>
                   </div>

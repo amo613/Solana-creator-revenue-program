@@ -5,6 +5,7 @@ import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
 import { getXAuthUrl, handleXCallback, fetchXMetrics } from "../services/xApiService";
+import { getTikTokAuthUrl, handleTikTokCallback } from "../services/tiktokApiService";
 import { setIpoPrice, launchIpo, launchIpoV2, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
@@ -584,6 +585,48 @@ export async function creatorRoutes(app: FastifyInstance) {
         logger.error("[X Callback] Error: %s", msg);
         const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
         return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_error`);
+      }
+    }
+  );
+
+  // 5. TikTok OAuth — Start
+  app.get<{ Params: { id: string } }>(
+    "/:id/connect-tiktok",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) {
+        return reply.code(403).send({ error: "Not your creator profile" });
+      }
+
+      const url = await getTikTokAuthUrl(id);
+      return reply.redirect(url);
+    }
+  );
+
+  // 6. TikTok OAuth — Callback
+  app.get<{
+    Querystring: { code?: string; state?: string; error?: string; error_description?: string };
+  }>(
+    "/tiktok/callback",
+    async (request, reply) => {
+      const { code, state: creatorId, error } = request.query;
+      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+
+      if (error || !code || !creatorId) {
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_error`);
+      }
+
+      try {
+        await handleTikTokCallback(code, creatorId);
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_success`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error("[TikTok Callback] Error: %s", msg);
+        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_error`);
       }
     }
   );
