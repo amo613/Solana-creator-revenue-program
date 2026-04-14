@@ -16,6 +16,9 @@ interface PublicMetrics {
   avgComments: number;
   engagementRate: number;
   videosPerMonth: number;
+  // TikTok only: fraction of recent videos that are >= 60 seconds
+  // (only these qualify for TikTok Creator Rewards Program payouts)
+  longVideoPct?: number;
 }
 
 /** Accepts @handle, /channel/UCxxx, /c/name, or full URL */
@@ -238,7 +241,6 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
   const apifyToken = process.env.APIFY_API_TOKEN;
   if (!apifyToken) return null;
 
-  // Clean handle: strip @ and URL parts
   const handle = input.trim()
     .replace(/^@/, "")
     .replace(/.*tiktok\.com\/@?/, "")
@@ -247,13 +249,13 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
   if (!handle) return null;
 
   try {
-    // Single call with resultsType "posts" — each post item includes authorMeta
+    // 20 posts for a better sample of video length distribution and posting frequency
     const runRes = await axios.post(
       `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
       {
         profiles: [`https://www.tiktok.com/@${handle}`],
         resultsType: "posts",
-        maxPostsPerProfile: 10,
+        maxPostsPerProfile: 20,
       }
     );
 
@@ -261,7 +263,7 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
     if (!datasetId) return null;
 
     const itemsRes = await axios.get(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=10`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=20`
     );
     const posts: any[] = itemsRes.data ?? [];
     if (posts.length === 0) return null;
@@ -272,26 +274,64 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
 
     const followers: number = m.fans ?? 0;
 
-    const totals = posts.reduce(
-      (acc, p) => ({
-        views: acc.views + (p.playCount ?? 0),
-        likes: acc.likes + (p.diggCount ?? 0),
-        comments: acc.comments + (p.commentCount ?? 0),
-      }),
-      { views: 0, likes: 0, comments: 0 }
-    );
-    const avgViews = Math.round(totals.views / posts.length);
-    const avgLikes = Math.round(totals.likes / posts.length);
-    const avgComments = Math.round(totals.comments / posts.length);
+    // Aggregate per-video stats + duration analysis
+    let totalViews = 0;
+    let totalLikes = 0;
+    let totalComments = 0;
+    let longVideoCount = 0;   // videos >= 60 seconds (qualify for Creator Rewards)
+    let durationDataCount = 0; // how many posts actually had a duration field
+    const createTimestamps: number[] = [];
 
-    // Engagement = (likes + comments) / views (impression-based, like X)
+    for (const p of posts) {
+      totalViews    += p.playCount     ?? 0;
+      totalLikes    += p.diggCount     ?? 0;
+      totalComments += p.commentCount  ?? 0;
+
+      // videoMeta.duration is in seconds in the Apify TikTok scraper output
+      // Only count it if the field is actually present (not undefined/null)
+      const rawDuration = p.videoMeta?.duration;
+      if (rawDuration != null && typeof rawDuration === "number") {
+        durationDataCount++;
+        if (rawDuration >= 60) longVideoCount++;
+      }
+
+      // createTime is a Unix timestamp (seconds since epoch)
+      if (p.createTime && typeof p.createTime === "number") {
+        createTimestamps.push(p.createTime);
+      }
+    }
+
+    const avgViews    = Math.round(totalViews    / posts.length);
+    const avgLikes    = Math.round(totalLikes    / posts.length);
+    const avgComments = Math.round(totalComments / posts.length);
+
+    // Only set longVideoPct if we actually got duration data from Apify.
+    // If duration was missing on all posts, leave it undefined so the
+    // revenue estimation falls back to the 0.30 industry default.
+    const longVideoPct: number | undefined =
+      durationDataCount > 0 ? longVideoCount / durationDataCount : undefined;
+
+    // Estimate actual posting frequency from timestamps (more accurate than hardcoding 15)
+    let videosPerMonth = 15; // sensible fallback
+    if (createTimestamps.length >= 3) {
+      createTimestamps.sort((a, b) => a - b);
+      const spanDays =
+        (createTimestamps[createTimestamps.length - 1] - createTimestamps[0]) / 86_400;
+      if (spanDays > 0) {
+        const rawPerMonth = (createTimestamps.length / spanDays) * 30;
+        // Clamp to a realistic range (1–90 posts/month)
+        videosPerMonth = Math.round(Math.max(1, Math.min(rawPerMonth, 90)));
+      }
+    }
+
+    // Engagement: impression-based (views denominator), same as X
     let engagementRate = avgViews > 0
       ? (avgLikes + avgComments) / avgViews
       : followers > 0
         ? (m.heart ?? 0) / Math.max(m.videoCount ?? 1, 1) / followers
         : 0;
 
-    // Fallback tier if still zero
+    // Fallback tier if no view data
     if (engagementRate === 0 && followers > 0) {
       engagementRate = followers > 10_000_000 ? 0.03
         : followers > 1_000_000 ? 0.05
@@ -308,7 +348,8 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
       avgLikes,
       avgComments,
       engagementRate,
-      videosPerMonth: 15, // TikTok posting frequency average
+      videosPerMonth,
+      longVideoPct,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] TikTok lookup failed");
@@ -366,12 +407,32 @@ export async function valuationRoutes(app: FastifyInstance) {
       const ratePerSponsorship = (subs / 10_000) * 20;
       sponsorshipRevenueMonthly = sponsoredVideosPerMonth * Math.min(ratePerSponsorship, 2_000_000);
     } else if (platform === "tiktok") {
-      // TikTok: Creator Fund (~$0.03 per 1000 views) + sponsorships
       const followers = metrics.subscribers;
-      adRevenueMonthly = (metrics.avgViews * metrics.videosPerMonth * 0.03) / 1000;
+      // Fraction of videos >= 60s (qualify for TikTok Creator Rewards Program 2024)
+      // If duration data wasn't available from Apify, assume 30% as conservative default
+      const longPct = metrics.longVideoPct ?? 0.30;
+
+      // TikTok Creator Rewards Program 2024 RPM (per 1000 views, long-form videos only):
+      //   Base rate:        $0.40 / 1000 views
+      //   High engagement:  up to +$0.50 bonus (engagement drives ad fill rate)
+      //   Short videos (<60s): $0 — ineligible for Creator Rewards
+      const engBonus = Math.min(metrics.engagementRate * 8, 0.50);
+      const rpmLongVideo = 0.40 + engBonus; // $0.40–$0.90 per 1000 views
+
+      const qualifiedViewsMonthly = metrics.avgViews * metrics.videosPerMonth * longPct;
+      adRevenueMonthly = (qualifiedViewsMonthly * rpmLongVideo) / 1000;
+
+      // TikTok sponsorship rates 2024 (per sponsored post):
+      // Industry benchmark: roughly $500-$1000 per 100K followers for standard integrations,
+      // with diminishing per-follower rate at mega-influencer scale.
+      const ratePerPost =
+        followers > 10_000_000 ? followers * 0.003   // ~$30K per 10M followers
+        : followers > 1_000_000 ? followers * 0.005  // ~$5K per 1M followers
+        : followers > 100_000   ? followers * 0.007  // ~$700 per 100K followers
+        : followers * 0.010;                          // ~$100 per 10K followers
+
       const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
-      const ratePerPost = (followers / 10_000) * 10;
-      sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 300_000);
+      sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 400_000);
     } else {
       // X: sponsorship-based (no direct ad revenue)
       const followers = metrics.subscribers;

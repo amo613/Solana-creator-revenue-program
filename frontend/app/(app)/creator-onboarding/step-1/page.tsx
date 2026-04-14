@@ -14,6 +14,7 @@ export default function OnboardingStep1() {
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [category, setCategory] = useState("Lifestyle");
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -24,6 +25,10 @@ export default function OnboardingStep1() {
     }
     if (!/^[a-zA-Z0-9_]+$/.test(handle)) {
       setError("Handle can only contain letters, numbers, and underscores");
+      return;
+    }
+    if (!agreedToTerms) {
+      setError("Please accept the Terms of Service and Privacy Policy to continue");
       return;
     }
 
@@ -160,6 +165,42 @@ export default function OnboardingStep1() {
               </div>
             </div>
 
+            {/* AGB / Privacy checkbox */}
+            <label
+              className="flex items-start gap-3 cursor-pointer group"
+              onClick={() => { setAgreedToTerms((v) => !v); setError(""); }}
+            >
+              <div
+                className="mt-0.5 w-5 h-5 rounded-md flex-shrink-0 flex items-center justify-center transition-all"
+                style={{
+                  background: agreedToTerms ? "rgba(139,92,246,0.25)" : "rgba(0,0,0,0.3)",
+                  border: agreedToTerms ? "1.5px solid rgba(139,92,246,0.7)" : "1.5px solid rgba(255,255,255,0.12)",
+                  boxShadow: agreedToTerms ? "0 0 10px rgba(139,92,246,0.2)" : "none",
+                }}
+              >
+                {agreedToTerms && (
+                  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#8B5CF6" strokeWidth="2.5">
+                    <polyline points="1.5,6 4.5,9 10.5,3"/>
+                  </svg>
+                )}
+              </div>
+              <span className="text-[11px] text-white/40 leading-relaxed group-hover:text-white/55 transition-colors select-none">
+                I have read and agree to the{" "}
+                <a href="/terms" target="_blank" rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-purple-400/70 hover:text-purple-300 transition-colors underline underline-offset-2">
+                  Terms of Service
+                </a>
+                {" "}and the{" "}
+                <a href="/privacy" target="_blank" rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-purple-400/70 hover:text-purple-300 transition-colors underline underline-offset-2">
+                  Privacy Policy
+                </a>
+                . I confirm I am at least 18 years old.
+              </span>
+            </label>
+
             {error && (
               <div className="rounded-xl px-4 py-3 text-sm text-red-400" style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}>
                 {error}
@@ -168,11 +209,11 @@ export default function OnboardingStep1() {
 
             <button
               onClick={handleNext}
-              disabled={saving || !handle || !displayName}
+              disabled={saving || !handle || !displayName || !agreedToTerms}
               className="w-full py-3.5 rounded-xl font-black text-black text-sm tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 background: "linear-gradient(135deg, #8B5CF6, #00f2ff)",
-                boxShadow: handle && displayName && !saving ? "0 0 24px rgba(139,92,246,0.4)" : "none",
+                boxShadow: handle && displayName && agreedToTerms && !saving ? "0 0 24px rgba(139,92,246,0.4)" : "none",
               }}
             >
               {saving ? "Saving…" : "Continue to Step 2 →"}

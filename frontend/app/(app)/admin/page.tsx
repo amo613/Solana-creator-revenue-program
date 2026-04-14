@@ -273,7 +273,7 @@ export default function AdminPage() {
                 </div>
 
                 {/* Stats */}
-                <div className="flex items-center gap-5 lg:gap-6 text-center flex-shrink-0">
+                <div className="flex items-start gap-5 lg:gap-6 text-center flex-shrink-0">
                   {[
                     { label: "Float", value: creator.offeredPct != null ? `${creator.offeredPct}%` : "—" },
                     { label: "Revenue", value: creator.declaredMonthlyRevenueCents ? `$${(Number(creator.declaredMonthlyRevenueCents) / 100).toLocaleString()}` : "—" },
@@ -288,6 +288,32 @@ export default function AdminPage() {
                       )}
                     </div>
                   ))}
+                  {/* Revenue proof files */}
+                  {Array.isArray((creator as any).revenueProofUrls) && (creator as any).revenueProofUrls.length > 0 && (
+                    <div className="text-left">
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">Proofs</div>
+                      <div className="flex flex-col gap-1">
+                        {((creator as any).revenueProofUrls as string[]).map((url: string, i: number) => (
+                          <a
+                            key={i}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1.5 text-[10px] font-semibold transition-colors"
+                            style={{ color: "rgba(0,242,255,0.6)" }}
+                            onMouseEnter={(e) => { (e.currentTarget as HTMLAnchorElement).style.color = "#00f2ff"; }}
+                            onMouseLeave={(e) => { (e.currentTarget as HTMLAnchorElement).style.color = "rgba(0,242,255,0.6)"; }}
+                          >
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                              <polyline points="14 2 14 8 20 8"/>
+                            </svg>
+                            File {i + 1}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions */}

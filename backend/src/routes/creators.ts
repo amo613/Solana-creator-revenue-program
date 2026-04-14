@@ -691,6 +691,7 @@ export async function creatorRoutes(app: FastifyInstance) {
     Params: { id: string };
     Body: {
       declaredMonthlyRevenueCents: number;
+      proofUrls?: string[];
     };
   }>(
     "/:id/revenue",
@@ -698,7 +699,7 @@ export async function creatorRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const { id } = request.params;
-      const { declaredMonthlyRevenueCents } = request.body;
+      const { declaredMonthlyRevenueCents, proofUrls } = request.body;
 
       const creator = await prisma.creator.findUnique({ where: { id } });
       if (!creator) {
@@ -708,11 +709,18 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: "Not your creator profile" });
       }
 
+      const updateData: any = {
+        declaredMonthlyRevenueCents: BigInt(declaredMonthlyRevenueCents),
+      };
+      if (Array.isArray(proofUrls) && proofUrls.length > 0) {
+        updateData.revenueProofUrls = {
+          push: proofUrls,
+        };
+      }
+
       const updated = await prisma.creator.update({
         where: { id },
-        data: {
-          declaredMonthlyRevenueCents: BigInt(declaredMonthlyRevenueCents),
-        },
+        data: updateData,
       });
 
       return updated;
@@ -739,7 +747,13 @@ export async function creatorRoutes(app: FastifyInstance) {
       const key = `revenue-proofs/${id}/${Date.now()}.${ext}`;
       try {
         const uploadUrl = await getPresignedUploadUrl(key, contentType);
-        return { uploadUrl, key };
+        const publicBase = process.env.R2_PUBLIC_URL;
+        const accountId = process.env.R2_ACCOUNT_ID;
+        const bucket = process.env.R2_BUCKET_NAME || "creator-economy-uploads";
+        const publicUrl = publicBase
+          ? `${publicBase}/${key}`
+          : `https://${bucket}.${accountId}.r2.cloudflarestorage.com/${key}`;
+        return { uploadUrl, key, publicUrl };
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         return reply.code(400).send({ error: msg });

@@ -116,6 +116,7 @@ export interface Creator extends CreatorSummary {
   tiktokOpenId?: string | null;
   tiktokHandle?: string | null;
   declaredMonthlyRevenueCents?: string | null;
+  revenueProofUrls?: string[];
   ipoEndAt?: string | null;
   poolStatePda?: string | null;
   raydiumPoolId?: string | null;
@@ -330,6 +331,26 @@ export async function setOfferedPct(creatorId: string, offeredPct: number) {
     method: "POST",
     body: JSON.stringify({ offeredPct }),
   });
+}
+
+export async function saveRevenue(
+  creatorId: string,
+  declaredMonthlyRevenueCents: number,
+  proofUrls?: string[]
+) {
+  return fetchAPI<Creator>(`/api/creators/${creatorId}/revenue`, {
+    method: "POST",
+    body: JSON.stringify({ declaredMonthlyRevenueCents, proofUrls }),
+  });
+}
+
+export async function getRevenueProofUploadUrl(
+  creatorId: string,
+  contentType: string
+): Promise<{ uploadUrl: string; key: string; publicUrl: string }> {
+  return fetchAPI<{ uploadUrl: string; key: string; publicUrl: string }>(
+    `/api/creators/${creatorId}/upload-url?contentType=${encodeURIComponent(contentType)}`
+  );
 }
 
 // Trading
