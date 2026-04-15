@@ -106,7 +106,7 @@ export default function ValuationTool() {
     const v = result.valuation;
     const m = result.metrics;
     const platformLabel = m.platform === "youtube" ? "YouTube" : m.platform === "tiktok" ? "TikTok" : "X";
-    const text = `My ${platformLabel} is valued at ${formatUsd(v.totalValuationUsd)} on @KloutApp\n\nCheck yours →`;
+    const text = `My ${platformLabel} is valued at ${formatUsd(v.totalValuationUsd)} on @KLOUT_Market\n\nCheck yours →`;
     const shareUrl = `${window.location.origin}/value/${encodeURIComponent(m.handle)}?platform=${m.platform}`;
     const xUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(shareUrl)}`;
     window.open(xUrl, "_blank");
