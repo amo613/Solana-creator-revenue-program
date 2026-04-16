@@ -12,6 +12,25 @@ import ValuationTool from "./components/ValuationTool";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
+interface PlatformStats {
+  creatorsListed: number;
+  totalHolders: number;
+  volumeTradedSol: number;
+  activeIpos: number;
+}
+
+async function getPlatformStats(): Promise<PlatformStats> {
+  const fallback = { creatorsListed: 0, totalHolders: 0, volumeTradedSol: 0, activeIpos: 0 };
+  if (!API_BASE) return fallback;
+  try {
+    const res = await fetch(`${API_BASE}/api/platform/stats`, { next: { revalidate: 300 } });
+    if (!res.ok) return fallback;
+    return await res.json();
+  } catch {
+    return fallback;
+  }
+}
+
 async function getLiveIpos(): Promise<CreatorSummary[]> {
   if (!API_BASE) return [];
   try {
@@ -64,7 +83,7 @@ function CreatorAvatar({
 }
 
 export default async function Home() {
-  const liveIpos = await getLiveIpos();
+  const [liveIpos, stats] = await Promise.all([getLiveIpos(), getPlatformStats()]);
 
   return (
     <div className="relative overflow-x-hidden">
@@ -195,15 +214,15 @@ export default async function Home() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
         <div className="glass-panel rounded-3xl border border-white/[0.07] p-8">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 divide-x divide-white/[0.06]">
-            <CounterStat value={47} label="Creators Listed" />
+            <CounterStat value={stats.creatorsListed} label="Creators Listed" />
             <div className="pl-8">
-              <CounterStat value={1240} suffix="+" label="Total Holders" />
+              <CounterStat value={stats.totalHolders} suffix="+" label="Total Holders" />
             </div>
             <div className="pl-8">
-              <CounterStat value={340} prefix="$" suffix="K" label="Volume Traded" />
+              <CounterStat value={Math.round(stats.volumeTradedSol)} suffix=" SOL" label="Volume Traded" />
             </div>
             <div className="pl-8">
-              <CounterStat value={12} label="Active IPOs" />
+              <CounterStat value={stats.activeIpos} label="Active IPOs" />
             </div>
           </div>
         </div>

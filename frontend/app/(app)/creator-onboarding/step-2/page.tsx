@@ -451,6 +451,7 @@ function Step2Content() {
               description="Followers, video views & engagement"
               connected={tiktokConnected}
               onConnect={handleConnectTikTok}
+              comingSoon={true}
               icon={
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V9.15a8.19 8.19 0 004.79 1.54V7.24a4.85 4.85 0 01-1.02-.55z"/>
@@ -702,6 +703,7 @@ function PlatformCard({
   accentGlow,
   connectedLabel,
   stats,
+  comingSoon,
 }: {
   name: string;
   description: string;
@@ -712,6 +714,7 @@ function PlatformCard({
   accentGlow: string;
   connectedLabel: string;
   stats?: ConnectedStats | null;
+  comingSoon?: boolean;
 }) {
   return (
     <div
@@ -748,6 +751,14 @@ function PlatformCard({
                 Connected
               </span>
             )}
+            {!connected && comingSoon && (
+              <span
+                className="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full"
+                style={{ background: "rgba(255,165,0,0.15)", color: "rgba(255,165,0,0.8)" }}
+              >
+                Soon
+              </span>
+            )}
           </div>
           <p className="text-[11px] mt-0.5" style={{ color: connected ? "rgba(0,255,136,0.6)" : "rgba(255,255,255,0.3)" }}>
             {connected ? connectedLabel : description}
@@ -766,16 +777,17 @@ function PlatformCard({
           </div>
         ) : (
           <button
-            onClick={onConnect}
-            className="flex-shrink-0 px-4 py-2 rounded-lg text-[12px] font-black tracking-wide transition-all"
+            onClick={comingSoon ? undefined : onConnect}
+            disabled={comingSoon}
+            className="flex-shrink-0 px-4 py-2 rounded-lg text-[12px] font-black tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
               background: `linear-gradient(135deg, ${accentColor}22, ${accentColor}11)`,
               border: `1px solid ${accentColor}33`,
               color: accentColor,
-              boxShadow: `0 0 12px ${accentGlow}`,
+              boxShadow: comingSoon ? "none" : `0 0 12px ${accentGlow}`,
             }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 0 20px ${accentGlow}`; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 0 12px ${accentGlow}`; }}
+            onMouseEnter={(e) => { if (!comingSoon) (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 0 20px ${accentGlow}`; }}
+            onMouseLeave={(e) => { if (!comingSoon) (e.currentTarget as HTMLButtonElement).style.boxShadow = `0 0 12px ${accentGlow}`; }}
           >
             Connect
           </button>
