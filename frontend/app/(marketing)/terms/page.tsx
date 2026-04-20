@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "AGB — Klout",
+  title: "AGB — Klout-Market",
   robots: { index: false },
 };
 
@@ -31,7 +31,7 @@ export default function TermsPage() {
               §1 Geltungsbereich und Plattformbeschreibung
             </h2>
             <p>
-              Diese AGB gelten für die Nutzung von Klout ("Plattform") und aller
+              Diese AGB gelten für die Nutzung von Klout-Market ("Plattform") und aller
               zugehörigen Dienste. Die Plattform ermöglicht Content Creatorn (YouTuber, Streamer,
               TikToker u.a.), sich wie Unternehmen an einem simulierten Börsenmarkt zu listen.
               Nutzer können Creator-Shares als SPL-Token kaufen und handeln sowie simulierte

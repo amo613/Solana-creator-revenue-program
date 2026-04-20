@@ -828,7 +828,7 @@ export default async function Home() {
       <footer className="border-t border-white/[0.06] mt-4">
         <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-white/20 text-xs">
-            © {new Date().getFullYear()} Klout — Solana Devnet Beta. Alle Token sind wertlos.
+            © {new Date().getFullYear()} Klout-Market — Solana Devnet Beta. Alle Token sind wertlos.
           </p>
           <nav className="flex items-center gap-6 text-xs text-white/25">
             <a href="/terms" className="hover:text-white/50 transition-colors">AGB</a>

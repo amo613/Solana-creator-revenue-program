@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Datenschutzerklärung — Klout",
+  title: "Datenschutzerklärung — Klout-Market",
   robots: { index: false },
 };
 
@@ -11,7 +11,7 @@ export default function PrivacyPage() {
       <div className="max-w-3xl mx-auto px-6 py-20">
         <h1 className="text-3xl font-black text-white mb-2">Datenschutzerklärung</h1>
         <p className="text-white/30 text-sm mb-12">Stand: April 2026</p>
-        <p className="text-white/50 text-sm mb-10">Diese Datenschutzerklärung gilt für Klout (klout.online), eine Plattform zur Investition in Creator-Shares.</p>
+        <p className="text-white/50 text-sm mb-10">Diese Datenschutzerklärung gilt für Klout-Market (klout.online), eine Plattform zur Investition in Creator-Shares.</p>
 
         <div className="space-y-12 text-white/70 text-sm leading-relaxed">
 
