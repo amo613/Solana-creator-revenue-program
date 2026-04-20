@@ -31,7 +31,7 @@ export default function TermsPage() {
               §1 Geltungsbereich und Plattformbeschreibung
             </h2>
             <p>
-              Diese AGB gelten für die Nutzung der Klout-Plattform ("Plattform") und aller
+              Diese AGB gelten für die Nutzung von Klout ("Plattform") und aller
               zugehörigen Dienste. Die Plattform ermöglicht Content Creatorn (YouTuber, Streamer,
               TikToker u.a.), sich wie Unternehmen an einem simulierten Börsenmarkt zu listen.
               Nutzer können Creator-Shares als SPL-Token kaufen und handeln sowie simulierte
