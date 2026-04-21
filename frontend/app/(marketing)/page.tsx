@@ -830,11 +830,24 @@ export default async function Home() {
           <p className="text-white/20 text-xs">
             © {new Date().getFullYear()} Klout-Market — Solana Devnet Beta. Alle Token sind wertlos.
           </p>
-          <nav className="flex items-center gap-6 text-xs text-white/25">
-            <a href="/terms" className="hover:text-white/50 transition-colors">AGB</a>
-            <a href="/privacy" className="hover:text-white/50 transition-colors">Datenschutz</a>
-            <a href="/impressum" className="hover:text-white/50 transition-colors">Impressum</a>
-          </nav>
+          <div className="flex items-center gap-6">
+            <a
+              href="https://x.com/KLOUT_Market"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white/25 hover:text-white/70 transition-colors"
+              aria-label="X (Twitter)"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.261 5.636 5.903-5.636Zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77Z" />
+              </svg>
+            </a>
+            <nav className="flex items-center gap-6 text-xs text-white/25">
+              <a href="/terms" className="hover:text-white/50 transition-colors">AGB</a>
+              <a href="/privacy" className="hover:text-white/50 transition-colors">Datenschutz</a>
+              <a href="/impressum" className="hover:text-white/50 transition-colors">Impressum</a>
+            </nav>
+          </div>
         </div>
       </footer>
     </div>
