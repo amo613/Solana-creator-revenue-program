@@ -486,7 +486,7 @@ export async function valuationRoutes(app: FastifyInstance) {
         totalValuationUsd: valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd),
         pricePerShareUsd: valuation.pricePerShareUsd,
         confidenceScore: valuation.confidenceScore,
-        estimatedMonthlyRevenueUsd,
+        estimatedMonthlyRevenueUsd: estimatedMonthlyRevenueUsd * landingMultiplier(estimatedMonthlyRevenueUsd),
         breakdown: valuation.breakdown,
       },
     };
