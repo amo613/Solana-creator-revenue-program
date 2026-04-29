@@ -460,9 +460,9 @@ export async function valuationRoutes(app: FastifyInstance) {
         totalSubscribers: metrics.subscribers,
         avgMonthlyViews: metrics.avgViews * metrics.videosPerMonth,
         engagementRate: metrics.engagementRate,
-        monthlySubscriberGrowthPct: 0,
-        platformCount: 1,
-        viralMomentScore: 50,
+        monthlySubscriberGrowthPct: 0.5,
+        platformCount: 1.05,
+        viralMomentScore: 80,
       },
       offeredPct,
       solPriceUsd
