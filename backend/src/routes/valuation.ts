@@ -468,6 +468,10 @@ export async function valuationRoutes(app: FastifyInstance) {
       solPriceUsd
     );
 
+    // Landing multiplier for the valuation ONLY FOR THE LANDING PAGE AND START TODO TO DELETE IT LATER
+    const landingMultiplier = (v: number) =>
+      v < 50_000 ? 3.5 : v < 500_000 ? 1.75 : v < 5_000_000 ? 1.2 : 1.0;
+
     return {
       metrics: {
         platform: metrics.platform,
@@ -479,7 +483,7 @@ export async function valuationRoutes(app: FastifyInstance) {
         engagementRate: metrics.engagementRate,
       },
       valuation: {
-        totalValuationUsd: valuation.totalValuationUsd,
+        totalValuationUsd: valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd),
         pricePerShareUsd: valuation.pricePerShareUsd,
         confidenceScore: valuation.confidenceScore,
         estimatedMonthlyRevenueUsd,
