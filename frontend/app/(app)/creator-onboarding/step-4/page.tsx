@@ -133,8 +133,10 @@ export default function OnboardingStep4() {
 
   const totalSupply = 1_000_000_000;
   const offeredPct: number = onboarding.offeredPct ?? 20;
+  const ammPoolReservePct = 5;
   const offeredShares = Math.floor(totalSupply * (offeredPct / 100));
-  const retainedShares = totalSupply - offeredShares;
+  const ammPoolReserve = Math.floor(totalSupply * (ammPoolReservePct / 100)); // always 50M
+  const vestingShares = totalSupply - offeredShares - ammPoolReserve;
 
   const reviewRows = [
     { label: "Handle", value: `@${onboarding.handle}`, mono: true },
@@ -143,7 +145,8 @@ export default function OnboardingStep4() {
     { label: "Monthly Revenue", value: `$${((onboarding.monthlyRevenueCents || 0) / 100).toLocaleString()}` },
     { label: "Float Offered", value: `${offeredPct}%`, accent: "#00f2ff" },
     { label: "Investor Shares", value: formatNumber(offeredShares), accent: "#00f2ff" },
-    { label: "Creator Treasury", value: formatNumber(retainedShares) },
+    { label: "AMM Pool Reserve", value: formatNumber(ammPoolReserve), accent: "#8B5CF6" },
+    { label: "Vesting Account (Locked)", value: formatNumber(vestingShares) },
     { label: "Total Supply", value: "1,000,000,000" },
   ];
 
@@ -190,18 +193,26 @@ export default function OnboardingStep4() {
           {/* Distribution mini-bar */}
           <div className="rounded-xl px-4 py-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
             <div className="text-[9px] font-bold uppercase tracking-widest text-white/20 mb-2">Distribution</div>
-            <div className="flex rounded-md overflow-hidden h-3">
+            <div className="flex rounded-md overflow-hidden h-3 gap-[1px]">
               <div
                 style={{
-                  width: `${onboarding.offeredPct}%`,
+                  width: `${offeredPct}%`,
                   background: "linear-gradient(90deg, #8B5CF6, #00f2ff)",
+                }}
+              />
+              <div
+                style={{
+                  width: `${ammPoolReservePct}%`,
+                  background: "#8B5CF6",
+                  opacity: 0.6,
                 }}
               />
               <div className="flex-1" style={{ background: "rgba(255,255,255,0.08)" }} />
             </div>
             <div className="flex justify-between text-[10px] font-mono text-white/25 mt-1.5">
-              <span style={{ color: "#00f2ff" }}>{onboarding.offeredPct}% investors</span>
-              <span>{100 - onboarding.offeredPct}% creator</span>
+              <span style={{ color: "#00f2ff" }}>{offeredPct}% investors</span>
+              <span style={{ color: "#8B5CF6" }}>{ammPoolReservePct}% AMM pool</span>
+              <span>{100 - offeredPct - ammPoolReservePct}% vesting</span>
             </div>
           </div>
 

@@ -70,11 +70,22 @@ pub fn handler(ctx: Context<ActivateAmm>) -> Result<()> {
         .checked_sub(rent_exempt_min)
         .ok_or(MarketError::MathOverflow)?;
 
+    // Snapshot presale price before mutable borrow of pool_state.
+    let presale_price = ctx.accounts.pool_state.presale_price_lamports;
+
+    // Set virtual SOL reserves so that initial AMM price = presale price.
+    // v_sol / v_tok = presale_price_lamports → price continuity at AMM activation.
+    let v_tok = INITIAL_VIRTUAL_TOKEN_RESERVES;
+    let v_sol_u128 = (presale_price as u128)
+        .checked_mul(v_tok as u128)
+        .ok_or(MarketError::MathOverflow)?;
+    require!(v_sol_u128 <= u64::MAX as u128, MarketError::MathOverflow);
+
     let pool = &mut ctx.accounts.pool_state;
     pool.real_token_reserves = token_balance;
     pool.real_sol_reserves = sol_liquidity;
-    pool.virtual_token_reserves = INITIAL_VIRTUAL_TOKEN_RESERVES;
-    pool.virtual_sol_reserves = INITIAL_VIRTUAL_SOL_RESERVES;
+    pool.virtual_token_reserves = v_tok;
+    pool.virtual_sol_reserves = v_sol_u128 as u64;
     pool.amm_live = true;
 
     emit!(AmmActivatedEvent {

@@ -92,6 +92,12 @@ function Step2Content() {
             if (extra > 0) setExtraRevenue(String(Math.round(extra / 100)));
           }
 
+          // Pre-fill avatar if already uploaded
+          if (creator.avatarUrl) {
+            setAvatarPreview(creator.avatarUrl);
+            setUploadState("done");
+          }
+
           // Pre-fill already-uploaded proof files
           if (creator.revenueProofUrls && creator.revenueProofUrls.length > 0) {
             setProofFiles(creator.revenueProofUrls.map((url) => ({

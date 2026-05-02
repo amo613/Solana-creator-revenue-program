@@ -3,7 +3,6 @@ pub const POOL_STATE_SEED: &[u8] = b"pool_state_v2";
 pub const POOL_VAULT_SEED: &[u8] = b"pool_vault_v2";
 
 pub const INITIAL_VIRTUAL_TOKEN_RESERVES: u64 = 1_073_000_000;
-pub const INITIAL_VIRTUAL_SOL_RESERVES: u64 = 30_000_000_000; // 30 SOL in lamports
 pub const TOKEN_DECIMAL: u8 = 0;
 
 // Presale SOL distribution (must sum to 10_000)

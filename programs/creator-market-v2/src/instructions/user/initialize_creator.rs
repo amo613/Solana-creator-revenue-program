@@ -122,7 +122,7 @@ pub fn handler(
     pool.presale_end_ts = presale_end_ts;
     pool.presale_complete = false;
     pool.virtual_token_reserves = INITIAL_VIRTUAL_TOKEN_RESERVES;
-    pool.virtual_sol_reserves = INITIAL_VIRTUAL_SOL_RESERVES;
+    pool.virtual_sol_reserves = 0; // overwritten by activate_amm using presale price
     pool.real_token_reserves = 0;
     pool.real_sol_reserves = 0;
     pool.token_total_supply = total;

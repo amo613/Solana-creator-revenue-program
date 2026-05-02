@@ -28,16 +28,15 @@ pub fn handler(ctx: Context<GetSpotPrice>) -> Result<u64> {
             .ok_or(MarketError::MathOverflow)?);
     }
 
-    // Guard: token reserves must be non-zero before AMM path (transient window between
-    // end_presale and activate_amm would otherwise cause division by zero)
-    require!(state.real_token_reserves > 0, MarketError::DivisionByZero);
+    // Guard: virtual token reserves must be non-zero
+    require!(state.virtual_token_reserves > 0, MarketError::DivisionByZero);
 
-    // AMM spot price: lamports per share × 1_000_000 for precision
+    // AMM spot price from virtual reserves — matches the price used by buy/sell
     let price = state
-        .real_sol_reserves
+        .virtual_sol_reserves
         .checked_mul(1_000_000)
         .ok_or(MarketError::MathOverflow)?
-        .checked_div(state.real_token_reserves)
+        .checked_div(state.virtual_token_reserves)
         .ok_or(MarketError::DivisionByZero)?;
 
     Ok(price)

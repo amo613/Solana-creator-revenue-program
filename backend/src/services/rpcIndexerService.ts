@@ -147,7 +147,7 @@ export async function syncRecentTradesFromRpc(mint: string) {
           }
         }
         const isSell = change.post < change.pre;
-        if (solAmountRaw === 0 && !isSell) continue;
+        if (solAmountRaw === 0) continue;
 
         candidates.push({ owner, change, solAmountRaw });
       }
