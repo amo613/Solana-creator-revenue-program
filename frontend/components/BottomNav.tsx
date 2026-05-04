@@ -85,7 +85,7 @@ export default function BottomNav() {
                         backdropFilter: "blur(28px)",
                         WebkitBackdropFilter: "blur(28px)",
                         border: "1px solid rgba(255,255,255,0.1)",
-                        boxShadow: "0 -8px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,242,255,0.05), inset 0 1px 0 rgba(255,255,255,0.05)",
+                        boxShadow: "0 -8px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(210,255,58,0.05), inset 0 1px 0 rgba(255,255,255,0.05)",
                     }}
                 >
                     {/* Drag indicator */}
@@ -97,7 +97,7 @@ export default function BottomNav() {
                         {moreLinks.map((link) => {
                             const isActive = link.href && (pathname === link.href || pathname?.startsWith(link.href + "/"));
                             const sharedClass = `flex items-center gap-3 px-4 py-3.5 rounded-xl transition-all duration-150 ${
-                                isActive ? "bg-neon-cyan/5" : "active:bg-white/5"
+                                isActive ? "bg-neon-lime/5" : "active:bg-white/5"
                             }`;
                             const inner = (
                                 <>
@@ -105,7 +105,7 @@ export default function BottomNav() {
                                         className="material-symbols-outlined text-[22px] transition-all"
                                         style={
                                             isActive
-                                                ? { color: "#00f2ff", filter: "drop-shadow(0 0 6px rgba(0,242,255,0.7))" }
+                                                ? { color: "#d2ff3a", filter: "drop-shadow(0 0 6px rgba(210,255,58,0.7))" }
                                                 : { color: "#6B7280" }
                                         }
                                     >
@@ -113,14 +113,14 @@ export default function BottomNav() {
                                     </span>
                                     <span
                                         className="text-[14px] font-medium"
-                                        style={{ color: isActive ? "#00f2ff" : "#9CA3AF" }}
+                                        style={{ color: isActive ? "#d2ff3a" : "#9CA3AF" }}
                                     >
                                         {link.label}
                                     </span>
                                     {isActive && (
                                         <span
                                             className="ml-auto w-1.5 h-1.5 rounded-full"
-                                            style={{ background: "#00f2ff", boxShadow: "0 0 6px #00f2ff" }}
+                                            style={{ background: "#d2ff3a", boxShadow: "0 0 6px #d2ff3a" }}
                                         />
                                     )}
                                 </>
@@ -179,8 +179,8 @@ export default function BottomNav() {
                                     className="absolute top-0 left-1/2 -translate-x-1/2 h-[2px] rounded-full transition-all duration-300"
                                     style={{
                                         width: isActive ? 32 : 0,
-                                        background: "linear-gradient(90deg, transparent, #00f2ff, transparent)",
-                                        boxShadow: isActive ? "0 0 8px rgba(0,242,255,0.8)" : "none",
+                                        background: "linear-gradient(90deg, transparent, #d2ff3a, transparent)",
+                                        boxShadow: isActive ? "0 0 8px rgba(210,255,58,0.8)" : "none",
                                     }}
                                 />
 
@@ -189,8 +189,8 @@ export default function BottomNav() {
                                     style={
                                         isActive
                                             ? {
-                                                  color: "#00f2ff",
-                                                  filter: "drop-shadow(0 0 8px rgba(0,242,255,0.75))",
+                                                  color: "#d2ff3a",
+                                                  filter: "drop-shadow(0 0 8px rgba(210,255,58,0.75))",
                                               }
                                             : { color: "#4B5563" }
                                     }
@@ -199,7 +199,7 @@ export default function BottomNav() {
                                 </span>
                                 <span
                                     className="text-[10px] font-medium tracking-wide transition-colors duration-200"
-                                    style={{ color: isActive ? "#00f2ff" : "#4B5563" }}
+                                    style={{ color: isActive ? "#d2ff3a" : "#4B5563" }}
                                 >
                                     {link.label}
                                 </span>

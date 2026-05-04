@@ -38,17 +38,17 @@ function StepIndicator({ current }: { current: string }) {
               <div
                 className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black mb-1"
                 style={{
-                  background: done ? "rgba(0,255,136,0.15)" : active ? "rgba(0,242,255,0.15)" : "rgba(255,255,255,0.04)",
-                  border: done ? "1px solid rgba(0,255,136,0.4)" : active ? "1px solid rgba(0,242,255,0.5)" : "1px solid rgba(255,255,255,0.08)",
-                  boxShadow: active ? "0 0 12px rgba(0,242,255,0.25)" : "none",
-                  color: done ? "#00ff88" : active ? "#00f2ff" : "rgba(255,255,255,0.2)",
+                  background: done ? "rgba(210,255,58,0.12)" : active ? "rgba(210,255,58,0.15)" : "rgba(255,255,255,0.04)",
+                  border: done ? "1px solid rgba(210,255,58,0.35)" : active ? "1px solid rgba(210,255,58,0.6)" : "1px solid rgba(255,255,255,0.08)",
+                  boxShadow: active ? "0 0 12px rgba(210,255,58,0.2)" : "none",
+                  color: done ? "#d2ff3a" : active ? "#d2ff3a" : "rgba(255,255,255,0.2)",
                 }}
               >
                 {done ? "✓" : i + 1}
               </div>
               <span
                 className="text-[9px] font-bold uppercase tracking-widest leading-tight text-center"
-                style={{ color: done ? "#00ff8870" : active ? "#00f2ff90" : "rgba(255,255,255,0.2)" }}
+                style={{ color: done ? "rgba(210,255,58,0.5)" : active ? "rgba(210,255,58,0.8)" : "rgba(255,255,255,0.2)" }}
               >
                 {step.label}
               </span>
@@ -56,7 +56,7 @@ function StepIndicator({ current }: { current: string }) {
             {i < steps.length - 1 && (
               <div
                 className="h-px flex-1 mx-1 mb-4 rounded-full"
-                style={{ background: done ? "rgba(0,255,136,0.35)" : "rgba(255,255,255,0.06)" }}
+                style={{ background: done ? "rgba(210,255,58,0.3)" : "rgba(255,255,255,0.06)" }}
               />
             )}
           </div>
@@ -221,20 +221,20 @@ export default function CreatorDashboardPage() {
       {/* Page header */}
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-1">
-          <div className="w-1 h-7 rounded-full" style={{ background: "linear-gradient(180deg, #8B5CF6, #00f2ff)", boxShadow: "0 0 12px rgba(139,92,246,0.4)" }} />
-          <h1 className="text-2xl font-black tracking-tight logo-shimmer">Creator Dashboard</h1>
+          <div className="w-1 h-7 rounded-full" style={{ background: "linear-gradient(180deg, #d2ff3a, rgba(210,255,58,0.3))", boxShadow: "0 0 12px rgba(210,255,58,0.25)" }} />
+          <h1 className="text-2xl font-black tracking-tight text-white">Creator Dashboard</h1>
         </div>
         <p className="text-white/30 text-sm ml-4">Verification &amp; IPO Control Panel</p>
       </div>
 
       {/* Identity card */}
       <div className="rounded-2xl p-5 mb-5 relative overflow-hidden"
-        style={{ background: "rgba(12,12,24,0.9)", border: "1px solid rgba(139,92,246,0.18)" }}>
+        style={{ background: "rgba(12,12,24,0.9)", border: "1px solid rgba(210,255,58,0.12)" }}>
         <div className="absolute inset-0 pointer-events-none"
-          style={{ background: "radial-gradient(ellipse at top left, rgba(139,92,246,0.08) 0%, transparent 60%)" }} />
+          style={{ background: "radial-gradient(ellipse at top left, rgba(210,255,58,0.05) 0%, transparent 60%)" }} />
         <div className="relative z-10 flex items-center gap-4 mb-5">
           <div className="w-14 h-14 rounded-full p-[2px] flex-shrink-0"
-            style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}>
+            style={{ background: "linear-gradient(135deg, #8B5CF6, #d2ff3a)" }}>
             <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
               {creator.avatarUrl ? (
                 <Image
@@ -258,8 +258,8 @@ export default function CreatorDashboardPage() {
           </div>
           <Link
             href={`/creators/${encodeURIComponent(creator.handle ?? "")}`}
-            className="text-[11px] px-3 py-1.5 rounded-lg font-medium transition-all text-neon-cyan/60 hover:text-neon-cyan flex-shrink-0"
-            style={{ background: "rgba(0,242,255,0.05)", border: "1px solid rgba(0,242,255,0.12)" }}
+            className="text-[11px] px-3 py-1.5 rounded-lg font-medium transition-all flex-shrink-0"
+            style={{ background: "rgba(210,255,58,0.06)", border: "1px solid rgba(210,255,58,0.15)", color: "rgba(210,255,58,0.7)" }}
           >
             View Profile ↗
           </Link>
@@ -275,7 +275,7 @@ export default function CreatorDashboardPage() {
       <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
         <div className="px-5 py-4 flex items-center gap-2 border-b border-white/[0.06]"
           style={{ background: "rgba(0,0,0,0.3)" }}>
-          <div className="w-1.5 h-4 rounded-full" style={{ background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6" }} />
+          <div className="w-1.5 h-4 rounded-full" style={{ background: "#d2ff3a", boxShadow: "0 0 8px rgba(210,255,58,0.5)" }} />
           <span className="font-bold text-sm text-white tracking-tight">Next Steps</span>
         </div>
 
@@ -289,8 +289,8 @@ export default function CreatorDashboardPage() {
 
           {showCreateToken && (
             <div className="rounded-xl p-4 space-y-3"
-              style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.12)" }}>
-              <p className="text-neon-cyan/80 font-semibold text-sm">Create your Token</p>
+              style={{ background: "rgba(210,255,58,0.04)", border: "1px solid rgba(210,255,58,0.12)" }}>
+              <p className="font-semibold text-sm" style={{ color: "var(--lime)" }}>Create your Token</p>
               <p className="text-white/30 text-xs">Mint your SPL Token-2022 on Solana. 1,000,000,000 shares will be created.</p>
               <button onClick={handleCreateToken} disabled={actionLoading !== null} className="btn-primary w-full">
                 {actionLoading === "create-token" ? "Creating…" : "Create Token"}
@@ -418,12 +418,12 @@ export default function CreatorDashboardPage() {
 
       {/* ── Fee Earnings ────────────────────────────────────────────────────── */}
       {creatorExists && (
-        <div className="rounded-2xl mt-6 p-5 relative overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(0,242,255,0.1)" }}>
+        <div className="rounded-2xl mt-6 p-5 relative overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(210,255,58,0.1)" }}>
           {/* Corner glow */}
-          <div className="absolute -top-6 -right-6 w-24 h-24 rounded-full bg-neon-cyan/10 blur-2xl pointer-events-none" />
+          <div className="absolute -top-6 -right-6 w-24 h-24 rounded-full blur-2xl pointer-events-none" style={{ background: "rgba(210,255,58,0.06)" }} />
           <div className="relative z-10">
             <div className="flex items-center gap-2 mb-4">
-              <span className="material-symbols-outlined text-[18px] text-neon-cyan/70">payments</span>
+              <span className="material-symbols-outlined text-[18px]" style={{ color: "rgba(210,255,58,0.6)" }}>payments</span>
               <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Fee Earnings</span>
             </div>
 
@@ -432,10 +432,10 @@ export default function CreatorDashboardPage() {
               {/* IPO Proceeds */}
               <div
                 className="rounded-xl p-3.5 relative overflow-hidden group cursor-default"
-                style={{ background: "rgba(0,242,255,0.04)", border: "1px solid rgba(0,242,255,0.15)" }}
+                style={{ background: "rgba(210,255,58,0.04)", border: "1px solid rgba(210,255,58,0.15)" }}
                 title="You received 95% of all IPO presale proceeds. Platform kept 2.5%, and 2.5% seeded your Raydium pool."
               >
-                <p className="text-[10px] font-bold uppercase tracking-widest text-neon-cyan/50 mb-1">IPO Proceeds</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest mb-1" style={{ color: "rgba(210,255,58,0.5)" }}>IPO Proceeds</p>
                 <p className="text-lg font-bold font-mono text-white">
                   {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
                     : animatedIpo !== null ? `${animatedIpo.toFixed(4)} SOL` : "— SOL"}
@@ -472,9 +472,9 @@ export default function CreatorDashboardPage() {
               {/* Total */}
               <div
                 className="rounded-xl p-3.5 relative overflow-hidden"
-                style={{ background: "rgba(12,12,24,0.8)", border: "1px solid transparent", backgroundClip: "padding-box", boxShadow: "0 0 0 1px rgba(0,242,255,0.2), 0 0 20px rgba(0,242,255,0.04)" }}
+                style={{ background: "rgba(12,12,24,0.8)", boxShadow: "0 0 0 1px rgba(210,255,58,0.2), 0 0 20px rgba(210,255,58,0.04)" }}
               >
-                <div className="absolute -top-3 -right-3 w-12 h-12 rounded-full bg-neon-cyan/10 blur-xl pointer-events-none" />
+                <div className="absolute -top-3 -right-3 w-12 h-12 rounded-full blur-xl pointer-events-none" style={{ background: "rgba(210,255,58,0.08)" }} />
                 <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Total Earned</p>
                 <p className="text-xl font-bold font-mono text-white">
                   {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
@@ -495,12 +495,12 @@ export default function CreatorDashboardPage() {
                     className="h-full rounded-full transition-all duration-700 ease-out"
                     style={{
                       width: `${(earnings.ipoEarnedSol / earnings.totalEarnedSol) * 100}%`,
-                      background: "linear-gradient(90deg, #00f2ff, #8B5CF6)",
+                      background: "linear-gradient(90deg, #d2ff3a, #8B5CF6)",
                     }}
                   />
                 </div>
                 <div className="flex items-center gap-4 text-[10px] text-white/30">
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#00f2ff" }} />IPO</span>
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#d2ff3a" }} />IPO</span>
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#8B5CF6" }} />Trading Fees</span>
                 </div>
               </div>
@@ -631,9 +631,9 @@ export default function CreatorDashboardPage() {
         </div>
 
         {/* ── Community Links ─────────────────────────────────────────────────── */}
-        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(0,242,255,0.15)" }}>
+        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(210,255,58,0.12)" }}>
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#00f2ff", boxShadow: "0 0 8px #00f2ff", display: "inline-block" }} />
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#d2ff3a", boxShadow: "0 0 8px rgba(210,255,58,0.5)", display: "inline-block" }} />
             <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Community Links</span>
           </div>
           <div className="p-5 space-y-3">
@@ -721,7 +721,7 @@ export default function CreatorDashboardPage() {
                 }
               }}
               className="w-full py-2.5 rounded-lg text-sm font-bold transition-all disabled:opacity-40"
-              style={{ background: "rgba(0,242,255,0.1)", border: "1px solid rgba(0,242,255,0.3)", color: "#00f2ff" }}
+              style={{ background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.25)", color: "#d2ff3a" }}
             >
               {commSaving ? "Saving…" : "Save Community Links"}
             </button>

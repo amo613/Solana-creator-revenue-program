@@ -1,51 +1,60 @@
 const STEP_LABELS = ["Profile", "Socials", "IPO Config", "Review"];
 
-interface Props {
-  currentStep: number;
-}
+interface Props { currentStep: number; }
 
 export default function OnboardingProgressBar({ currentStep }: Props) {
   return (
-    <div className="mb-10">
-      <div className="flex items-center">
+    <div style={{ marginBottom: 40 }}>
+      <div style={{ display: "flex", alignItems: "center" }}>
         {[1, 2, 3, 4].map((s) => {
           const done = s < currentStep;
           const active = s === currentStep;
-          const accent = done ? "#00ff88" : active ? "#00f2ff" : "rgba(255,255,255,0.1)";
-          const labelColor = done ? "#00ff8870" : active ? "#00f2ff90" : "rgba(255,255,255,0.2)";
-
           return (
-            <div key={s} className="flex items-center flex-1">
-              <div className="flex flex-col items-center">
-                <div
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black mb-1.5"
-                  style={{
-                    background: done ? "rgba(0,255,136,0.12)" : active ? "rgba(0,242,255,0.12)" : "rgba(255,255,255,0.03)",
-                    border: `1px solid ${accent}`,
-                    boxShadow: active ? `0 0 14px ${accent}50` : "none",
-                    color: done ? "#00ff88" : active ? "#00f2ff" : "rgba(255,255,255,0.2)",
-                  }}
-                >
+            <div key={s} style={{ display: "flex", alignItems: "center", flex: 1 }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <div style={{
+                  width: 32, height: 32, borderRadius: "50%",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 11, fontWeight: 700, fontFamily: "var(--font-mono)",
+                  marginBottom: 6,
+                  background: done
+                    ? "rgba(210,255,58,0.1)"
+                    : active
+                    ? "rgba(210,255,58,0.12)"
+                    : "var(--bg-2)",
+                  border: done
+                    ? "1px solid rgba(210,255,58,0.3)"
+                    : active
+                    ? "1.5px solid var(--lime)"
+                    : "1px solid var(--line-2)",
+                  color: done || active ? "var(--lime)" : "var(--ink-3)",
+                  boxShadow: active ? "0 0 14px rgba(210,255,58,0.2)" : "none",
+                }}>
                   {done ? (
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <path d="M2 6l3 3 5-5" stroke="#00ff88" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M2 6l3 3 5-5" stroke="#d2ff3a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   ) : s}
                 </div>
-                <span className="text-[9px] font-bold uppercase tracking-widest whitespace-nowrap" style={{ color: labelColor }}>
+                <span style={{
+                  fontSize: 9, fontWeight: 700, textTransform: "uppercase",
+                  letterSpacing: "0.12em", fontFamily: "var(--font-mono)",
+                  color: done
+                    ? "rgba(210,255,58,0.45)"
+                    : active
+                    ? "var(--lime)"
+                    : "var(--ink-3)",
+                  whiteSpace: "nowrap",
+                }}>
                   {STEP_LABELS[s - 1]}
                 </span>
               </div>
-
               {s < 4 && (
-                <div
-                  className="flex-1 h-px mx-2 mb-5 rounded-full"
-                  style={{
-                    background: done
-                      ? "linear-gradient(90deg, rgba(0,255,136,0.5), rgba(0,242,255,0.2))"
-                      : "rgba(255,255,255,0.06)",
-                  }}
-                />
+                <div style={{
+                  flex: 1, height: 1, margin: "0 8px", marginBottom: 20,
+                  background: done ? "rgba(210,255,58,0.3)" : "var(--line-1)",
+                  borderRadius: 2,
+                }} />
               )}
             </div>
           );

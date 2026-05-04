@@ -253,7 +253,7 @@ export interface TradeHistoryData {
   count: number;
 }
 
-export function useTradeHistory(mint: string | null) {
+export function useTradeHistory(mint: string | null, refreshKey?: number) {
   const [data, setData] = useState<TradeHistoryData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -289,7 +289,7 @@ export function useTradeHistory(mint: string | null) {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [mint]);
+  }, [mint, refreshKey]);
 
   return { data, loading };
 }

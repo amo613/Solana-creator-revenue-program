@@ -17,13 +17,13 @@ const EVENT_CONFIG: Record<
     ActivityEvent["type"],
     { icon: string; badgeClass: string; badgeText: string }
 > = {
-    BUY:             { icon: "▲", badgeClass: "badge-neon-buy",      badgeText: "BUY"      },
-    SELL:            { icon: "▼", badgeClass: "badge-neon-sell",     badgeText: "SELL"     },
-    PRESALE_BUY:     { icon: "⚡", badgeClass: "badge-neon-presale",  badgeText: "PRESALE"  },
-    IPO_LAUNCHED:    { icon: "🚀", badgeClass: "badge-neon-ipo",      badgeText: "IPO"      },
-    DIVIDEND_FUNDED: { icon: "💎", badgeClass: "badge-neon-dividend", badgeText: "DIVIDEND" },
-    NEW_CREATOR:     { icon: "✨", badgeClass: "badge-neon-new",      badgeText: "NEW"      },
-    ANNOUNCEMENT:    { icon: "📢", badgeClass: "badge-neon-announce", badgeText: "UPDATE"   },
+    BUY:             { icon: "↑", badgeClass: "badge-neon-buy",      badgeText: "BUY"      },
+    SELL:            { icon: "↓", badgeClass: "badge-neon-sell",     badgeText: "SELL"     },
+    PRESALE_BUY:     { icon: "◆", badgeClass: "badge-neon-presale",  badgeText: "PRESALE"  },
+    IPO_LAUNCHED:    { icon: "◉", badgeClass: "badge-neon-ipo",      badgeText: "IPO"      },
+    DIVIDEND_FUNDED: { icon: "◎", badgeClass: "badge-neon-dividend", badgeText: "DIV"      },
+    NEW_CREATOR:     { icon: "+", badgeClass: "badge-neon-new",      badgeText: "NEW"      },
+    ANNOUNCEMENT:    { icon: "●", badgeClass: "badge-neon-announce", badgeText: "UPDATE"   },
 };
 
 function timeAgo(ts: number): string {
@@ -228,8 +228,14 @@ export default function ActivityTicker() {
     return (
         <div className={`activity-ticker-bar ${glowClass}`}>
             {/* LIVE / INDEX label */}
-            <div className="activity-ticker-live">
-                <span className={`activity-ticker-dot ${connected ? "connected" : "disconnected"}`} />
+            <div
+                className="activity-ticker-live"
+                style={{ color: mode === "indices" ? "#a78bfa" : "var(--lime)" }}
+            >
+                <span
+                    className={`activity-ticker-dot ${connected ? "connected" : "disconnected"}`}
+                    style={mode === "indices" ? { background: "#a78bfa", boxShadow: "0 0 6px rgba(139,92,246,0.7)" } : undefined}
+                />
                 <span>{mode === "indices" ? "INDEX" : "LIVE"}</span>
             </div>
 
@@ -247,7 +253,7 @@ export default function ActivityTicker() {
                                             key={i}
                                             className={`activity-ticker-item${isFlashing ? " ticker-flash" : ""}`}
                                         >
-                                            <span className="activity-ticker-sep" />
+                                            <span className="activity-ticker-sep">·</span>
                                             <span className={`activity-ticker-badge ${cfg.badgeClass}`}>
                                                 {cfg.icon} {cfg.badgeText}
                                             </span>
@@ -272,18 +278,18 @@ export default function ActivityTicker() {
                                         className="activity-ticker-item"
                                         style={{ textDecoration: "none" }}
                                     >
-                                        <span className="activity-ticker-sep" />
+                                        <span className="activity-ticker-sep">·</span>
                                         <span className="activity-ticker-badge badge-neon-index">
-                                            📊 {idx.category}
+                                            {idx.category}
                                         </span>
                                         <span
                                             className="activity-ticker-text"
-                                            style={{ color: idx.changePct24h >= 0 ? "#4ade80" : "#f87171", fontVariantNumeric: "tabular-nums" }}
+                                            style={{ color: idx.changePct24h >= 0 ? "var(--up)" : "var(--down)", fontVariantNumeric: "tabular-nums" }}
                                         >
                                             {idx.changePct24h >= 0 ? "+" : ""}{idx.changePct24h.toFixed(1)}%
                                         </span>
                                         <span className="activity-ticker-time">
-                                            {idx.creatorCount} creator{idx.creatorCount !== 1 ? "s" : ""}
+                                            {idx.creatorCount}cr
                                         </span>
                                     </Link>
                                 ))}

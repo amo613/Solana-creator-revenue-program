@@ -1137,7 +1137,7 @@ export async function creatorRoutes(app: FastifyInstance) {
 
       const now = Math.floor(Date.now() / 1000);
       const startTs = now;
-      const endTs = startTs + (durationSeconds || 2 * 60);
+      const endTs = startTs + (durationSeconds || 7 * 24 * 60 * 60); // 7 days presale window (same as manual default)
 
       try {
         const result = await launchIpoV2(creator.walletAddress, startTs, endTs);

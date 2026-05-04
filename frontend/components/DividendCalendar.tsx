@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { CalendarRound } from "@/lib/api";
 
@@ -32,6 +32,23 @@ export default function DividendCalendar({ rounds, loading }: DividendCalendarPr
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+
+  // When rounds load, jump to the month with the nearest event
+  useEffect(() => {
+    if (rounds.length === 0) return;
+    const allDates = rounds.flatMap((r) =>
+      [r.claimStartAt, r.fundedAt, r.periodStart, r.claimEndAt].filter(Boolean) as string[]
+    ).map((d) => new Date(d));
+    if (allDates.length === 0) return;
+    // Prefer the closest future date; fall back to the most recent past date
+    const future = allDates.filter((d) => d >= now).sort((a, b) => a.getTime() - b.getTime());
+    const target = future.length > 0 ? future[0] : allDates.sort((a, b) => b.getTime() - a.getTime())[0];
+    setViewMonth(target.getMonth());
+    setViewYear(target.getFullYear());
+    setSelectedDay(null);
+  // Only run when rounds data first arrives (length change)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rounds.length]);
 
   // Build map: day number -> rounds that fall on that day (using claimStartAt or periodStart)
   const dayRoundMap = useMemo(() => {

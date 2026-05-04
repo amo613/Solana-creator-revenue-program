@@ -20,48 +20,30 @@ export default function OnboardingStep4() {
 
   useEffect(() => {
     const stored = localStorage.getItem("onboarding");
-    if (!stored) {
-      router.push("/creator-onboarding/step-1");
-      return;
-    }
+    if (!stored) { router.push("/creator-onboarding/step-1"); return; }
     let parsed: any;
-    try {
-      parsed = JSON.parse(stored);
-    } catch {
-      router.push("/creator-onboarding/step-1");
-      return;
-    }
+    try { parsed = JSON.parse(stored); } catch { router.push("/creator-onboarding/step-1"); return; }
     setOnboarding(parsed);
 
-    // Fetch valuation if we have a creatorId
     if (parsed.creatorId) {
       api.getValuation(parsed.creatorId)
         .then((data: any) => setValuation(data?.valuation ?? null))
-        .catch(() => {/* valuation is optional, ignore errors */});
+        .catch(() => {});
     }
   }, [router]);
 
   async function handleSubmit() {
     if (!onboarding) return;
-    if (!onboarding.creatorId) {
-      setError("Session expired. Please restart onboarding.");
-      return;
-    }
-    if (!onboarding.offeredPct) {
-      setError("Float percentage is missing. Please go back to step 3.");
-      return;
-    }
+    if (!onboarding.creatorId) { setError("Session expired. Please restart onboarding."); return; }
+    if (!onboarding.offeredPct) { setError("Float percentage is missing. Please go back to step 3."); return; }
     setSubmitting(true);
     setError("");
-
     try {
       await api.setOfferedPct(onboarding.creatorId, onboarding.offeredPct);
       localStorage.removeItem("onboarding");
       await refetchCreator();
       setSuccess(true);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("Creator registration failed:", msg);
       setError("Registration failed. Please try again or contact support.");
     } finally {
       setSubmitting(false);
@@ -71,58 +53,51 @@ export default function OnboardingStep4() {
   /* ── Success screen ── */
   if (success) {
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="glass-panel rounded-2xl overflow-hidden text-center" style={{ border: "1px solid rgba(0,255,136,0.2)" }}>
-          {/* Green top accent */}
-          <div className="h-[2px] w-full" style={{ background: "linear-gradient(90deg, #00ff88, #00c853, transparent)" }} />
-
-          <div className="p-10">
-            {/* Glow circle */}
-            <div className="relative mx-auto mb-6 w-20 h-20">
-              <div className="absolute inset-0 rounded-full animate-ping opacity-20" style={{ background: "rgba(0,255,136,0.3)" }} />
-              <div
-                className="w-20 h-20 rounded-full flex items-center justify-center"
-                style={{ background: "rgba(0,255,136,0.1)", border: "1px solid rgba(0,255,136,0.35)", boxShadow: "0 0 32px rgba(0,255,136,0.2)" }}
-              >
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
-                  <path d="M5 13l4 4L19 7" stroke="#00ff88" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
-            </div>
-
-            <h2 className="text-2xl font-black mb-2" style={{ color: "#00ff88", textShadow: "0 0 20px rgba(0,255,136,0.3)" }}>
-              Registration Submitted!
-            </h2>
-            <p className="text-white/40 text-sm mb-8 max-w-sm mx-auto leading-relaxed">
-              Your creator profile is under review. Our admin team will verify your revenue proof and set your IPO price — usually within 24–48 hours.
-            </p>
-
-            {/* What happens next */}
-            <div className="rounded-xl p-4 mb-6 text-left space-y-3" style={{ background: "rgba(0,255,136,0.04)", border: "1px solid rgba(0,255,136,0.1)" }}>
-              <div className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "rgba(0,255,136,0.5)" }}>What happens next</div>
-              {[
-                "Admin team verifies your revenue proof",
-                "Valuation algorithm calculates your IPO price",
-                "Your IPO goes live for investors",
-                "Token launches on Raydium after IPO ends",
-              ].map((step, i) => (
-                <div key={i} className="flex items-start gap-2.5">
-                  <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-[9px] font-black"
-                    style={{ background: "rgba(0,255,136,0.12)", border: "1px solid rgba(0,255,136,0.25)", color: "#00ff88" }}>
-                    {i + 1}
-                  </div>
-                  <span className="text-xs text-white/40">{step}</span>
+      <div style={{ background: "var(--bg-0)", minHeight: "100vh" }}>
+        <div style={{ maxWidth: 560, margin: "0 auto", padding: "40px 24px 80px" }}>
+          <div className="panel rounded-2xl" style={{ overflow: "hidden", borderColor: "rgba(61,220,151,0.2)" }}>
+            <div style={{ height: 2, background: "linear-gradient(90deg, var(--up), rgba(61,220,151,0.3), transparent)" }} />
+            <div style={{ padding: "48px 32px", textAlign: "center" }}>
+              {/* Glow circle */}
+              <div style={{ position: "relative", margin: "0 auto 24px", width: 80, height: 80 }}>
+                <div className="animate-ping" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: "rgba(61,220,151,0.15)" }} />
+                <div style={{ width: 80, height: 80, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(61,220,151,0.08)", border: "1px solid rgba(61,220,151,0.3)", boxShadow: "0 0 32px rgba(61,220,151,0.15)" }}>
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 13l4 4L19 7" stroke="var(--up)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </div>
-              ))}
-            </div>
+              </div>
 
-            <button
-              onClick={() => router.push("/creators")}
-              className="w-full py-3.5 rounded-xl font-black text-black text-sm tracking-wide"
-              style={{ background: "linear-gradient(135deg, #00ff88, #00c853)", boxShadow: "0 0 24px rgba(0,255,136,0.4)" }}
-            >
-              View All Creators →
-            </button>
+              <h2 style={{ fontSize: 24, fontWeight: 800, color: "var(--up)", margin: "0 0 8px" }}>Registration Submitted!</h2>
+              <p style={{ fontSize: 14, color: "var(--ink-2)", marginBottom: 32, maxWidth: 380, marginLeft: "auto", marginRight: "auto", lineHeight: 1.6 }}>
+                Your creator profile is under review. Our admin team will verify your revenue proof and set your IPO price — usually within 24–48 hours.
+              </p>
+
+              {/* What happens next */}
+              <div style={{ background: "rgba(61,220,151,0.04)", border: "1px solid rgba(61,220,151,0.1)", borderRadius: 12, padding: "16px", marginBottom: 24, textAlign: "left" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "rgba(61,220,151,0.5)", fontFamily: "var(--font-mono)", marginBottom: 12 }}>What happens next</div>
+                {[
+                  "Admin team verifies your revenue proof",
+                  "Valuation algorithm calculates your IPO price",
+                  "Your IPO goes live for investors",
+                  "Token launches on Raydium after IPO ends",
+                ].map((step, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: i < 3 ? 10 : 0 }}>
+                    <div style={{ width: 18, height: 18, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1, background: "rgba(61,220,151,0.1)", border: "1px solid rgba(61,220,151,0.25)", fontSize: 9, fontWeight: 800, color: "var(--up)", fontFamily: "var(--font-mono)" }}>
+                      {i + 1}
+                    </div>
+                    <span style={{ fontSize: 13, color: "var(--ink-2)" }}>{step}</span>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                onClick={() => router.push("/creators")}
+                style={{ width: "100%", padding: "14px", borderRadius: 10, fontWeight: 800, fontSize: 14, border: "none", cursor: "pointer", background: "var(--up)", color: "#07080a" }}
+              >
+                View All Creators →
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -135,7 +110,7 @@ export default function OnboardingStep4() {
   const offeredPct: number = onboarding.offeredPct ?? 20;
   const ammPoolReservePct = 5;
   const offeredShares = Math.floor(totalSupply * (offeredPct / 100));
-  const ammPoolReserve = Math.floor(totalSupply * (ammPoolReservePct / 100)); // always 50M
+  const ammPoolReserve = Math.floor(totalSupply * (ammPoolReservePct / 100));
   const vestingShares = totalSupply - offeredShares - ammPoolReserve;
 
   const reviewRows = [
@@ -143,159 +118,133 @@ export default function OnboardingStep4() {
     { label: "Display Name", value: onboarding.displayName },
     { label: "Wallet", value: publicKey ? `${publicKey.toBase58().slice(0, 8)}…${publicKey.toBase58().slice(-6)}` : "—", mono: true },
     { label: "Monthly Revenue", value: `$${((onboarding.monthlyRevenueCents || 0) / 100).toLocaleString()}` },
-    { label: "Float Offered", value: `${offeredPct}%`, accent: "#00f2ff" },
-    { label: "Investor Shares", value: formatNumber(offeredShares), accent: "#00f2ff" },
+    { label: "Float Offered", value: `${offeredPct}%`, accent: "var(--lime)" },
+    { label: "Investor Shares", value: formatNumber(offeredShares), accent: "var(--lime)" },
     { label: "AMM Pool Reserve", value: formatNumber(ammPoolReserve), accent: "#8B5CF6" },
     { label: "Vesting Account (Locked)", value: formatNumber(vestingShares) },
     { label: "Total Supply", value: "1,000,000,000" },
   ];
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <OnboardingProgressBar currentStep={4} />
+    <div style={{ background: "var(--bg-0)", minHeight: "100vh" }}>
+      <div style={{ maxWidth: 560, margin: "0 auto", padding: "40px 24px 80px" }}>
+        <OnboardingProgressBar currentStep={4} />
 
-      {/* Header */}
-      <div className="mb-8">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-1 h-7 rounded-full" style={{ background: "linear-gradient(180deg, #8B5CF6, #00f2ff)", boxShadow: "0 0 12px rgba(139,92,246,0.5)" }} />
-          <h1 className="text-2xl font-black tracking-tight logo-shimmer">Review & Submit</h1>
-        </div>
-        <p className="text-white/35 text-sm ml-4">Step 4 of 4 — Confirm your details and submit for review</p>
-      </div>
-
-      <div className="glass-panel rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
-        {/* Panel header */}
-        <div className="px-6 py-4 border-b border-white/[0.06] flex items-center gap-2" style={{ background: "rgba(0,0,0,0.25)" }}>
-          <div className="w-1.5 h-4 rounded-full" style={{ background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6" }} />
-          <span className="font-bold text-base text-white tracking-tight">Summary</span>
+        {/* Step header */}
+        <div style={{ marginBottom: 32 }}>
+          <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 10 }}>
+            / Creator Onboarding — Step 4 of 4
+          </div>
+          <h1 style={{ fontSize: 38, fontWeight: 800, letterSpacing: "-0.025em", color: "var(--ink-0)", margin: 0, lineHeight: 1.1 }}>
+            Review &{" "}
+            <em style={{ fontFamily: "Instrument Serif, Georgia, serif", fontStyle: "italic", color: "var(--lime)" }}>submit.</em>
+          </h1>
+          <p style={{ color: "var(--ink-2)", fontSize: 14, marginTop: 10, marginBottom: 0 }}>Confirm your details and submit for review</p>
         </div>
 
-        <div className="p-6 space-y-5">
-          {/* Review rows */}
-          <div className="rounded-xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
-            {reviewRows.map(({ label, value, mono, accent }, i) => (
-              <div
-                key={label}
-                className="flex items-center justify-between px-4 py-3 text-sm"
-                style={{ borderBottom: i < reviewRows.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none", background: i % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent" }}
-              >
-                <span className="text-white/35 text-xs">{label}</span>
-                <span
-                  className={`font-semibold ${mono ? "font-mono" : ""}`}
-                  style={{ color: accent ?? "rgba(255,255,255,0.8)" }}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className="panel rounded-2xl" style={{ overflow: "hidden" }}>
+            <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--line-1)", background: "var(--bg-2)", display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--lime)", boxShadow: "0 0 6px rgba(210,255,58,0.5)" }} />
+              <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-0)" }}>Summary</span>
+            </div>
+
+            <div style={{ padding: "24px 20px", display: "flex", flexDirection: "column", gap: 20 }}>
+              {/* Review rows */}
+              <div style={{ border: "1px solid var(--line-1)", borderRadius: 10, overflow: "hidden" }}>
+                {reviewRows.map(({ label, value, mono, accent }, i) => (
+                  <div
+                    key={label}
+                    style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between",
+                      padding: "12px 16px", fontSize: 13,
+                      borderBottom: i < reviewRows.length - 1 ? "1px solid var(--line-1)" : "none",
+                      background: i % 2 === 0 ? "var(--bg-2)" : "transparent",
+                    }}
+                  >
+                    <span style={{ fontSize: 12, color: "var(--ink-3)" }}>{label}</span>
+                    <span style={{ fontWeight: 600, fontFamily: mono ? "var(--font-mono)" : "var(--font-sans)", color: accent ?? "var(--ink-1)" }}>
+                      {value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Distribution mini-bar */}
+              <div style={{ background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 10, padding: "12px 16px" }}>
+                <div style={{ fontSize: 9, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 8 }}>Distribution</div>
+                <div style={{ display: "flex", borderRadius: 6, overflow: "hidden", height: 12, gap: 1 }}>
+                  <div style={{ width: `${offeredPct}%`, background: "var(--lime)" }} />
+                  <div style={{ width: `${ammPoolReservePct}%`, background: "#8B5CF6", opacity: 0.7 }} />
+                  <div style={{ flex: 1, background: "var(--bg-3)" }} />
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, fontFamily: "var(--font-mono)", marginTop: 6 }}>
+                  <span style={{ color: "var(--lime)" }}>{offeredPct}% investors</span>
+                  <span style={{ color: "#8B5CF6" }}>{ammPoolReservePct}% AMM pool</span>
+                  <span style={{ color: "var(--ink-3)" }}>{100 - offeredPct - ammPoolReservePct}% vesting</span>
+                </div>
+              </div>
+
+              {/* Valuation card */}
+              {valuation && (
+                <div style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.2)", borderRadius: 10, overflow: "hidden" }}>
+                  <div style={{ padding: "10px 16px", borderBottom: "1px solid rgba(139,92,246,0.1)", display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 6px #8B5CF6" }} />
+                    <span style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Estimated Valuation</span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", borderTop: "none" }}>
+                    {[
+                      { label: "Creator Value", value: `$${valuation.totalValuationUsd != null ? Math.round(valuation.totalValuationUsd).toLocaleString() : "—"}`, color: "#8B5CF6" },
+                      { label: `IPO Raise (${offeredPct}%)`, value: `$${valuation.totalValuationUsd != null ? Math.round(valuation.totalValuationUsd * (offeredPct / 100)).toLocaleString() : "—"}`, color: "var(--lime)" },
+                      { label: "Price / Share", value: `$${valuation.pricePerShareUsd != null ? (valuation.pricePerShareUsd < 0.01 ? valuation.pricePerShareUsd.toFixed(5) : valuation.pricePerShareUsd.toFixed(3)) : "—"}`, color: "var(--up)" },
+                    ].map(({ label, value, color }, i) => (
+                      <div key={label} style={{ padding: "12px 14px", borderLeft: i > 0 ? "1px solid rgba(139,92,246,0.1)" : "none" }}>
+                        <div style={{ fontSize: 9, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 4 }}>{label}</div>
+                        <div style={{ fontSize: 15, fontWeight: 800, fontFamily: "var(--font-mono)", color }}>{value}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Info */}
+              <div style={{ background: "rgba(210,255,58,0.04)", border: "1px solid rgba(210,255,58,0.12)", borderRadius: 10, padding: "12px 16px", display: "flex", gap: 10, alignItems: "flex-start" }}>
+                <span className="material-symbols-outlined" style={{ fontSize: 16, color: "var(--lime)", flexShrink: 0, marginTop: 1 }}>info</span>
+                <p style={{ fontSize: 12, color: "rgba(210,255,58,0.6)", margin: 0, lineHeight: 1.6 }}>
+                  After submission, our team will verify your revenue and set your IPO price based on the valuation algorithm. You&apos;ll be notified when your IPO is ready to launch.
+                </p>
+              </div>
+
+              {error && (
+                <div style={{ background: "rgba(255,90,106,0.08)", border: "1px solid rgba(255,90,106,0.2)", borderRadius: 10, padding: "12px 16px", fontSize: 13, color: "var(--down)" }}>
+                  {error}
+                </div>
+              )}
+
+              {/* Navigation */}
+              <div style={{ display: "flex", gap: 12 }}>
+                <button
+                  onClick={() => router.push("/creator-onboarding/step-3")}
+                  style={{ flex: 1, padding: "14px", borderRadius: 10, fontWeight: 700, fontSize: 14, border: "1px solid var(--line-2)", background: "var(--bg-2)", color: "var(--ink-2)", cursor: "pointer" }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--line-1)"; }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--line-2)"; }}
                 >
-                  {value}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {/* Distribution mini-bar */}
-          <div className="rounded-xl px-4 py-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-            <div className="text-[9px] font-bold uppercase tracking-widest text-white/20 mb-2">Distribution</div>
-            <div className="flex rounded-md overflow-hidden h-3 gap-[1px]">
-              <div
-                style={{
-                  width: `${offeredPct}%`,
-                  background: "linear-gradient(90deg, #8B5CF6, #00f2ff)",
-                }}
-              />
-              <div
-                style={{
-                  width: `${ammPoolReservePct}%`,
-                  background: "#8B5CF6",
-                  opacity: 0.6,
-                }}
-              />
-              <div className="flex-1" style={{ background: "rgba(255,255,255,0.08)" }} />
-            </div>
-            <div className="flex justify-between text-[10px] font-mono text-white/25 mt-1.5">
-              <span style={{ color: "#00f2ff" }}>{offeredPct}% investors</span>
-              <span style={{ color: "#8B5CF6" }}>{ammPoolReservePct}% AMM pool</span>
-              <span>{100 - offeredPct - ammPoolReservePct}% vesting</span>
-            </div>
-          </div>
-
-          {/* Estimated Valuation Card */}
-          {valuation && (
-            <div
-              className="rounded-xl overflow-hidden"
-              style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.2)" }}
-            >
-              <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/[0.05]">
-                <span
-                  style={{ width: 6, height: 6, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 6px #8B5CF6", display: "inline-block", flexShrink: 0 }}
-                />
-                <span className="text-[10px] font-bold uppercase tracking-widest text-white/35">Estimated Valuation</span>
-              </div>
-              <div className="grid grid-cols-3 divide-x divide-white/[0.05] px-0">
-                <div className="px-4 py-3">
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">Creator Value</div>
-                  <div className="text-base font-black tabular-nums" style={{ color: "#8B5CF6" }}>
-                    ${valuation.totalValuationUsd != null
-                      ? Math.round(valuation.totalValuationUsd).toLocaleString()
-                      : "—"}
-                  </div>
-                </div>
-                <div className="px-4 py-3">
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">IPO Raise ({offeredPct}%)</div>
-                  <div className="text-base font-black tabular-nums" style={{ color: "#00f2ff" }}>
-                    ${valuation.totalValuationUsd != null
-                      ? Math.round(valuation.totalValuationUsd * (offeredPct / 100)).toLocaleString()
-                      : "—"}
-                  </div>
-                </div>
-                <div className="px-4 py-3">
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-white/25 mb-1">Price / Share</div>
-                  <div className="text-base font-black tabular-nums" style={{ color: "#00ff88" }}>
-                    ${valuation.pricePerShareUsd != null
-                      ? valuation.pricePerShareUsd < 0.01
-                        ? valuation.pricePerShareUsd.toFixed(5)
-                        : valuation.pricePerShareUsd.toFixed(3)
-                      : "—"}
-                  </div>
-                </div>
+                  ← Back
+                </button>
+                <button
+                  onClick={handleSubmit}
+                  disabled={submitting}
+                  style={{
+                    flex: 1, padding: "14px", borderRadius: 10, fontWeight: 800, fontSize: 14,
+                    border: "none", cursor: submitting ? "not-allowed" : "pointer",
+                    background: "var(--lime)", color: "#07080a",
+                    opacity: submitting ? 0.5 : 1,
+                  }}
+                >
+                  {submitting ? "Submitting…" : "Submit for Review →"}
+                </button>
               </div>
             </div>
-          )}
-
-          {/* Info notice */}
-          <div className="rounded-xl px-4 py-3 flex gap-3 items-start"
-            style={{ background: "rgba(0,242,255,0.05)", border: "1px solid rgba(0,242,255,0.12)" }}>
-            <span className="material-symbols-outlined text-sm flex-shrink-0 mt-0.5" style={{ fontFamily: "Material Symbols Outlined", color: "#00f2ff", fontSize: "16px" }}>info</span>
-            <p className="text-xs" style={{ color: "rgba(0,242,255,0.6)" }}>
-              After submission, our team will verify your revenue and set your IPO price based on the valuation algorithm. You&apos;ll be notified when your IPO is ready to launch.
-            </p>
-          </div>
-
-          {error && (
-            <div className="rounded-xl px-4 py-3 text-sm text-red-400" style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}>
-              {error}
-            </div>
-          )}
-
-          {/* Navigation */}
-          <div className="flex gap-3">
-            <button
-              onClick={() => router.push("/creator-onboarding/step-3")}
-              className="flex-1 py-3 rounded-xl font-bold text-sm text-white/50 transition-all"
-              style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.15)"; }}
-              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.08)"; }}
-            >
-              ← Back
-            </button>
-            <button
-              onClick={handleSubmit}
-              disabled={submitting}
-              className="flex-1 py-3 rounded-xl font-black text-black text-sm tracking-wide transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{
-                background: "linear-gradient(135deg, #8B5CF6, #00f2ff)",
-                boxShadow: !submitting ? "0 0 24px rgba(139,92,246,0.4)" : "none",
-              }}
-            >
-              {submitting ? "Submitting…" : "Submit for Review →"}
-            </button>
           </div>
         </div>
       </div>

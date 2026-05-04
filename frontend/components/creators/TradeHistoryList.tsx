@@ -1,7 +1,5 @@
 "use client";
 
-import { formatShares } from "@/lib/format";
-
 interface Trade {
   isBuy: boolean;
   tokenAmount: string | number;
@@ -16,119 +14,76 @@ interface TradeHistoryListProps {
   historyLoading: boolean;
 }
 
-const LAMPORTS_PER_SOL = 1e9;
-
-export default function TradeHistoryList({
-  historyData,
-  historyLoading,
-}: TradeHistoryListProps) {
+export default function TradeHistoryList({ historyData, historyLoading }: TradeHistoryListProps) {
   const trades = (historyData?.trades ?? [])
     .slice()
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, 20);
+    .slice(0, 50);
 
   return (
-    <div
-      className="rounded-2xl overflow-hidden"
-      style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(0,242,255,0.12)" }}
-    >
-      {/* Header */}
-      <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
-        <span
-          style={{
-            width: 8, height: 8, borderRadius: "50%",
-            background: "#00f2ff", boxShadow: "0 0 8px #00f2ff",
-            display: "inline-block", flexShrink: 0,
-          }}
-        />
-        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">
-          Recent Transactions
+    <div className="panel overflow-hidden">
+      <div
+        className="flex items-center justify-between"
+        style={{ padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+      >
+        <span className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
+          / Trades
         </span>
-        <div className="ml-auto flex items-center gap-1.5">
-          <span
-            className="animate-pulse"
-            style={{
-              width: 6, height: 6, borderRadius: "50%",
-              background: "#00ff88", boxShadow: "0 0 6px #00ff88",
-              display: "inline-block",
-            }}
-          />
-          <span className="text-[10px] font-bold uppercase tracking-widest text-white/20">Live</span>
-        </div>
+        <span className="live-dot font-mono text-[10px]" style={{ color: "var(--down)" }}>● LIVE</span>
       </div>
 
       {historyLoading ? (
-        <div className="flex items-center justify-center min-h-[200px]">
-          <p className="text-white/30 text-sm animate-pulse">Loading trades…</p>
+        <div className="px-5 py-12 text-center">
+          <p className="font-mono text-[12px] animate-pulse" style={{ color: "var(--ink-3)" }}>Loading…</p>
         </div>
       ) : trades.length > 0 ? (
-        <div
-          className="overflow-y-auto max-h-[350px] divide-y divide-white/[0.04] [&::-webkit-scrollbar]:hidden"
-          style={{ scrollbarWidth: "none" }}
-        >
-          {trades.map((t, i) => {
-            const isBuy = t.isBuy;
-            const solAmount = Number(t.solAmount) / LAMPORTS_PER_SOL;
-            const pricePerTokenSol = Number(t.pricePerToken) / LAMPORTS_PER_SOL;
-            const ts = new Date(t.timestamp);
-            const rowKey = t.txSignature ?? `tx-${t.timestamp}-${i}`;
-            const accentColor = isBuy ? "#00c853" : "#ef4444";
-            const accentBg = isBuy ? "rgba(0,200,83,0.025)" : "rgba(239,68,68,0.025)";
+        <div style={{ maxHeight: 480, overflowY: "auto", scrollbarWidth: "none" } as any}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead>
+            <tr className="font-mono text-[10px] uppercase" style={{ color: "var(--ink-3)" }}>
+              <th style={{ textAlign: "left",  padding: "9px 18px", fontWeight: 400 }}>Time</th>
+              <th style={{ textAlign: "left",  padding: "9px 8px",  fontWeight: 400 }}>Side</th>
+              <th style={{ textAlign: "right", padding: "9px 8px",  fontWeight: 400 }}>Price</th>
+              <th style={{ textAlign: "right", padding: "9px 8px",  fontWeight: 400 }}>Size</th>
+              <th style={{ textAlign: "right", padding: "9px 18px", fontWeight: 400 }}>SOL</th>
+            </tr>
+          </thead>
+          <tbody>
+            {trades.map((t, i) => {
+              const ts = new Date(t.timestamp);
+              const timeStr = `${ts.getHours().toString().padStart(2, "0")}:${ts.getMinutes().toString().padStart(2, "0")}:${ts.getSeconds().toString().padStart(2, "0")}`;
+              const priceSol = Number(t.pricePerToken) / 1e9;
+              const priceDisplay = priceSol > 0 ? priceSol.toFixed(8) : "—";
+              const size = Number(t.tokenAmount ?? 0);
+              const sizeDisplay = size >= 1_000_000
+                ? `${(size / 1_000_000).toFixed(1)}M`
+                : size >= 1_000
+                ? `${(size / 1_000).toFixed(1)}K`
+                : String(size);
+              const solAmt = Number(t.solAmount) / 1e9;
+              const solDisplay = solAmt > 0 ? solAmt.toFixed(4) : "—";
 
-            return (
-              <div
-                key={rowKey}
-                className="relative flex items-center gap-3 px-5 py-3 hover:bg-white/[0.025] transition-colors overflow-hidden"
-                style={{ background: accentBg }}
-              >
-                {/* Left accent border */}
-                <div
-                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
-                  style={{ background: accentColor, boxShadow: `0 0 6px ${accentColor}60` }}
-                />
-
-                {/* Type badge */}
-                <div
-                  className="text-[10px] font-black w-10 text-center py-0.5 rounded flex-shrink-0"
-                  style={{
-                    color: accentColor,
-                    background: isBuy ? "rgba(0,200,83,0.1)" : "rgba(239,68,68,0.1)",
-                    border: `1px solid ${accentColor}28`,
-                    letterSpacing: "0.06em",
-                  }}
+              return (
+                <tr
+                  key={t.txSignature ?? `tx-${i}`}
+                  style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}
                 >
-                  {isBuy ? "BUY" : "SELL"}
-                </div>
-
-                {/* Main info */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-white/90 text-sm font-mono font-semibold">
-                      {formatShares(Number(t.tokenAmount))}
-                    </span>
-                    <span className="text-white/30 text-[10px]">shares</span>
-                  </div>
-                  <div className="text-white/30 text-[10px] font-mono">
-                    {pricePerTokenSol < 0.00000001 ? "< 0.00000001" : pricePerTokenSol.toFixed(8)} SOL/share
-                  </div>
-                </div>
-
-                {/* Right: total + time */}
-                <div className="text-right flex-shrink-0">
-                  <div className="text-sm font-mono font-semibold" style={{ color: accentColor }}>
-                    {solAmount.toFixed(4)} SOL
-                  </div>
-                  <div className="text-white/25 text-[10px]">
-                    {ts.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                  <td className="font-mono" style={{ padding: "8px 18px", color: "var(--ink-3)", fontSize: 11 }}>{timeStr}</td>
+                  <td className="font-mono font-medium" style={{ padding: "8px 8px", fontSize: 11, color: t.isBuy ? "var(--up)" : "var(--down)" }}>
+                    {t.isBuy ? "BUY" : "SELL"}
+                  </td>
+                  <td className="font-mono tabular" style={{ padding: "8px 8px", textAlign: "right", fontSize: 11, color: "var(--ink-1)" }}>{priceDisplay}</td>
+                  <td className="font-mono tabular" style={{ padding: "8px 8px", textAlign: "right", fontSize: 11, color: "var(--ink-1)" }}>{sizeDisplay}</td>
+                  <td className="font-mono tabular" style={{ padding: "8px 18px", textAlign: "right", fontSize: 11, color: "var(--ink-2)" }}>{solDisplay}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
         </div>
       ) : (
-        <div className="flex items-center justify-center min-h-[200px]">
-          <p className="text-white/30 text-sm text-center">No trades recorded yet.</p>
+        <div className="px-5 py-12 text-center">
+          <p className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>No trades recorded yet</p>
         </div>
       )}
     </div>

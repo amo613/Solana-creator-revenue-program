@@ -31,8 +31,8 @@ function InputWithFocusBorder({ value, onChange, placeholder, min }: {
       className="w-full rounded-xl px-4 py-3.5 text-xl font-mono text-white outline-none transition-all"
       style={{
         background: "rgba(0,0,0,0.3)",
-        border: focused ? "1px solid rgba(0,255,136,0.4)" : "1px solid rgba(255,255,255,0.08)",
-        boxShadow: focused ? "0 0 16px rgba(0,255,136,0.08)" : "none",
+        border: focused ? "1px solid rgba(210,255,58,0.4)" : "1px solid rgba(255,255,255,0.08)",
+        boxShadow: focused ? "0 0 16px rgba(210,255,58,0.08)" : "none",
       }}
     />
   );
@@ -137,9 +137,9 @@ export default function IpoParticipationPage({
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="animate-pulse space-y-4">
-          <div className="h-6 bg-white/10 rounded w-32 mb-6" />
-          <div className="h-56 bg-white/5 rounded-2xl" />
-          <div className="h-72 bg-white/5 rounded-2xl" />
+          <div className="h-6 rounded w-32 mb-6" style={{ background: "var(--bg-2)" }} />
+          <div className="h-56 rounded-2xl" style={{ background: "var(--bg-2)" }} />
+          <div className="h-72 rounded-2xl" style={{ background: "var(--bg-2)" }} />
         </div>
       </div>
     );
@@ -148,9 +148,9 @@ export default function IpoParticipationPage({
   if (!creator) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="glass-panel rounded-2xl text-center py-12 border border-red-500/20">
+        <div className="panel rounded-2xl text-center py-12 border-red-500/20">
           <p className="text-red-400 mb-4">Creator not found</p>
-          <Link href="/ipo" className="text-neon-cyan/60 hover:text-neon-cyan text-sm transition-colors">← Back to IPOs</Link>
+          <Link href="/ipo" className="text-sm transition-colors" style={{ color: "var(--lime)" }}>← Back to IPOs</Link>
         </div>
       </div>
     );
@@ -170,27 +170,56 @@ export default function IpoParticipationPage({
     <>
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         {/* Back */}
-        <Link href="/ipo" className="inline-flex items-center gap-1.5 text-white/30 hover:text-white/60 text-sm mb-6 transition-colors">
-          <span>←</span> Back to IPO Launchpad
+        <Link
+          href="/ipo"
+          className="inline-flex items-center gap-1.5 text-sm mb-6 transition-colors"
+          style={{ color: "var(--ink-2)" }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = "var(--ink-0)")}
+          onMouseLeave={(e) => (e.currentTarget.style.color = "var(--ink-2)")}
+        >
+          ← Back to IPO Launchpad
         </Link>
 
         {/* Hero banner */}
-        <div className="rounded-2xl relative overflow-hidden mb-5" style={{ border: "1px solid rgba(0,255,136,0.2)" }}>
+        <div
+          className="rounded-2xl relative overflow-hidden mb-5"
+          style={{ border: "1px solid rgba(210,255,58,0.2)" }}
+        >
+          {/* Background layers */}
           <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute inset-0" style={{ background: "linear-gradient(135deg, rgba(0,255,136,0.08) 0%, rgba(0,200,83,0.12) 40%, rgba(0,242,255,0.04) 100%)" }} />
-            <div className="absolute inset-0" style={{ background: "rgba(6,6,16,0.80)", backdropFilter: "blur(24px)" }} />
-            <div className="absolute -top-16 -left-16 w-56 h-56 rounded-full" style={{ background: "radial-gradient(circle, rgba(0,255,136,0.12) 0%, transparent 70%)" }} />
-            <div className="absolute -bottom-10 -right-10 w-48 h-48 rounded-full" style={{ background: "radial-gradient(circle, rgba(0,242,255,0.08) 0%, transparent 70%)" }} />
+            <div
+              className="absolute inset-0"
+              style={{ background: "linear-gradient(135deg, rgba(210,255,58,0.07) 0%, rgba(210,255,58,0.03) 50%, transparent 100%)" }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{ background: "rgba(7,8,10,0.80)", backdropFilter: "blur(24px)" }}
+            />
+            <div
+              className="absolute -top-16 -left-16 w-56 h-56 rounded-full"
+              style={{ background: "radial-gradient(circle, rgba(210,255,58,0.10) 0%, transparent 70%)" }}
+            />
+            <div
+              className="absolute -bottom-10 -right-10 w-48 h-48 rounded-full"
+              style={{ background: "radial-gradient(circle, rgba(210,255,58,0.05) 0%, transparent 70%)" }}
+            />
           </div>
 
-          <div className="h-[2px] w-full" style={{ background: "linear-gradient(90deg, #00ff88, #00c853, rgba(0,242,255,0.4), transparent)" }} />
+          {/* Top accent line */}
+          <div
+            className="h-[2px] w-full"
+            style={{ background: "linear-gradient(90deg, var(--lime), rgba(210,255,58,0.4), transparent)" }}
+          />
 
           <div className="relative z-10 p-6">
             <div className="flex flex-col sm:flex-row items-start gap-5">
+              {/* Avatar */}
               <div className="flex-shrink-0">
-                <div className="h-[72px] w-[72px] rounded-full p-[2.5px]"
-                  style={{ background: "linear-gradient(135deg, #00ff88, #00c853, #00f2ff)", boxShadow: "0 0 28px rgba(0,255,136,0.4)" }}>
-                  <div className="h-full w-full rounded-full bg-[#08080f] flex items-center justify-center">
+                <div
+                  className="h-[72px] w-[72px] rounded-full p-[2.5px]"
+                  style={{ background: "linear-gradient(135deg, var(--lime), rgba(210,255,58,0.5))", boxShadow: "0 0 28px rgba(210,255,58,0.25)" }}
+                >
+                  <div className="h-full w-full rounded-full bg-[#07080a] flex items-center justify-center">
                     {creator.avatarUrl ? (
                       <Image
                         src={creator.avatarUrl}
@@ -208,38 +237,46 @@ export default function IpoParticipationPage({
                 </div>
               </div>
 
+              {/* Name + handle */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 mb-1 flex-wrap">
                   <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">{creator.displayName}</h1>
                   <StatusBadge status={creator.status} />
                 </div>
-                <p className="text-white/35 text-sm font-mono mb-1">@{creator.handle}</p>
-                <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "rgba(0,255,136,0.5)" }}>
+                <p className="text-sm font-mono mb-1" style={{ color: "var(--ink-2)" }}>@{creator.handle}</p>
+                <p
+                  className="text-[10px] font-bold uppercase tracking-widest"
+                  style={{ color: "rgba(210,255,58,0.6)" }}
+                >
                   Fixed Price — IPO Sale
                 </p>
               </div>
 
+              {/* Price */}
               <div className="sm:text-right flex-shrink-0">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-white/25 mb-0.5">Price / Share</div>
-                <div className="text-2xl font-black font-mono leading-none" style={{ color: "#00f2ff", textShadow: "0 0 20px rgba(0,242,255,0.35)" }}>
+                <div className="text-[10px] font-bold uppercase tracking-widest mb-0.5" style={{ color: "var(--ink-3)" }}>Price / Share</div>
+                <div
+                  className="text-2xl font-black font-mono leading-none"
+                  style={{ color: "var(--lime)", textShadow: "0 0 20px rgba(210,255,58,0.3)" }}
+                >
                   {pricePerShare > 0 ? formatSOL(pricePerShare) : "—"}
                 </div>
-                <div className="text-[10px] text-white/30 mt-0.5">SOL</div>
+                <div className="text-[10px] mt-0.5" style={{ color: "var(--ink-3)" }}>SOL</div>
               </div>
             </div>
           </div>
 
           {/* Stats bar */}
-          <div className="relative z-10 border-t border-white/[0.06]">
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-white/[0.06]">
+          <div className="relative z-10 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+            <div className="grid grid-cols-2 sm:grid-cols-4 divide-x" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
               {[
-                { label: "Total Shares", value: creator.offeredShares ? formatNumber(creator.offeredShares) : "—", color: "#00f2ff" },
-                { label: "Float", value: creator.offeredPct != null ? `${creator.offeredPct}%` : "—", color: "#8B5CF6" },
-                { label: "Ends In", value: countdownText || "—", color: "#fbbf24" },
-                { label: "Sold", value: `${Math.round(progressPct)}%`, color: "#00ff88" },
-              ].map(({ label, value, color }) => (
-                <div key={label} className="px-5 py-3.5 text-center">
-                  <div className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: `${color}60` }}>{label}</div>
+                { label: "Total Shares", value: creator.offeredShares ? formatNumber(creator.offeredShares) : "—" },
+                { label: "Float", value: creator.offeredPct != null ? `${creator.offeredPct}%` : "—" },
+                { label: "Ends In", value: countdownText || "—" },
+                { label: "Sold", value: `${Math.round(progressPct)}%` },
+              ].map(({ label, value }, i) => (
+                <div key={label} className="px-5 py-3.5 text-center" style={i > 0 ? { borderLeft: "1px solid rgba(255,255,255,0.06)" } : {}}>
+                  <div className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>{label}</div>
                   <div className="text-sm font-black font-mono text-white">{value}</div>
                 </div>
               ))}
@@ -248,21 +285,33 @@ export default function IpoParticipationPage({
 
           {/* Progress bar */}
           <div className="relative z-10 px-6 pb-5 pt-3">
-            <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.05)" }}>
-              <div className="h-full rounded-full transition-all duration-700"
-                style={{ width: `${progressPct}%`, background: "linear-gradient(90deg, #00ff88, #00c853)", boxShadow: "0 0 10px rgba(0,255,136,0.5)" }} />
+            <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--bg-3)" }}>
+              <div
+                className="h-full rounded-full transition-all duration-700"
+                style={{
+                  width: `${progressPct}%`,
+                  background: "var(--lime)",
+                  boxShadow: "0 0 10px rgba(210,255,58,0.4)",
+                }}
+              />
             </div>
           </div>
         </div>
 
         {/* Buy panel */}
-        <div className="glass-panel rounded-2xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
-          <div className="px-6 py-4 border-b border-white/[0.06] flex items-center justify-between" style={{ background: "rgba(0,0,0,0.25)" }}>
+        <div className="panel rounded-2xl overflow-hidden">
+          <div
+            className="px-6 py-4 border-b flex items-center justify-between"
+            style={{ background: "rgba(0,0,0,0.25)", borderColor: "rgba(255,255,255,0.06)" }}
+          >
             <div className="flex items-center gap-2">
-              <div className="w-1.5 h-4 rounded-full" style={{ background: "#00ff88", boxShadow: "0 0 8px #00ff88" }} />
+              <div
+                className="w-1.5 h-4 rounded-full"
+                style={{ background: "var(--lime)", boxShadow: "0 0 8px rgba(210,255,58,0.5)" }}
+              />
               <h2 className="font-bold text-base text-white tracking-tight">Buy IPO Shares</h2>
             </div>
-            <span className="text-[10px] font-mono text-white/25 uppercase tracking-widest">
+            <span className="text-[10px] font-mono uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>
               {creator.handle ? `$${creator.handle.toUpperCase().slice(0, 6)}` : "TOKEN"}
             </span>
           </div>
@@ -270,24 +319,33 @@ export default function IpoParticipationPage({
           <div className="p-6">
             {creator.status !== "IPO_ACTIVE" ? (
               <div className="text-center py-10">
-                <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
-                  style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                  <span className="material-symbols-outlined text-xl text-white/25" style={{ fontFamily: "Material Symbols Outlined" }}>schedule</span>
+                <div
+                  className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
+                  style={{ background: "var(--bg-2)", border: "1px solid var(--line-1)" }}
+                >
+                  <span className="material-symbols-outlined text-xl" style={{ color: "var(--ink-2)" }}>schedule</span>
                 </div>
-                <p className="text-white/35 text-sm">IPO is not currently active</p>
+                <p className="text-sm" style={{ color: "var(--ink-2)" }}>IPO is not currently active</p>
               </div>
             ) : !connected ? (
               <div className="text-center py-10">
-                <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
-                  style={{ background: "rgba(0,242,255,0.06)", border: "1px solid rgba(0,242,255,0.15)" }}>
-                  <span className="material-symbols-outlined text-xl" style={{ fontFamily: "Material Symbols Outlined", color: "#00f2ff" }}>account_balance_wallet</span>
+                <div
+                  className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
+                  style={{ background: "rgba(210,255,58,0.06)", border: "1px solid rgba(210,255,58,0.15)" }}
+                >
+                  <span className="material-symbols-outlined text-xl" style={{ color: "var(--lime)" }}>account_balance_wallet</span>
                 </div>
-                <p className="text-white/40 text-sm">Connect your wallet to participate</p>
+                <p className="text-sm" style={{ color: "var(--ink-2)" }}>Connect your wallet to participate</p>
               </div>
             ) : (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-widest text-white/30 mb-2">Number of Shares</label>
+                  <label
+                    className="block text-[10px] font-bold uppercase tracking-widest mb-2"
+                    style={{ color: "var(--ink-2)" }}
+                  >
+                    Number of Shares
+                  </label>
                   <div className="relative">
                     <InputWithFocusBorder
                       value={amount}
@@ -295,14 +353,22 @@ export default function IpoParticipationPage({
                       placeholder="e.g. 100,000"
                       min="1"
                     />
-                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-white/25 uppercase tracking-wider">SHARES</span>
+                    <span
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold uppercase tracking-wider"
+                      style={{ color: "var(--ink-3)" }}
+                    >
+                      SHARES
+                    </span>
                   </div>
                 </div>
 
                 {shares > 0 && (
-                  <div className="rounded-xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
-                    <div className="px-4 py-2 border-b border-white/[0.05]" style={{ background: "rgba(0,0,0,0.2)" }}>
-                      <span className="text-[9px] font-bold uppercase tracking-widest text-white/20">Order Summary</span>
+                  <div className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--line-1)" }}>
+                    <div
+                      className="px-4 py-2 border-b"
+                      style={{ background: "rgba(0,0,0,0.2)", borderColor: "rgba(255,255,255,0.05)" }}
+                    >
+                      <span className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>Order Summary</span>
                     </div>
                     <div className="px-4 py-3 space-y-2">
                       {[
@@ -312,30 +378,47 @@ export default function IpoParticipationPage({
                         { label: "Platform fee (1%)", value: `${formatSOL(feeLamports)} SOL` },
                       ].map(({ label, value }) => (
                         <div key={label} className="flex items-center justify-between text-sm">
-                          <span className="text-white/40">{label}</span>
-                          <span className="text-white/60 font-mono">{value}</span>
+                          <span style={{ color: "var(--ink-2)" }}>{label}</span>
+                          <span className="font-mono" style={{ color: "var(--ink-1)" }}>{value}</span>
                         </div>
                       ))}
-                      <div className="flex items-center justify-between pt-2 border-t border-white/[0.08]">
+                      <div
+                        className="flex items-center justify-between pt-2 border-t"
+                        style={{ borderColor: "rgba(255,255,255,0.08)" }}
+                      >
                         <span className="font-bold text-white text-sm">You pay</span>
-                        <span className="font-black font-mono text-lg" style={{ color: "#00f2ff", textShadow: "0 0 12px rgba(0,242,255,0.3)" }}>
+                        <span
+                          className="font-black font-mono text-lg"
+                          style={{ color: "var(--lime)", textShadow: "0 0 12px rgba(210,255,58,0.25)" }}
+                        >
                           {formatSOL(costLamports + feeLamports)} SOL
                         </span>
                       </div>
-                      <p className="text-[10px] text-white/25">+ network gas fees (paid at tx time)</p>
+                      <p className="text-[10px]" style={{ color: "var(--ink-3)" }}>+ network gas fees (paid at tx time)</p>
                     </div>
                   </div>
                 )}
 
                 {txError && (
-                  <div className="rounded-xl p-3 text-sm text-red-400" style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}>
+                  <div
+                    className="rounded-xl p-3 text-sm text-red-400"
+                    style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}
+                  >
                     {txError}
                   </div>
                 )}
                 {txSig && (
-                  <div className="rounded-xl p-3 text-sm" style={{ background: "rgba(0,255,136,0.08)", border: "1px solid rgba(0,255,136,0.2)", color: "#00ff88" }}>
+                  <div
+                    className="rounded-xl p-3 text-sm"
+                    style={{ background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.2)", color: "var(--lime)" }}
+                  >
                     Transaction sent!{" "}
-                    <a href={solscanTxUrl(txSig)} target="_blank" rel="noopener noreferrer" className="underline opacity-70 hover:opacity-100">
+                    <a
+                      href={solscanTxUrl(txSig)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline opacity-70 hover:opacity-100"
+                    >
                       View on Solscan
                     </a>
                   </div>
@@ -345,51 +428,72 @@ export default function IpoParticipationPage({
                   type="button"
                   disabled={shares <= 0 || buying}
                   onClick={handleBuy}
-                  className="w-full py-4 rounded-xl font-black text-black text-base tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.94] active:transition-none"
+                  className="w-full py-4 rounded-xl font-black text-base tracking-wide transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.94] active:transition-none"
                   style={{
-                    background: "linear-gradient(135deg, #00ff88, #00c853)",
-                    boxShadow: shares > 0 && !buying ? "0 0 24px rgba(0,255,136,0.45)" : "none",
+                    background: "var(--lime)",
+                    color: "#07080a",
+                    boxShadow: shares > 0 && !buying ? "0 0 24px rgba(210,255,58,0.35)" : "none",
                   }}
                 >
                   {buying ? "Processing…" : shares > 0 ? `Buy ${formatNumber(shares)} Shares` : "Enter share amount"}
                 </button>
 
-                <p className="text-[10px] text-white/20 text-center">
+                <p className="text-[10px] text-center" style={{ color: "var(--ink-3)" }}>
                   1% platform fee + network gas. Shares are SPL Token-2022 tokens on Solana.
                 </p>
               </div>
             )}
           </div>
         </div>
+
         {/* Live Activity Feed */}
         {liveEntries.length > 0 && (
-          <div className="rounded-2xl overflow-hidden mt-5" style={{ border: "1px solid rgba(255,255,255,0.07)" }}>
-            <div className="px-5 py-3 border-b border-white/[0.06] flex items-center gap-2" style={{ background: "rgba(0,0,0,0.25)" }}>
+          <div className="rounded-2xl overflow-hidden mt-5" style={{ border: "1px solid var(--line-1)" }}>
+            <div
+              className="px-5 py-3 border-b flex items-center gap-2"
+              style={{ background: "rgba(0,0,0,0.25)", borderColor: "rgba(255,255,255,0.06)" }}
+            >
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style={{ background: "#00ff88" }} />
-                <span className="relative inline-flex rounded-full h-2 w-2" style={{ background: "#00ff88" }} />
+                <span
+                  className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
+                  style={{ background: "var(--lime)" }}
+                />
+                <span
+                  className="relative inline-flex rounded-full h-2 w-2"
+                  style={{ background: "var(--lime)" }}
+                />
               </span>
-              <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Live Activity</span>
+              <span className="text-[11px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Live Activity</span>
             </div>
-            <div className="divide-y divide-white/[0.04]">
+            <div className="divide-y" style={{ borderColor: "rgba(255,255,255,0.04)" }}>
               {liveEntries.map((entry, i) => (
                 <div
                   key={entry.key}
                   className="flex items-center gap-3 px-5 py-2.5"
-                  style={{ background: i === 0 ? "rgba(0,255,136,0.03)" : "transparent", opacity: 1 - i * 0.06 }}
+                  style={{
+                    background: i === 0 ? "rgba(210,255,58,0.03)" : "transparent",
+                    opacity: 1 - i * 0.06,
+                    borderTop: i > 0 ? "1px solid rgba(255,255,255,0.04)" : "none",
+                  }}
                 >
                   <span
                     className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
-                    style={{ background: "rgba(0,200,83,0.12)", border: "1px solid rgba(0,200,83,0.3)", color: "#00c853" }}
+                    style={{
+                      background: "rgba(210,255,58,0.10)",
+                      border: "1px solid rgba(210,255,58,0.25)",
+                      color: "var(--lime)",
+                    }}
                   >
                     BUY
                   </span>
-                  <span className="font-mono text-[11px] text-white/50 flex-shrink-0">{shortenAddress(entry.wallet, 4)}</span>
+                  <span className="font-mono text-[11px] flex-shrink-0" style={{ color: "var(--ink-2)" }}>
+                    {shortenAddress(entry.wallet, 4)}
+                  </span>
                   <span className="font-mono text-sm font-bold text-white flex-1">
                     +{formatNumber(Number(entry.amount))}
-                    <span className="text-white/30 font-normal text-[10px] ml-1">shares</span>
+                    <span className="font-normal text-[10px] ml-1" style={{ color: "var(--ink-2)" }}>shares</span>
                   </span>
-                  <span className="text-[10px] text-white/25 flex-shrink-0 font-mono">
+                  <span className="text-[10px] flex-shrink-0 font-mono" style={{ color: "var(--ink-3)" }}>
                     {entry.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                   </span>
                 </div>

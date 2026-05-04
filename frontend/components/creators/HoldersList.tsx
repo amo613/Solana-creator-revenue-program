@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { formatShares, shortenAddress } from "@/lib/format";
+import { shortenAddress } from "@/lib/format";
 
 interface Holder {
   wallet: string;
@@ -16,79 +15,79 @@ interface HoldersListProps {
 
 const TOTAL_SUPPLY = 1_000_000_000;
 
-export default function HoldersList({
-  holdersData,
-  holdersLoading,
-}: HoldersListProps) {
+export default function HoldersList({ holdersData, holdersLoading }: HoldersListProps) {
+  const holders = holdersData?.holders ?? [];
+
   return (
-    <div className="rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.15)" }}>
-      {/* Header */}
-      <div className="flex items-center gap-2 px-5 py-4 border-b border-white/[0.06] flex-shrink-0">
-        <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block", flexShrink: 0 }} />
-        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Top Holders</span>
+    <div className="panel overflow-hidden">
+      <div
+        className="flex items-center justify-between"
+        style={{ padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+      >
+        <span className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
+          / Holders
+        </span>
         {holdersData?.totalHolders != null && holdersData.totalHolders > 0 && (
-          <span className="ml-auto text-[10px] text-violet-400/50 font-mono">{holdersData.totalHolders} total</span>
+          <span className="font-mono text-[11px]" style={{ color: "var(--ink-2)" }}>
+            {holdersData.totalHolders.toLocaleString()} total
+          </span>
         )}
       </div>
 
       {holdersLoading ? (
-        <div className="divide-y divide-white/[0.04]">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="flex items-center gap-3 px-5 py-3">
-              <div className="w-5 h-3 bg-white/5 rounded animate-pulse flex-shrink-0" />
-              <div className="flex-1 space-y-1.5">
-                <div className="h-2.5 bg-white/5 rounded animate-pulse w-28" />
-                <div className="h-2 bg-white/5 rounded animate-pulse w-16" />
-              </div>
-              <div className="h-3 bg-white/5 rounded animate-pulse w-14" />
-            </div>
-          ))}
+        <div className="px-5 py-12 text-center">
+          <p className="font-mono text-[12px] animate-pulse" style={{ color: "var(--ink-3)" }}>Loading…</p>
         </div>
-      ) : holdersData?.holders?.length ? (
-        <div className="divide-y divide-white/[0.04] overflow-y-auto max-h-[350px] [&::-webkit-scrollbar]:hidden" style={{ scrollbarWidth: "none" }}>
-          {holdersData.holders.map((h, i) => {
-            const balanceShares = Number(h.balanceRaw);
-            const percentage = ((balanceShares / TOTAL_SUPPLY) * 100).toFixed(2);
-            const rankColor =
-              i === 0 ? "#fbbf24" :
-              i === 1 ? "#d1d5db" :
-              i === 2 ? "#fb923c" :
-              "rgba(255,255,255,0.25)";
+      ) : holders.length > 0 ? (
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead>
+            <tr className="font-mono text-[10px] uppercase" style={{ color: "var(--ink-3)" }}>
+              <th style={{ textAlign: "left",  padding: "9px 18px", fontWeight: 400 }}>#</th>
+              <th style={{ textAlign: "left",  padding: "9px 8px",  fontWeight: 400 }}>Address</th>
+              <th style={{ textAlign: "right", padding: "9px 8px",  fontWeight: 400 }}>Amount</th>
+              <th style={{ textAlign: "right", padding: "9px 18px", fontWeight: 400 }}>%</th>
+            </tr>
+          </thead>
+          <tbody>
+            {holders.map((h, i) => {
+              const bal = Number(h.balanceRaw);
+              const pct = ((bal / TOTAL_SUPPLY) * 100).toFixed(2);
+              const fmtAmt = bal >= 1_000_000
+                ? `${(bal / 1_000_000).toFixed(2)}M`
+                : bal >= 1_000
+                ? `${(bal / 1_000).toFixed(1)}K`
+                : String(bal);
 
-            return (
-              <div
-                key={h.wallet}
-                className="flex items-center gap-3 px-5 py-3 hover:bg-white/[0.02] transition-colors"
-              >
-                {/* Rank */}
-                <div className="w-5 text-center flex-shrink-0 text-[11px] font-black" style={{ color: rankColor }}>
-                  #{i + 1}
-                </div>
-
-                {/* Wallet + label */}
-                <div className="flex-1 min-w-0">
-                  <Link href={`/user/${h.wallet}`} className="font-mono text-sm text-white/80 truncate hover:text-neon-cyan transition-colors" title={h.wallet}>
-                    {shortenAddress(h.wallet)}
-                  </Link>
-                  {h.label && (
-                    <div className="text-[10px] font-bold uppercase tracking-wider mt-0.5" style={{ color: "#00f2ff", opacity: 0.7 }}>
-                      {h.label}
-                    </div>
-                  )}
-                </div>
-
-                {/* Balance + % */}
-                <div className="text-right flex-shrink-0">
-                  <div className="text-sm font-bold font-mono text-white/90">{formatShares(balanceShares)}</div>
-                  <div className="text-[10px] font-mono text-white/30">{percentage}%</div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              return (
+                <tr key={h.wallet} style={{ borderTop: "1px solid rgba(255,255,255,0.04)" }}>
+                  <td className="font-mono" style={{ padding: "9px 18px", color: "var(--ink-3)", fontSize: 11 }}>
+                    {String(i + 1).padStart(2, "0")}
+                  </td>
+                  <td style={{ padding: "9px 8px" }}>
+                    <span className="font-mono" style={{ fontSize: 11, color: "var(--ink-1)" }}>
+                      {shortenAddress(h.wallet)}
+                    </span>
+                    {h.label && (
+                      <span
+                        className="ml-2 font-mono text-[10px] uppercase tracking-[0.04em] px-1.5 py-0.5 rounded"
+                        style={{ background: "rgba(210,255,58,0.08)", color: "var(--lime)" }}
+                      >
+                        {h.label}
+                      </span>
+                    )}
+                  </td>
+                  <td className="font-mono tabular" style={{ padding: "9px 8px", textAlign: "right", fontSize: 11 }}>{fmtAmt}</td>
+                  <td className="font-mono tabular" style={{ padding: "9px 18px", textAlign: "right", fontSize: 11, color: "var(--ink-2)" }}>
+                    {pct}%
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       ) : (
-        <div className="flex-1 flex items-center justify-center min-h-[180px] px-6">
-          <p className="text-white/25 text-sm text-center">No holders yet — appears after first trades.</p>
+        <div className="px-5 py-12 text-center">
+          <p className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>No holders yet</p>
         </div>
       )}
     </div>

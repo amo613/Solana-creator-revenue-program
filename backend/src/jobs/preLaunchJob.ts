@@ -88,7 +88,7 @@ async function runPreLaunchJob(): Promise<void> {
                 logger.info(`[PreLaunchJob] Auto-launching IPO for @${creator.handle}`);
 
                 const startTs = Math.floor(now.getTime() / 1000)
-                const endTs = startTs + 2 * 60; // 2 min presale window (same as manual default)
+                const endTs = startTs + 7 * 24 * 60 * 60; // 7 days presale window (same as manual default)
 
                 const result = await launchIpoV2(creator.walletAddress, startTs, endTs);
 

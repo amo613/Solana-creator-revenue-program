@@ -74,7 +74,6 @@ export default function ValuationTool() {
       const data: ValuationResult = await res.json();
       setResult(data);
 
-      // Scroll to result
       setTimeout(() => {
         resultRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 100);
@@ -129,57 +128,71 @@ export default function ValuationTool() {
   }
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 relative">
-      {/* Background glow */}
-      <div
-        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[600px] rounded-full pointer-events-none"
-        style={{
-          background: "radial-gradient(ellipse, rgba(139,92,246,0.08) 0%, rgba(0,242,255,0.04) 40%, transparent 70%)",
-        }}
-      />
+    <section style={{ maxWidth: 1280, margin: "0 auto", padding: "64px 32px", position: "relative" }}>
+      {/* Subtle lime glow bg */}
+      <div style={{
+        position: "absolute", top: "50%", left: "50%",
+        transform: "translate(-50%, -50%)",
+        width: 800, height: 500, borderRadius: "50%",
+        background: "radial-gradient(ellipse, rgba(210,255,58,0.05) 0%, transparent 70%)",
+        pointerEvents: "none",
+      }} />
 
-      <div className="relative z-10">
-        {/* Header */}
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold text-neon-purple border border-neon-purple/25 bg-neon-purple/8 mb-5">
-            <span
-              className="w-1.5 h-1.5 rounded-full bg-neon-purple block"
-              style={{ animation: "dot-pulse 2s ease-in-out infinite" }}
-            />
+      <div style={{ position: "relative", zIndex: 1 }}>
+        {/* Section header */}
+        <div style={{ textAlign: "center", marginBottom: 40 }}>
+          <div style={{
+            display: "inline-flex", alignItems: "center", gap: 8,
+            padding: "4px 14px", borderRadius: 999, marginBottom: 20,
+            background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.2)",
+            color: "var(--lime)",
+            fontFamily: "var(--font-mono)", fontSize: 11, textTransform: "uppercase" as const, letterSpacing: "0.08em",
+          }}>
+            <span style={{
+              width: 6, height: 6, borderRadius: "50%", background: "var(--lime)",
+              animation: "dot-pulse 2s ease-in-out infinite", flexShrink: 0,
+            }} />
             Free Instant Valuation
           </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight">
-            How much is your
-            <span
-              className="block sm:inline sm:ml-2"
-              style={{
-                background: "linear-gradient(90deg, #8B5CF6, #00f2ff)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundClip: "text",
-              }}
-            >
+          <h2 style={{
+            fontFamily: "var(--font-sans)", fontWeight: 500,
+            fontSize: "clamp(28px, 3.5vw, 48px)", letterSpacing: "-0.035em",
+            lineHeight: 1.05, margin: 0,
+            color: "var(--ink-0)",
+          }}>
+            How much is your{" "}
+            <em style={{
+              fontFamily: "'Instrument Serif', 'Times New Roman', serif",
+              fontStyle: "italic", fontWeight: 400,
+              color: "var(--lime)",
+            }}>
               channel worth?
-            </span>
+            </em>
           </h2>
-          <p className="text-white/45 mt-3 max-w-lg mx-auto text-sm sm:text-base">
+          <p style={{
+            color: "var(--ink-2)", fontSize: 15, lineHeight: 1.55,
+            margin: "16px auto 0", maxWidth: 540,
+          }}>
             Paste your YouTube, X, or TikTok handle. Our algorithm estimates your creator value in seconds.
           </p>
         </div>
 
         {/* Input form */}
-        <form onSubmit={handleSubmit} className="max-w-2xl mx-auto">
-          <div className="glass-panel rounded-2xl border border-white/[0.09] p-3">
+        <form onSubmit={handleSubmit} style={{ maxWidth: 680, margin: "0 auto" }}>
+          <div className="panel" style={{ borderRadius: 14, padding: 12 }}>
             {/* Platform toggle */}
-            <div className="flex gap-2 mb-3 flex-wrap">
+            <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" as const }}>
               <button
                 type="button"
                 onClick={() => { setPlatform("youtube"); setResult(null); setError(null); }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
-                  platform === "youtube"
-                    ? "bg-red-500/15 text-red-400 border border-red-500/30"
-                    : "bg-white/[0.03] text-white/40 border border-transparent hover:text-white/60"
-                }`}
+                style={{
+                  display: "flex", alignItems: "center", gap: 8,
+                  padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                  cursor: "pointer", transition: "all 0.15s",
+                  background: platform === "youtube" ? "rgba(239,68,68,0.12)" : "rgba(255,255,255,0.03)",
+                  color: platform === "youtube" ? "#f87171" : "rgba(255,255,255,0.35)",
+                  border: platform === "youtube" ? "1px solid rgba(239,68,68,0.3)" : "1px solid transparent",
+                }}
               >
                 <svg width="16" height="12" viewBox="0 0 24 18" fill="currentColor">
                   <path d="M23.5 2.8c-.3-1-1-1.8-2-2.1C19.6.2 12 .2 12 .2S4.4.2 2.5.7C1.5 1 .7 1.8.4 2.8 0 4.8 0 9 0 9s0 4.2.4 6.2c.3 1 1 1.8 2.1 2.1C4.4 17.8 12 17.8 12 17.8s7.6 0 9.5-.5c1-.3 1.7-1 2-2.1.5-2 .5-6.2.5-6.2s0-4.2-.5-6.2zM9.6 12.8V5.2L16 9l-6.4 3.8z" />
@@ -189,36 +202,37 @@ export default function ValuationTool() {
               <button
                 type="button"
                 onClick={() => { setPlatform("x"); setResult(null); setError(null); }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
-                  platform === "x"
-                    ? "bg-white/10 text-white border border-white/20"
-                    : "bg-white/[0.03] text-white/40 border border-transparent hover:text-white/60"
-                }`}
+                style={{
+                  display: "flex", alignItems: "center", gap: 8,
+                  padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                  cursor: "pointer", transition: "all 0.15s",
+                  background: platform === "x" ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.03)",
+                  color: platform === "x" ? "var(--ink-0)" : "rgba(255,255,255,0.35)",
+                  border: platform === "x" ? "1px solid rgba(255,255,255,0.18)" : "1px solid transparent",
+                }}
               >
-                <span className="text-base font-black">𝕏</span>
+                <span style={{ fontSize: 15, fontWeight: 900 }}>𝕏</span>
                 X / Twitter
               </button>
               <button
                 type="button"
                 onClick={() => { setPlatform("tiktok"); setResult(null); setError(null); }}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
-                  platform === "tiktok"
-                    ? "border"
-                    : "bg-white/[0.03] text-white/40 border border-transparent hover:text-white/60"
-                }`}
-                style={platform === "tiktok" ? {
-                  background: "rgba(255,0,80,0.12)",
-                  color: "#ff4d7d",
-                  borderColor: "rgba(255,0,80,0.3)",
-                } : {}}
+                style={{
+                  display: "flex", alignItems: "center", gap: 8,
+                  padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                  cursor: "pointer", transition: "all 0.15s",
+                  background: platform === "tiktok" ? "rgba(255,0,80,0.1)" : "rgba(255,255,255,0.03)",
+                  color: platform === "tiktok" ? "#ff4d7d" : "rgba(255,255,255,0.35)",
+                  border: platform === "tiktok" ? "1px solid rgba(255,0,80,0.28)" : "1px solid transparent",
+                }}
               >
-                <span className="text-base">♪</span>
+                <span style={{ fontSize: 15 }}>♪</span>
                 TikTok
               </button>
             </div>
 
             {/* Input + button */}
-            <div className="flex gap-2">
+            <div style={{ display: "flex", gap: 8 }}>
               <input
                 type="text"
                 value={input}
@@ -230,28 +244,43 @@ export default function ValuationTool() {
                       ? "Enter TikTok handle (e.g. @charlidamelio)..."
                       : "Enter X handle (e.g. @elonmusk)..."
                 }
-                className="flex-1 bg-white/[0.04] border border-white/[0.08] rounded-xl px-4 py-3.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-neon-purple/40 focus:ring-1 focus:ring-neon-purple/20 transition-all"
+                style={{
+                  flex: 1, background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8,
+                  padding: "12px 16px", fontSize: 13, color: "var(--ink-0)",
+                  outline: "none", transition: "border-color 0.15s",
+                  fontFamily: "var(--font-sans)",
+                }}
+                onFocus={(e) => { e.target.style.borderColor = "rgba(210,255,58,0.4)"; }}
+                onBlur={(e) => { e.target.style.borderColor = "rgba(255,255,255,0.08)"; }}
               />
               <button
                 type="submit"
                 disabled={loading || !input.trim()}
-                className="px-6 py-3.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{
-                  background: loading
-                    ? "rgba(139,92,246,0.3)"
-                    : "linear-gradient(135deg, #8B5CF6, #6D28D9)",
-                  boxShadow: loading ? "none" : "0 0 24px rgba(139,92,246,0.3)",
-                  color: "white",
+                  padding: "12px 22px", borderRadius: 8, fontSize: 13, fontWeight: 700,
+                  cursor: loading || !input.trim() ? "not-allowed" : "pointer",
+                  opacity: loading || !input.trim() ? 0.45 : 1,
+                  background: loading ? "rgba(210,255,58,0.25)" : "var(--lime)",
+                  color: "#050507",
+                  border: "none",
+                  display: "flex", alignItems: "center", gap: 8,
+                  transition: "all 0.15s", whiteSpace: "nowrap" as const,
+                  boxShadow: loading || !input.trim() ? "none" : "0 0 20px rgba(210,255,58,0.25)",
                 }}
               >
                 {loading ? (
                   <>
-                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span style={{
+                      width: 14, height: 14, borderRadius: "50%",
+                      border: "2px solid rgba(5,5,7,0.25)", borderTopColor: "#050507",
+                      animation: "spin 0.7s linear infinite", display: "inline-block",
+                    }} />
                     Analyzing...
                   </>
                 ) : (
                   <>
-                    <span className="material-symbols-outlined text-base">search</span>
+                    <span className="material-symbols-outlined" style={{ fontSize: 16 }}>search</span>
                     Get Value
                   </>
                 )}
@@ -262,8 +291,12 @@ export default function ValuationTool() {
 
         {/* Error */}
         {error && (
-          <div className="max-w-2xl mx-auto mt-4">
-            <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-3 text-sm text-red-300">
+          <div style={{ maxWidth: 680, margin: "12px auto 0" }}>
+            <div style={{
+              borderRadius: 8, background: "rgba(255,90,106,0.08)",
+              border: "1px solid rgba(255,90,106,0.2)", padding: "10px 16px",
+              fontSize: 13, color: "var(--down)",
+            }}>
               {error}
             </div>
           </div>
@@ -271,81 +304,76 @@ export default function ValuationTool() {
 
         {/* Result card */}
         {result && (
-          <div ref={resultRef} className="max-w-3xl mx-auto mt-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div
-              className="rounded-3xl overflow-hidden relative"
-              style={{
-                background: "rgba(8,8,22,0.95)",
-                border: "1px solid rgba(139,92,246,0.2)",
-                boxShadow: "0 0 80px rgba(139,92,246,0.08), 0 0 160px rgba(0,242,255,0.04)",
-              }}
-            >
-              {/* Glow accents */}
-              <div
-                className="absolute -top-20 -left-20 w-60 h-60 rounded-full pointer-events-none"
-                style={{ background: "radial-gradient(circle, rgba(139,92,246,0.15) 0%, transparent 70%)" }}
-              />
-              <div
-                className="absolute -bottom-20 -right-20 w-60 h-60 rounded-full pointer-events-none"
-                style={{ background: "radial-gradient(circle, rgba(0,242,255,0.1) 0%, transparent 70%)" }}
-              />
+          <div ref={resultRef} style={{ maxWidth: 760, margin: "28px auto 0" }}>
+            <div className="panel" style={{
+              borderRadius: 16, overflow: "hidden",
+              border: "1px solid rgba(210,255,58,0.18)",
+              boxShadow: "0 0 60px rgba(210,255,58,0.06)",
+              position: "relative",
+            }}>
+              {/* Subtle glow corners */}
+              <div style={{
+                position: "absolute", top: -60, left: -60, width: 200, height: 200,
+                borderRadius: "50%",
+                background: "radial-gradient(circle, rgba(210,255,58,0.08) 0%, transparent 70%)",
+                pointerEvents: "none",
+              }} />
+              <div style={{
+                position: "absolute", bottom: -60, right: -60, width: 200, height: 200,
+                borderRadius: "50%",
+                background: "radial-gradient(circle, rgba(210,255,58,0.06) 0%, transparent 70%)",
+                pointerEvents: "none",
+              }} />
 
-              <div className="relative z-10 p-6 sm:p-8">
-                {/* Top: Avatar + Name + Platform */}
-                <div className="flex items-center gap-4 mb-6">
-                  <div
-                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-full p-[3px] flex-shrink-0"
-                    style={{ background: "linear-gradient(135deg, #8B5CF6, #00f2ff)" }}
-                  >
-                    <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center overflow-hidden">
+              <div style={{ position: "relative", zIndex: 1, padding: "28px 32px" }}>
+                {/* Avatar + Name */}
+                <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 24 }}>
+                  <div style={{
+                    width: 72, height: 72, borderRadius: "50%", padding: 3, flexShrink: 0,
+                    background: "linear-gradient(135deg, rgba(210,255,58,0.5), var(--lime))",
+                  }}>
+                    <div style={{
+                      width: "100%", height: "100%", borderRadius: "50%",
+                      background: "var(--bg-1)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
+                    }}>
                       {result.metrics.avatarUrl ? (
                         <Image
                           src={result.metrics.avatarUrl}
                           alt={result.metrics.displayName}
-                          width={80}
-                          height={80}
-                          className="w-full h-full rounded-full object-cover"
+                          width={72}
+                          height={72}
+                          style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
                           unoptimized
                         />
                       ) : (
-                        <span className="text-2xl font-black text-white">
+                        <span style={{ fontSize: 24, fontWeight: 900, color: "var(--lime)" }}>
                           {result.metrics.displayName[0]?.toUpperCase() ?? "?"}
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xl sm:text-2xl font-black text-white truncate">
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ fontSize: 22, fontWeight: 700, color: "var(--ink-0)", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {result.metrics.displayName}
                     </h3>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs text-white/30 font-mono">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                      <span style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
                         @{result.metrics.handle}
                       </span>
-                      <span
-                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full"
-                        style={{
-                          background:
-                            result.metrics.platform === "youtube"
-                              ? "rgba(239,68,68,0.15)"
-                              : result.metrics.platform === "tiktok"
-                                ? "rgba(255,0,80,0.12)"
-                                : "rgba(255,255,255,0.08)",
-                          color:
-                            result.metrics.platform === "youtube"
-                              ? "#f87171"
-                              : result.metrics.platform === "tiktok"
-                                ? "#ff4d7d"
-                                : "rgba(255,255,255,0.5)",
-                          border: `1px solid ${
-                            result.metrics.platform === "youtube"
-                              ? "rgba(239,68,68,0.25)"
-                              : result.metrics.platform === "tiktok"
-                                ? "rgba(255,0,80,0.3)"
-                                : "rgba(255,255,255,0.12)"
-                          }`,
-                        }}
-                      >
+                      <span style={{
+                        fontSize: 10, fontFamily: "var(--font-mono)", fontWeight: 700,
+                        textTransform: "uppercase", letterSpacing: "0.04em",
+                        padding: "2px 8px", borderRadius: 3,
+                        background: result.metrics.platform === "youtube" ? "rgba(239,68,68,0.12)"
+                          : result.metrics.platform === "tiktok" ? "rgba(255,0,80,0.1)"
+                          : "rgba(255,255,255,0.07)",
+                        color: result.metrics.platform === "youtube" ? "#f87171"
+                          : result.metrics.platform === "tiktok" ? "#ff4d7d"
+                          : "rgba(255,255,255,0.5)",
+                        border: `1px solid ${result.metrics.platform === "youtube" ? "rgba(239,68,68,0.25)"
+                          : result.metrics.platform === "tiktok" ? "rgba(255,0,80,0.28)"
+                          : "rgba(255,255,255,0.1)"}`,
+                      }}>
                         {result.metrics.platform === "youtube" ? "YouTube" : result.metrics.platform === "tiktok" ? "TikTok" : "X"}
                       </span>
                     </div>
@@ -353,57 +381,58 @@ export default function ValuationTool() {
                 </div>
 
                 {/* Big valuation */}
-                <div className="mb-6">
-                  <p className="text-[10px] uppercase tracking-[0.25em] text-white/25 font-mono mb-1">
+                <div style={{ marginBottom: 24 }}>
+                  <p style={{
+                    fontSize: 10, textTransform: "uppercase", letterSpacing: "0.2em",
+                    color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 6,
+                  }}>
                     Estimated Creator Value
                   </p>
-                  <p
-                    className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight"
-                    style={{
-                      background: "linear-gradient(90deg, #8B5CF6, #00f2ff, #c084fc)",
-                      WebkitBackgroundClip: "text",
-                      WebkitTextFillColor: "transparent",
-                      backgroundClip: "text",
-                    }}
-                  >
+                  <p style={{
+                    fontFamily: "var(--font-mono)", fontSize: "clamp(36px, 5vw, 60px)",
+                    fontWeight: 700, letterSpacing: "-0.04em", lineHeight: 1,
+                    color: "var(--lime)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}>
                     {formatUsd(result.valuation.totalValuationUsd)}
                   </p>
                 </div>
 
                 {/* Metric cards */}
-                <div className="grid grid-cols-3 gap-3 mb-6">
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 24 }}>
                   {[
                     {
                       label: result.metrics.platform === "youtube" ? "Subscribers" : "Followers",
                       value: formatNumber(result.metrics.subscribers),
-                      color: "#00f2ff",
+                      color: "var(--lime)",
                     },
                     {
                       label: "Engagement",
                       value: `${(result.metrics.engagementRate * 100).toFixed(1)}%`,
-                      color: "#8B5CF6",
+                      color: "var(--up)",
                     },
                     {
                       label: "Est. Monthly Rev",
                       value: formatUsd(result.valuation.estimatedMonthlyRevenueUsd),
-                      color: "#00ff88",
+                      color: "var(--ink-0)",
                     },
                   ].map((item) => (
-                    <div
-                      key={item.label}
-                      className="rounded-xl p-3 sm:p-4"
-                      style={{
-                        background: "rgba(255,255,255,0.03)",
-                        border: "1px solid rgba(255,255,255,0.06)",
-                      }}
-                    >
-                      <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.15em] text-white/25 font-mono">
+                    <div key={item.label} style={{
+                      borderRadius: 8, padding: "12px 14px",
+                      background: "rgba(255,255,255,0.03)",
+                      border: "1px solid rgba(255,255,255,0.06)",
+                    }}>
+                      <p style={{
+                        fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em",
+                        color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 4,
+                      }}>
                         {item.label}
                       </p>
-                      <p
-                        className="text-lg sm:text-xl font-black mt-1 font-mono"
-                        style={{ color: item.color }}
-                      >
+                      <p style={{
+                        fontSize: 18, fontWeight: 700, fontFamily: "var(--font-mono)",
+                        letterSpacing: "-0.02em", color: item.color,
+                        fontVariantNumeric: "tabular-nums",
+                      }}>
                         {item.value}
                       </p>
                     </div>
@@ -411,100 +440,90 @@ export default function ValuationTool() {
                 </div>
 
                 {/* Valuation breakdown bar */}
-                <div className="mb-6">
-                  <p className="text-[10px] uppercase tracking-[0.2em] text-white/20 font-mono mb-2">
+                <div style={{ marginBottom: 24 }}>
+                  <p style={{
+                    fontSize: 10, textTransform: "uppercase", letterSpacing: "0.15em",
+                    color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 8,
+                  }}>
                     Valuation Breakdown
                   </p>
-                  <div className="flex rounded-lg overflow-hidden h-2.5">
+                  <div style={{ display: "flex", borderRadius: 4, overflow: "hidden", height: 8 }}>
                     {(() => {
                       const b = result.valuation.breakdown;
                       const total = b.revenueValuation + b.audienceValuation + b.brandValuation || 1;
                       return (
                         <>
-                          <div
-                            style={{
-                              width: `${(b.revenueValuation / total) * 100}%`,
-                              background: "#8B5CF6",
-                            }}
-                            title={`Revenue: ${formatUsd(b.revenueValuation)}`}
-                          />
-                          <div
-                            style={{
-                              width: `${(b.audienceValuation / total) * 100}%`,
-                              background: "#00f2ff",
-                            }}
-                            title={`Audience: ${formatUsd(b.audienceValuation)}`}
-                          />
-                          <div
-                            style={{
-                              width: `${(b.brandValuation / total) * 100}%`,
-                              background: "#00ff88",
-                            }}
-                            title={`Brand: ${formatUsd(b.brandValuation)}`}
-                          />
+                          <div style={{ width: `${(b.revenueValuation / total) * 100}%`, background: "var(--lime)" }} title={`Revenue: ${formatUsd(b.revenueValuation)}`} />
+                          <div style={{ width: `${(b.audienceValuation / total) * 100}%`, background: "var(--up)" }} title={`Audience: ${formatUsd(b.audienceValuation)}`} />
+                          <div style={{ width: `${(b.brandValuation / total) * 100}%`, background: "var(--ink-3)" }} title={`Brand: ${formatUsd(b.brandValuation)}`} />
                         </>
                       );
                     })()}
                   </div>
-                  <div className="flex gap-4 mt-2">
+                  <div style={{ display: "flex", gap: 16, marginTop: 8 }}>
                     {[
-                      { label: "Revenue", color: "#8B5CF6" },
-                      { label: "Audience", color: "#00f2ff" },
-                      { label: "Brand", color: "#00ff88" },
+                      { label: "Revenue", color: "var(--lime)" },
+                      { label: "Audience", color: "var(--up)" },
+                      { label: "Brand", color: "var(--ink-3)" },
                     ].map((item) => (
-                      <div key={item.label} className="flex items-center gap-1.5">
-                        <div
-                          className="w-2 h-2 rounded-full"
-                          style={{ background: item.color }}
-                        />
-                        <span className="text-[10px] text-white/30">{item.label}</span>
+                      <div key={item.label} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <div style={{ width: 8, height: 8, borderRadius: "50%", background: item.color, flexShrink: 0 }} />
+                        <span style={{ fontSize: 11, color: "var(--ink-3)" }}>{item.label}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
                 {/* Action buttons */}
-                <div className="flex flex-col sm:flex-row gap-3">
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" as const }}>
                   <button
                     onClick={shareOnX}
-                    className="flex-1 flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-xl text-sm font-bold transition-all hover:scale-[1.02] active:scale-[0.98]"
                     style={{
-                      background: "linear-gradient(135deg, rgba(255,255,255,0.12), rgba(255,255,255,0.06))",
-                      border: "1px solid rgba(255,255,255,0.15)",
-                      color: "white",
+                      flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+                      gap: 8, padding: "12px 20px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                      cursor: "pointer", transition: "all 0.15s",
+                      background: "rgba(255,255,255,0.06)",
+                      border: "1px solid rgba(255,255,255,0.12)",
+                      color: "var(--ink-0)",
                     }}
                   >
-                    <span className="font-black text-base">𝕏</span>
+                    <span style={{ fontWeight: 900, fontSize: 15 }}>𝕏</span>
                     Share on X
                   </button>
                   <button
                     onClick={downloadCard}
-                    className="flex-1 flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-bold transition-all hover:scale-[1.02] active:scale-[0.98]"
                     style={{
-                      background: "linear-gradient(135deg, rgba(139,92,246,0.15), rgba(0,242,255,0.08))",
-                      border: "1px solid rgba(139,92,246,0.25)",
-                      color: "#c4b5fd",
+                      flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+                      gap: 8, padding: "12px 20px", borderRadius: 8, fontSize: 13, fontWeight: 600,
+                      cursor: "pointer", transition: "all 0.15s",
+                      background: "rgba(210,255,58,0.06)",
+                      border: "1px solid rgba(210,255,58,0.2)",
+                      color: "var(--lime)",
                     }}
                   >
-                    <span className="material-symbols-outlined text-base">download</span>
+                    <span className="material-symbols-outlined" style={{ fontSize: 16 }}>download</span>
                     Download Card
                   </button>
                   <a
                     href="/creator-onboarding/step-1"
-                    className="flex-1 flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-bold transition-all hover:scale-[1.02] active:scale-[0.98]"
                     style={{
-                      background: "linear-gradient(135deg, #8B5CF6, #6D28D9)",
-                      boxShadow: "0 0 24px rgba(139,92,246,0.3)",
-                      color: "white",
+                      flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+                      gap: 8, padding: "12px 20px", borderRadius: 8, fontSize: 13, fontWeight: 700,
+                      cursor: "pointer", transition: "all 0.15s", textDecoration: "none",
+                      background: "var(--lime)",
+                      color: "#050507",
+                      boxShadow: "0 0 20px rgba(210,255,58,0.2)",
                     }}
                   >
-                    <span className="material-symbols-outlined text-base">rocket_launch</span>
+                    <span className="material-symbols-outlined" style={{ fontSize: 16 }}>rocket_launch</span>
                     List on Klout
                   </a>
                 </div>
 
-                {/* Disclaimer */}
-                <p className="text-[10px] text-white/15 text-center mt-4">
+                <p style={{
+                  fontSize: 10, color: "var(--ink-4)", textAlign: "center", marginTop: 16,
+                  fontFamily: "var(--font-mono)",
+                }}>
                   Estimates based on public data only. Actual valuation may differ after revenue verification.
                 </p>
               </div>

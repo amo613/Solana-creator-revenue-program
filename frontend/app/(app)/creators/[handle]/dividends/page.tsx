@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   Transaction,
@@ -23,14 +23,14 @@ import { useTradeEffect } from "@/components/TradeSuccessEffect";
 
 const USDC_DECIMALS = 6;
 
+type FilterTab = "all" | "claimable" | "claimed";
+
 export default function DividendsPage({
   params,
 }: {
   params: { handle: string };
 }) {
-  const { data: creator, loading: creatorLoading } = useCreator(
-    params?.handle ?? ""
-  );
+  const { data: creator, loading: creatorLoading } = useCreator(params?.handle ?? "");
   const { data: dividendData, loading: divLoading, mutate: mutateDividends } =
     useDividends(creator?.id ?? null);
   const { connection } = useConnection();
@@ -41,6 +41,7 @@ export default function DividendsPage({
   const [preparing, setPreparing] = useState<string | null>(null);
   const [funding, setFunding] = useState<string | null>(null);
   const [showNewRound, setShowNewRound] = useState(false);
+  const [filterTab, setFilterTab] = useState<FilterTab>("all");
   const QUARTER_DATES: Record<number, [string, string]> = {
     1: ["01-01", "03-31"],
     2: ["04-01", "06-30"],
@@ -105,25 +106,16 @@ export default function DividendsPage({
       const programId = new PublicKey(instruction.programId);
       const data = Buffer.from(instruction.data, "base64");
 
-      const ix = new TransactionInstruction({
-        keys,
-        programId,
-        data,
-      });
+      const ix = new TransactionInstruction({ keys, programId, data });
 
       const toAccount = getAssociatedTokenAddressSync(USDC_MINT, publicKey, false, TOKEN_PROGRAM_ID);
       const createAtaIxs: TransactionInstruction[] = [];
       if (toAccount) {
         const info = await connection.getAccountInfo(toAccount);
         if (!info) {
-          const ataIx = createAssociatedTokenAccountInstruction(
-            publicKey,
-            toAccount,
-            publicKey,
-            USDC_MINT,
-            TOKEN_PROGRAM_ID
+          createAtaIxs.push(
+            createAssociatedTokenAccountInstruction(publicKey, toAccount, publicKey, USDC_MINT, TOKEN_PROGRAM_ID)
           );
-          createAtaIxs.push(ataIx);
         }
       }
 
@@ -137,17 +129,12 @@ export default function DividendsPage({
       await confirmTransaction(connection, sig);
       await api.registerClaim(roundId, sig);
 
-      setProofData((prev) => ({
-        ...prev,
-        [roundId]: { ...(prev[roundId] || {}), claimed: true },
-      }));
+      setProofData((prev) => ({ ...prev, [roundId]: { ...(prev[roundId] || {}), claimed: true } }));
       mutateDividends?.();
-      // 🎉 Gold confetti on successful claim
       const claimAmt = proofData[roundId]?.amount;
       triggerEffect("dividend", claimAmt ? `🎉 ${formatUSDC(claimAmt)} USDC claimed!` : "🎉 Dividend claimed!", sig);
     } catch (err: any) {
       const msg = err?.message ?? String(err);
-      console.error("Claim failed:", msg);
       setActionError(`Claim failed: ${msg}`);
     } finally {
       setClaiming(null);
@@ -164,20 +151,13 @@ export default function DividendsPage({
       for (let i = 0; i < 12; i++) {
         await new Promise((r) => setTimeout(r, 2500));
         const fresh = await api.getDividendRounds(creator.id);
-        await mutateDividends?.();
+        mutateDividends?.();
         const round = (fresh?.rounds || []).find((r: any) => r.id === roundId);
-        if (round?.status === "SNAPSHOT_DONE") {
-          completed = true;
-          break;
-        }
+        if (round?.status === "SNAPSHOT_DONE") { completed = true; break; }
       }
-      if (!completed) {
-        setActionError("Snapshot is still processing. Please refresh the page in a moment.");
-      }
+      if (!completed) setActionError("Snapshot is still processing. Please refresh the page in a moment.");
     } catch (err: any) {
-      const msg = err?.message ?? String(err);
-      console.error("Prepare failed:", msg);
-      setActionError(`Prepare failed: ${msg}`);
+      setActionError(`Prepare failed: ${err?.message ?? String(err)}`);
     } finally {
       setPreparing(null);
     }
@@ -199,29 +179,14 @@ export default function DividendsPage({
       }));
       const programId = new PublicKey(instruction.programId);
       const data = Buffer.from(instruction.data, "base64");
-      const ix = new TransactionInstruction({
-        keys,
-        programId,
-        data,
-      });
+      const ix = new TransactionInstruction({ keys, programId, data });
 
-      const creatorUsdcAta = getAssociatedTokenAddressSync(
-        USDC_MINT,
-        publicKey,
-        false,
-        TOKEN_PROGRAM_ID
-      );
+      const creatorUsdcAta = getAssociatedTokenAddressSync(USDC_MINT, publicKey, false, TOKEN_PROGRAM_ID);
       const createAtaIxs: TransactionInstruction[] = [];
       const ataInfo = await connection.getAccountInfo(creatorUsdcAta);
       if (!ataInfo) {
         createAtaIxs.push(
-          createAssociatedTokenAccountInstruction(
-            publicKey,
-            creatorUsdcAta,
-            publicKey,
-            USDC_MINT,
-            TOKEN_PROGRAM_ID
-          )
+          createAssociatedTokenAccountInstruction(publicKey, creatorUsdcAta, publicKey, USDC_MINT, TOKEN_PROGRAM_ID)
         );
       }
 
@@ -238,9 +203,7 @@ export default function DividendsPage({
       triggerEffect("dividend", "💰 Dividends funded! Holders can now claim.", sig);
       triggerEffect("vesting", "🔓 Vesting tranche released — creator shares unlocked!", sig);
     } catch (err: any) {
-      const msg = err?.message ?? String(err);
-      console.error("Fund failed:", msg);
-      setActionError(`Funding failed: ${msg}`);
+      setActionError(`Funding failed: ${err?.message ?? String(err)}`);
     } finally {
       setFunding(null);
     }
@@ -280,9 +243,7 @@ export default function DividendsPage({
       });
       mutateDividends?.();
     } catch (err: any) {
-      const msg = err?.message ?? String(err);
-      console.error("Start round failed:", msg);
-      setActionError(`Failed to start round: ${msg}`);
+      setActionError(`Failed to start round: ${err?.message ?? String(err)}`);
     } finally {
       setStarting(false);
     }
@@ -292,9 +253,9 @@ export default function DividendsPage({
     return (
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-white/10 rounded w-48" />
-          <div className="h-32 bg-white/5 rounded-xl" />
-          <div className="h-32 bg-white/5 rounded-xl" />
+          <div className="h-5 rounded w-40" style={{ background: "var(--bg-3)" }} />
+          <div className="h-24 rounded-xl" style={{ background: "var(--bg-2)" }} />
+          <div className="h-40 rounded-xl" style={{ background: "var(--bg-2)" }} />
         </div>
       </div>
     );
@@ -302,125 +263,164 @@ export default function DividendsPage({
 
   const rounds = dividendData?.rounds || [];
 
+  // Compute aggregate stats from round data
+  const fundedRounds = rounds.filter((r: any) => r.status === "FUNDED" || r.status === "CLAIM_EXPIRED");
+  const totalRevenue = fundedRounds.reduce((s: number, r: any) => s + (Number(r.verifiedRevenueUsdc) || 0), 0);
+  const totalPaid = fundedRounds.reduce((s: number, r: any) => s + (Number(r.totalPayoutUsdc) || 0), 0);
+  const avgPayoutPct = fundedRounds.length > 0
+    ? fundedRounds.reduce((s: number, r: any) => s + (r.payoutPct ?? 0), 0) / fundedRounds.length
+    : null;
+
+  // Filter rounds for tab
+  const filteredRounds = rounds.filter((r: any) => {
+    if (filterTab === "claimable") return r.status === "FUNDED" && !proofData[r.id]?.claimed;
+    if (filterTab === "claimed") return r.status === "CLAIM_EXPIRED" || proofData[r.id]?.claimed === true;
+    return true;
+  });
+
+  const FILTER_TABS: { id: FilterTab; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "claimable", label: "Claimable" },
+    { id: "claimed", label: "Expired / Claimed" },
+  ];
+
   return (
     <>
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="flex items-center gap-3 mb-8">
+
+        {/* Breadcrumb */}
+        <div className="flex items-center gap-2 mb-8 text-sm">
           <Link
             href={`/creators/${encodeURIComponent(params?.handle ?? "")}`}
-            className="text-white/50 hover:text-white transition"
+            className="transition-colors"
+            style={{ color: "var(--ink-2)" }}
+            onMouseEnter={(e) => (e.currentTarget.style.color = "var(--ink-0)")}
+            onMouseLeave={(e) => (e.currentTarget.style.color = "var(--ink-2)")}
           >
-            &larr; @{params.handle}
+            ← @{params.handle}
           </Link>
-          <span className="text-white/20">/</span>
-          <h1 className="text-2xl font-bold">Dividends</h1>
+          <span style={{ color: "var(--ink-3)" }}>/</span>
+          <span
+            className="text-[10px] font-bold uppercase tracking-widest px-2 py-1 rounded-full"
+            style={{ background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.18)", color: "var(--lime)" }}
+          >
+            Dividends
+          </span>
         </div>
 
+        {/* Aggregate stats strip */}
+        {fundedRounds.length > 0 && (
+          <div
+            className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-8 rounded-xl p-4"
+            style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}
+          >
+            {[
+              { label: "Total Revenue", value: totalRevenue > 0 ? formatUSDC(totalRevenue) : "—" },
+              { label: "Total Paid Out", value: totalPaid > 0 ? formatUSDC(totalPaid) : "—" },
+              { label: "Avg Payout %", value: avgPayoutPct != null ? `${avgPayoutPct.toFixed(1)}%` : "—" },
+            ].map(({ label, value }) => (
+              <div key={label}>
+                <div className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>{label}</div>
+                <div className="text-base font-black font-mono text-white">{value}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Error banner */}
         {actionError && (
-          <div className="mb-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm flex items-start gap-2">
-            <span className="shrink-0 mt-0.5">&#9888;</span>
+          <div
+            className="mb-5 p-4 rounded-xl text-sm flex items-start gap-2"
+            style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", color: "#f87171" }}
+          >
+            <span className="shrink-0 mt-0.5">⚠</span>
             <div className="flex-1">
               <p>{actionError}</p>
-              <button
-                onClick={() => setActionError(null)}
-                className="text-red-300 hover:text-white text-xs mt-1 underline"
-              >
+              <button onClick={() => setActionError(null)} className="text-xs mt-1 underline opacity-70 hover:opacity-100">
                 Dismiss
               </button>
             </div>
           </div>
         )}
 
+        {/* Creator management section */}
         {isCreator && (
-          <section className="card mb-8">
-            <h2 className="text-lg font-semibold mb-4">Creator: Manage dividend rounds</h2>
-            <p className="text-white/60 text-sm mb-4">
-              Start a round at least every quarter (or earlier to test). Prepare runs the holder snapshot and creates the on-chain distributor. Then fund it with USDC so holders can claim.
+          <div
+            className="rounded-xl p-5 mb-8"
+            style={{ background: "var(--bg-1)", border: "1px solid rgba(210,255,58,0.12)" }}
+          >
+            <div className="flex items-center gap-2 mb-3">
+              <span
+                className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded"
+                style={{ background: "rgba(210,255,58,0.08)", color: "var(--lime)", border: "1px solid rgba(210,255,58,0.15)" }}
+              >
+                Creator
+              </span>
+              <h2 className="text-sm font-bold text-white">Manage Dividend Rounds</h2>
+            </div>
+            <p className="text-xs mb-4" style={{ color: "var(--ink-2)" }}>
+              Start a round, run the holder snapshot, then fund with USDC so holders can claim.
             </p>
+
             {!showNewRound ? (
               <button
                 type="button"
                 onClick={() => setShowNewRound(true)}
-                className="btn-primary"
+                className="px-4 py-2 rounded-lg text-sm font-bold transition-all"
+                style={{ background: "var(--lime)", color: "#07080a" }}
               >
                 Start new dividend round
               </button>
             ) : (
               <form onSubmit={handleStartRound} className="space-y-4">
-                {/* Quarter + Year */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm text-white/60 mb-1">Quarter</label>
+                    <label className="block text-[10px] font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--ink-2)" }}>Quarter</label>
                     <select
                       value={newRoundForm.quarter}
-                      onChange={(e) =>
-                        setNewRoundForm((f) => ({
-                          ...f,
-                          quarter: parseInt(e.target.value, 10),
-                        }))
-                      }
-                      className="input w-full"
+                      onChange={(e) => setNewRoundForm((f) => ({ ...f, quarter: parseInt(e.target.value, 10) }))}
+                      className="w-full rounded-lg px-3 py-2.5 text-sm text-white outline-none"
+                      style={{ background: "var(--bg-2)", border: "1px solid var(--line-2)" }}
                     >
-                      {[1, 2, 3, 4].map((q) => (
-                        <option key={q} value={q}>
-                          Q{q}
-                        </option>
-                      ))}
+                      {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm text-white/60 mb-1">Year</label>
+                    <label className="block text-[10px] font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--ink-2)" }}>Year</label>
                     <input
-                      type="number"
-                      min={2020}
-                      max={2030}
+                      type="number" min={2020} max={2030}
                       value={newRoundForm.year}
-                      onChange={(e) =>
-                        setNewRoundForm((f) => ({
-                          ...f,
-                          year: parseInt(e.target.value, 10) || f.year,
-                        }))
-                      }
-                      className="input w-full"
+                      onChange={(e) => setNewRoundForm((f) => ({ ...f, year: parseInt(e.target.value, 10) || f.year }))}
+                      className="w-full rounded-lg px-3 py-2.5 text-sm text-white outline-none"
+                      style={{ background: "var(--bg-2)", border: "1px solid var(--line-2)" }}
                     />
                   </div>
                 </div>
 
-                {/* Auto-derived period (read-only) */}
-                <div className="rounded-lg p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
-                  <p className="text-[10px] text-white/40 uppercase tracking-widest mb-1">Period</p>
-                  <p className="text-sm text-white/80 font-mono">
+                <div className="rounded-lg p-3" style={{ background: "var(--bg-2)", border: "1px solid var(--line-1)" }}>
+                  <p className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>Period</p>
+                  <p className="text-sm font-mono" style={{ color: "var(--ink-1)" }}>
                     {newRoundForm.year}-{QUARTER_DATES[newRoundForm.quarter]?.[0]} &nbsp;→&nbsp; {newRoundForm.year}-{QUARTER_DATES[newRoundForm.quarter]?.[1]}
                   </p>
                 </div>
 
-                {/* Declared revenue + payout preview */}
                 <div>
-                  <label className="block text-sm text-white/60 mb-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--ink-2)" }}>
                     Declared revenue this period (USDC)
                   </label>
                   <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    placeholder="e.g. 1000"
+                    type="number" min={0} step="0.01" required placeholder="e.g. 1000"
                     value={newRoundForm.declaredRevenueUsdc}
-                    onChange={(e) =>
-                      setNewRoundForm((f) => ({
-                        ...f,
-                        declaredRevenueUsdc: e.target.value,
-                      }))
-                    }
-                    className="input w-full"
+                    onChange={(e) => setNewRoundForm((f) => ({ ...f, declaredRevenueUsdc: e.target.value }))}
+                    className="w-full rounded-lg px-3 py-2.5 text-sm text-white outline-none"
+                    style={{ background: "var(--bg-2)", border: "1px solid var(--line-2)" }}
                   />
                 </div>
 
-                {/* Payout % (read-only from offeredPct) + Total payout preview */}
-                <div className="rounded-lg p-3 space-y-2" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+                <div className="rounded-lg p-3 space-y-2" style={{ background: "var(--bg-2)", border: "1px solid var(--line-1)" }}>
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-white/40 uppercase tracking-widest">Payout to shareholders</span>
-                    <span className="text-sm font-bold text-neon-cyan">{creator?.offeredPct ?? 10}%</span>
+                    <span className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>Payout to shareholders</span>
+                    <span className="text-sm font-bold" style={{ color: "var(--lime)" }}>{creator?.offeredPct ?? 10}%</span>
                   </div>
                   {(() => {
                     const rev = parseFloat(newRoundForm.declaredRevenueUsdc) || 0;
@@ -428,8 +428,8 @@ export default function DividendsPage({
                     const total = rev * pct / 100;
                     if (rev <= 0) return null;
                     return (
-                      <div className="flex items-center justify-between border-t border-white/5 pt-2">
-                        <span className="text-[10px] text-white/40 uppercase tracking-widest">Total payout</span>
+                      <div className="flex items-center justify-between border-t pt-2" style={{ borderColor: "var(--line-1)" }}>
+                        <span className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>Total payout</span>
                         <span className="text-sm font-bold text-white">${total.toFixed(2)} USDC</span>
                       </div>
                     );
@@ -437,160 +437,189 @@ export default function DividendsPage({
                 </div>
 
                 <div className="flex gap-2">
-                  <button type="submit" disabled={starting} className="btn-primary">
+                  <button
+                    type="submit" disabled={starting}
+                    className="px-4 py-2 rounded-lg text-sm font-bold transition-all disabled:opacity-40"
+                    style={{ background: "var(--lime)", color: "#07080a" }}
+                  >
                     {starting ? "Creating…" : "Create round"}
                   </button>
                   <button
-                    type="button"
-                    onClick={() => setShowNewRound(false)}
-                    className="btn-secondary"
+                    type="button" onClick={() => setShowNewRound(false)}
+                    className="px-4 py-2 rounded-lg text-sm font-bold transition-all"
+                    style={{ background: "var(--bg-2)", border: "1px solid var(--line-2)", color: "var(--ink-1)" }}
                   >
                     Cancel
                   </button>
                 </div>
               </form>
             )}
-          </section>
+          </div>
         )}
 
-        <section>
-          <h2 className="text-lg font-semibold mb-4">
-            {isCreator ? "Your rounds" : "Dividend rounds"}
-          </h2>
-          {rounds.length === 0 ? (
-            <div className="card text-center py-12">
-              <p className="text-white/50">
-                No dividend rounds yet for this creator
-              </p>
+        {/* Filter tabs */}
+        <div className="flex items-center gap-1 mb-5 p-1 rounded-xl w-fit" style={{ background: "var(--bg-2)", border: "1px solid var(--line-1)" }}>
+          {FILTER_TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setFilterTab(t.id)}
+              className="px-4 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-all"
+              style={filterTab === t.id
+                ? { background: "var(--lime)", color: "#07080a" }
+                : { color: "var(--ink-2)" }
+              }
+            >
+              {t.label}
+              {t.id === "claimable" && rounds.filter((r: any) => r.status === "FUNDED").length > 0 && (
+                <span
+                  className="ml-1.5 px-1 py-0.5 rounded text-[8px]"
+                  style={{ background: filterTab === t.id ? "rgba(7,8,10,0.3)" : "rgba(210,255,58,0.15)", color: filterTab === t.id ? "#07080a" : "var(--lime)" }}
+                >
+                  {rounds.filter((r: any) => r.status === "FUNDED").length}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* Rounds list */}
+        {filteredRounds.length === 0 ? (
+          <div
+            className="rounded-xl text-center py-16"
+            style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}
+          >
+            <div
+              className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
+              style={{ background: "rgba(210,255,58,0.06)", border: "1px solid rgba(210,255,58,0.12)" }}
+            >
+              <span className="material-symbols-outlined text-xl" style={{ color: "var(--lime)" }}>payments</span>
             </div>
-          ) : (
-            <div className="space-y-4">
-              {rounds.map((round: any) => (
-                <div key={round.id} className="card">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <h3 className="font-semibold text-lg">
-                        Q{round.quarter} {round.year}
-                      </h3>
-                      <StatusBadge status={round.status} />
-                    </div>
-                    {round.claimEndAt && (
-                      <span className="text-sm text-white/40">
-                        {countdown(round.claimEndAt)} left to claim
-                      </span>
-                    )}
+            <p className="text-sm" style={{ color: "var(--ink-2)" }}>
+              {filterTab === "all" ? "No dividend rounds yet" : `No ${filterTab} rounds`}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredRounds.map((round: any) => (
+              <div
+                key={round.id}
+                className="rounded-xl overflow-hidden"
+                style={{ background: "var(--bg-1)", border: round.status === "FUNDED" ? "1px solid rgba(210,255,58,0.15)" : "1px solid var(--line-1)" }}
+              >
+                {/* Card header */}
+                <div
+                  className="flex items-center justify-between px-5 py-3.5 border-b"
+                  style={{
+                    borderColor: "var(--line-1)",
+                    background: round.status === "FUNDED" ? "rgba(210,255,58,0.04)" : "transparent",
+                  }}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-white">Q{round.quarter} {round.year}</span>
+                    <StatusBadge status={round.status} />
                   </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-4">
-                    <div>
-                      <div className="text-white/40">Revenue</div>
-                      <div className="font-medium">
-                        {round.verifiedRevenueUsdc
-                          ? formatUSDC(round.verifiedRevenueUsdc)
-                          : "—"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-white/40">Payout %</div>
-                      <div className="font-medium">
-                        {round.payoutPct != null ? `${round.payoutPct}%` : "—"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-white/40">Total payout</div>
-                      <div className="font-medium">
-                        {round.totalPayoutUsdc
-                          ? formatUSDC(round.totalPayoutUsdc)
-                          : "—"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-white/40">Period</div>
-                      <div className="font-medium">
-                        {round.periodStart && round.periodEnd
-                          ? `${new Date(round.periodStart).toLocaleDateString()} – ${new Date(round.periodEnd).toLocaleDateString()}`
-                          : "—"}
-                      </div>
-                    </div>
-                  </div>
-
-                  {isCreator && (
-                    <div className="pt-4 border-t border-white/10 flex flex-wrap gap-2">
-                      {round.status === "PENDING" && (
-                        <button
-                          onClick={() => handlePrepare(round.id)}
-                          disabled={!!preparing}
-                          className="btn-primary text-sm"
-                        >
-                          {preparing === round.id
-                            ? "Preparing…"
-                            : "Prepare (snapshot + create distributor)"}
-                        </button>
-                      )}
-                      {round.status === "SNAPSHOT_DONE" && (
-                        <button
-                          onClick={() => handleFund(round)}
-                          disabled={!!funding}
-                          className="btn-primary text-sm"
-                        >
-                          {funding === round.id
-                            ? "Funding…"
-                            : "Fund with USDC"}
-                        </button>
-                      )}
-                      {round.status === "FUNDED" && (
-                        <span className="text-green-400 text-sm">
-                          Funded — holders can claim
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {publicKey && !isCreator && round.status === "FUNDED" && (
-                    <div className="mt-4 pt-4 border-t border-white/10">
-                      {!proofData[round.id] ? (
-                        <button
-                          onClick={() => loadProof(round.id)}
-                          className="btn-secondary text-sm"
-                        >
-                          Check my allocation
-                        </button>
-                      ) : proofData[round.id].error ? (
-                        <p className="text-white/40 text-sm">
-                          {proofData[round.id].error}
-                        </p>
-                      ) : (
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div>
-                            <span className="text-white/50 text-sm">
-                              Your claim:{" "}
-                            </span>
-                            <span className="font-semibold">
-                              {formatUSDC(proofData[round.id].amount)}
-                            </span>
-                          </div>
-                          {proofData[round.id].claimed ? (
-                            <span className="badge-green">Claimed</span>
-                          ) : (
-                            <button
-                              disabled={claiming === round.id}
-                              onClick={() => handleClaim(round)}
-                              className="btn-primary text-sm"
-                            >
-                              {claiming === round.id
-                                ? "Claiming…"
-                                : "Claim USDC"}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                  {round.claimEndAt && (
+                    <span className="text-[10px] font-mono" style={{ color: "var(--ink-2)" }}>
+                      {countdown(round.claimEndAt)} left to claim
+                    </span>
                   )}
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
+
+                {/* Stats grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-y sm:divide-y-0" style={{ borderColor: "var(--line-1)" }}>
+                  {[
+                    { label: "Revenue", value: round.verifiedRevenueUsdc ? formatUSDC(round.verifiedRevenueUsdc) : "—" },
+                    { label: "Payout %", value: round.payoutPct != null ? `${round.payoutPct}%` : "—" },
+                    { label: "Total Payout", value: round.totalPayoutUsdc ? formatUSDC(round.totalPayoutUsdc) : "—" },
+                    {
+                      label: "Period",
+                      value: round.periodStart && round.periodEnd
+                        ? `${new Date(round.periodStart).toLocaleDateString("en", { month: "short", year: "2-digit" })} – ${new Date(round.periodEnd).toLocaleDateString("en", { month: "short", year: "2-digit" })}`
+                        : "—",
+                    },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="px-4 py-3" style={{ borderColor: "var(--line-1)" }}>
+                      <div className="text-[9px] font-bold uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>{label}</div>
+                      <div className="text-sm font-mono font-semibold text-white">{value}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Creator actions */}
+                {isCreator && (
+                  <div className="px-5 py-3.5 border-t flex flex-wrap gap-2" style={{ borderColor: "var(--line-1)" }}>
+                    {round.status === "PENDING" && (
+                      <button
+                        onClick={() => handlePrepare(round.id)}
+                        disabled={!!preparing}
+                        className="px-4 py-2 rounded-lg text-xs font-bold transition-all disabled:opacity-40"
+                        style={{ background: "var(--lime)", color: "#07080a" }}
+                      >
+                        {preparing === round.id ? "Preparing…" : "Prepare (snapshot + distributor)"}
+                      </button>
+                    )}
+                    {round.status === "SNAPSHOT_DONE" && (
+                      <button
+                        onClick={() => handleFund(round)}
+                        disabled={!!funding}
+                        className="px-4 py-2 rounded-lg text-xs font-bold transition-all disabled:opacity-40"
+                        style={{ background: "var(--lime)", color: "#07080a" }}
+                      >
+                        {funding === round.id ? "Funding…" : "Fund with USDC"}
+                      </button>
+                    )}
+                    {round.status === "FUNDED" && (
+                      <span className="text-xs font-bold" style={{ color: "var(--up)" }}>✓ Funded — holders can claim</span>
+                    )}
+                  </div>
+                )}
+
+                {/* Investor claim section */}
+                {publicKey && !isCreator && round.status === "FUNDED" && (
+                  <div className="px-5 py-3.5 border-t" style={{ borderColor: "var(--line-1)", background: "rgba(210,255,58,0.02)" }}>
+                    {!proofData[round.id] ? (
+                      <button
+                        onClick={() => loadProof(round.id)}
+                        className="px-4 py-2 rounded-lg text-xs font-bold transition-all"
+                        style={{ background: "var(--bg-2)", border: "1px solid var(--line-2)", color: "var(--ink-1)" }}
+                      >
+                        Check my allocation
+                      </button>
+                    ) : proofData[round.id].error ? (
+                      <p className="text-xs" style={{ color: "var(--ink-2)" }}>{proofData[round.id].error}</p>
+                    ) : (
+                      <div className="flex items-center justify-between flex-wrap gap-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-widest mr-2" style={{ color: "var(--ink-3)" }}>Your claim</span>
+                          <span className="text-base font-black font-mono" style={{ color: "var(--lime)" }}>
+                            {formatUSDC(proofData[round.id].amount)}
+                          </span>
+                        </div>
+                        {proofData[round.id].claimed ? (
+                          <span
+                            className="text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-lg"
+                            style={{ background: "rgba(61,220,151,0.1)", border: "1px solid rgba(61,220,151,0.25)", color: "var(--up)" }}
+                          >
+                            ✓ Claimed
+                          </span>
+                        ) : (
+                          <button
+                            disabled={claiming === round.id}
+                            onClick={() => handleClaim(round)}
+                            className="px-4 py-2 rounded-lg text-xs font-bold transition-all disabled:opacity-40"
+                            style={{ background: "var(--lime)", color: "#07080a" }}
+                          >
+                            {claiming === round.id ? "Claiming…" : "Claim USDC"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       {tradePortal}
     </>
