@@ -1,5 +1,11 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 const CSRF_STORAGE_KEY = "csrf_token";
+const JWT_STORAGE_KEY = "jwt_token";
+
+function getStoredJwt(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(JWT_STORAGE_KEY);
+}
 
 /** CSRF token: from sessionStorage (cross-origin) or from cookie (same-origin) */
 function getCsrfToken(): string | null {
@@ -22,7 +28,10 @@ export async function fetchAPI<T>(
     ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
     ...(options.headers as Record<string, string>),
   };
-  if (needsCsrf) {
+  const jwt = getStoredJwt();
+  if (jwt) {
+    headers["Authorization"] = `Bearer ${jwt}`;
+  } else if (needsCsrf) {
     const csrf = getCsrfToken();
     if (csrf) headers["X-CSRF-Token"] = csrf;
   }
@@ -57,6 +66,9 @@ export async function verifySignature(wallet: string, signature: number[]) {
       body: JSON.stringify({ wallet, signature }),
     }
   );
+  if (data.token && typeof window !== "undefined") {
+    localStorage.setItem(JWT_STORAGE_KEY, data.token);
+  }
   if (data.csrfToken && typeof sessionStorage !== "undefined") {
     sessionStorage.setItem(CSRF_STORAGE_KEY, data.csrfToken);
   }
@@ -67,6 +79,7 @@ export async function logout() {
   try {
     await fetchAPI<{ success: boolean }>("/api/auth/logout", { method: "POST" });
   } finally {
+    if (typeof window !== "undefined") localStorage.removeItem(JWT_STORAGE_KEY);
     if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(CSRF_STORAGE_KEY);
   }
 }
@@ -217,9 +230,14 @@ export async function uploadAvatar(file: File): Promise<{ avatarUrl: string }> {
 
     // Use raw fetch (not fetchAPI) because Content-Type must be multipart boundary-set by browser
     const url = `${API_BASE}/api/creators/avatar-upload`;
-    const csrf = getCsrfToken();
     const headers: Record<string, string> = {};
-    if (csrf) headers["X-CSRF-Token"] = csrf;
+    const jwt = getStoredJwt();
+    if (jwt) {
+      headers["Authorization"] = `Bearer ${jwt}`;
+    } else {
+      const csrf = getCsrfToken();
+      if (csrf) headers["X-CSRF-Token"] = csrf;
+    }
 
     const res = await fetch(url, {
       method: "POST",
