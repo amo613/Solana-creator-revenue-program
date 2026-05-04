@@ -166,7 +166,7 @@ function Step2Content() {
           if (extra > 0) setExtraRevenue(String(Math.round(extra / 100)));
         }
         if (creator.avatarUrl) { setAvatarPreview(creator.avatarUrl); setUploadState("done"); }
-        if (creator.revenueProofUrls?.length > 0) {
+        if ((creator.revenueProofUrls?.length ?? 0) > 0) {
           setProofFiles(creator.revenueProofUrls.map((url: string) => ({ name: url.split("/").pop() || "file", publicUrl: url })));
         }
         const flashPlatform = status === "x_success" ? "TWITTER" : status === "tiktok_success" ? "TIKTOK" : status === "success" ? "YOUTUBE" : null;
