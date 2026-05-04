@@ -128,7 +128,7 @@ export default function ValuationTool() {
   }
 
   return (
-    <section style={{ maxWidth: 1280, margin: "0 auto", padding: "64px 32px", position: "relative" }}>
+    <section className="py-16 px-4 sm:px-8" style={{ maxWidth: 1280, margin: "0 auto", position: "relative" }}>
       {/* Subtle lime glow bg */}
       <div style={{
         position: "absolute", top: "50%", left: "50%",
@@ -325,7 +325,7 @@ export default function ValuationTool() {
                 pointerEvents: "none",
               }} />
 
-              <div style={{ position: "relative", zIndex: 1, padding: "28px 32px" }}>
+              <div className="p-5 sm:p-8" style={{ position: "relative", zIndex: 1 }}>
                 {/* Avatar + Name */}
                 <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 24 }}>
                   <div style={{
@@ -399,7 +399,7 @@ export default function ValuationTool() {
                 </div>
 
                 {/* Metric cards */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 24 }}>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6">
                   {[
                     {
                       label: result.metrics.platform === "youtube" ? "Subscribers" : "Followers",
