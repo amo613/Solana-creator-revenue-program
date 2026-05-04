@@ -23,10 +23,29 @@ const CreatorContext = createContext<CreatorContextValue>({
   refetch: async () => {},
 });
 
+const CACHE_KEY_PREFIX = "klout_creator_me";
+
+function readCache(pk: import("@solana/web3.js").PublicKey): api.Creator | null {
+  try {
+    const raw = typeof window !== "undefined"
+      ? sessionStorage.getItem(`${CACHE_KEY_PREFIX}_${pk.toBase58()}`)
+      : null;
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function writeCache(pk: import("@solana/web3.js").PublicKey, creator: api.Creator | null) {
+  try {
+    const key = `${CACHE_KEY_PREFIX}_${pk.toBase58()}`;
+    if (creator) sessionStorage.setItem(key, JSON.stringify(creator));
+    else sessionStorage.removeItem(key);
+  } catch { /* ignore */ }
+}
+
 export function CreatorProvider({ children }: { children: ReactNode }) {
   const { publicKey, connected } = useWallet();
   const [creatorMe, setCreatorMe] = useState<api.Creator | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const refetch = useCallback(async () => {
     if (!connected || !publicKey) {
@@ -38,8 +57,9 @@ export function CreatorProvider({ children }: { children: ReactNode }) {
     try {
       const creator = await api.getCreatorMe();
       setCreatorMe(creator);
+      writeCache(publicKey, creator);
     } catch {
-      setCreatorMe(null);
+      // keep cached value on network error so nav stays visible
     } finally {
       setLoading(false);
     }
@@ -51,6 +71,9 @@ export function CreatorProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    // Hydrate from wallet-scoped cache for instant nav, then refresh in background
+    const cached = readCache(publicKey);
+    if (cached) setCreatorMe(cached);
     refetch();
   }, [connected, publicKey, refetch]);
 

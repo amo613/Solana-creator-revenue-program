@@ -99,27 +99,27 @@ export default function CreatorsPage() {
 
       {/* ── Header ─────────────────────────────────────────────────── */}
       <section style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "40px 32px 0" }}>
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-8 sm:pt-10">
 
           {/* Title + Search */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 28 }}>
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4 mb-7">
             <div>
               <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 10 }}>
                 / Creators
               </div>
-              <h1 style={{ fontSize: 44, fontWeight: 500, letterSpacing: "-0.035em", margin: 0, fontFamily: "var(--font-sans)", color: "var(--ink-0)" }}>
+              <h1 style={{ fontSize: "clamp(28px, 5vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", margin: 0, fontFamily: "var(--font-sans)", color: "var(--ink-0)" }}>
                 Browse{" "}
                 {data && (
-                  <span style={{ fontFamily: "var(--font-mono)", color: "var(--ink-3)", fontSize: 24, fontWeight: 400 }}>
+                  <span style={{ fontFamily: "var(--font-mono)", color: "var(--ink-3)", fontSize: "clamp(16px, 3vw, 24px)", fontWeight: 400 }}>
                     [{data.creators.length}{data.pages > 1 ? "+" : ""}]
                   </span>
                 )}
               </h1>
             </div>
-            <div style={{
+            <div className="w-full sm:w-[280px]" style={{
               display: "flex", alignItems: "center", gap: 8,
               background: "var(--bg-1)", border: "1px solid rgba(255,255,255,0.08)",
-              borderRadius: 8, padding: "8px 14px", width: 280,
+              borderRadius: 8, padding: "8px 14px",
             }}>
               <span className="material-symbols-outlined" style={{ fontSize: 16, color: "var(--ink-3)", flexShrink: 0 }}>search</span>
               <input
@@ -136,7 +136,7 @@ export default function CreatorsPage() {
           </div>
 
           {/* Category chips */}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
+          <div className="flex gap-1.5 overflow-x-auto sm:flex-wrap mb-4 pb-1" style={{ scrollbarWidth: "none" }}>
             {(["All", ...CATEGORIES] as string[]).map((cat) => {
               const active = cat === "All" ? category === null : category === cat;
               return (
@@ -144,7 +144,7 @@ export default function CreatorsPage() {
                   key={cat}
                   onClick={() => handleCategory(cat === "All" ? null : cat)}
                   style={{
-                    display: "inline-flex", alignItems: "center", padding: "4px 10px",
+                    display: "inline-flex", alignItems: "center", padding: "4px 10px", flexShrink: 0,
                     borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: "pointer",
                     transition: "all 0.1s",
                     background: active ? "var(--lime)" : "var(--bg-1)",
@@ -199,11 +199,11 @@ export default function CreatorsPage() {
       </section>
 
       {/* ── Results ────────────────────────────────────────────────── */}
-      <section style={{ maxWidth: 1280, margin: "28px auto 0", padding: "0 32px 80px" }}>
+      <section className="max-w-[1280px] mx-auto mt-7 px-4 sm:px-8 pb-20">
 
         {/* Loading */}
         {loading && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {[...Array(8)].map((_, i) => (
               <div key={i} className="panel" style={{ height: 260, opacity: 0.5 }} />
             ))}
@@ -237,7 +237,7 @@ export default function CreatorsPage() {
 
         {/* ── GRID VIEW ──────────────────────────────────────────── */}
         {!loading && !error && displayCreators.length > 0 && view === "grid" && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {displayCreators.map((creator) => {
               const safeHandle = (creator.handle ?? "").trim();
               if (!safeHandle) return null;
@@ -329,7 +329,7 @@ export default function CreatorsPage() {
                         {[
                           { label: "Subs",  value: totalSubscribers !== null ? formatNumber(totalSubscribers) : "—", c: "var(--lime)" },
                           { label: "Views", value: metric ? formatNumber(metric.avgViews) : "—", c: "var(--up)" },
-                          { label: "Eng.",  value: metric ? `${(metric.engagementRate * 100).toFixed(1)}%` : "—", c: "var(--ink-0)" },
+                          { label: "Eng.",  value: metric ? `${((metric.engagementRate ?? 0) * 100).toFixed(1)}%` : "—", c: "var(--ink-0)" },
                         ].map(({ label, value, c }) => (
                           <div key={label} style={{
                             flex: 1, padding: "5px 0", textAlign: "center",
@@ -349,7 +349,7 @@ export default function CreatorsPage() {
                         <div>
                           <div style={{ fontFamily: "var(--font-mono)", fontSize: 18, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1, color: "var(--ink-0)", fontVariantNumeric: "tabular-nums" }}>
                             {creator.ipoPricePerShareLamports
-                              ? `${(Number(creator.ipoPricePerShareLamports) / 1e9).toFixed(6)}`
+                              ? formatSOL(creator.ipoPricePerShareLamports)
                               : "—"}
                           </div>
                           <div style={{ fontSize: 9, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>SOL / share</div>

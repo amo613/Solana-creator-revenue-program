@@ -50,8 +50,14 @@ export default function TradeHistoryList({ historyData, historyLoading }: TradeH
           </thead>
           <tbody>
             {trades.map((t, i) => {
-              const ts = new Date(t.timestamp);
-              const timeStr = `${ts.getHours().toString().padStart(2, "0")}:${ts.getMinutes().toString().padStart(2, "0")}:${ts.getSeconds().toString().padStart(2, "0")}`;
+              const rawTs = t.timestamp;
+              const tsMs = typeof rawTs === "number"
+                ? (rawTs < 1e12 ? rawTs * 1000 : rawTs)
+                : (isNaN(Number(rawTs)) ? Date.parse(rawTs) : Number(rawTs) < 1e12 ? Number(rawTs) * 1000 : Number(rawTs));
+              const ts = new Date(tsMs);
+              const timeStr = isNaN(ts.getTime())
+                ? "—"
+                : `${ts.getHours().toString().padStart(2, "0")}:${ts.getMinutes().toString().padStart(2, "0")}:${ts.getSeconds().toString().padStart(2, "0")}`;
               const priceSol = Number(t.pricePerToken) / 1e9;
               const priceDisplay = priceSol > 0 ? priceSol.toFixed(8) : "—";
               const size = Number(t.tokenAmount ?? 0);

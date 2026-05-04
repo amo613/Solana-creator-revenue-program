@@ -134,6 +134,7 @@ export interface PriceData {
   pricePerToken: string;
   phase: string | null;
   timestamp: string | null;
+  changePct24h?: number;
 }
 
 export function usePrice(mint: string | null) {

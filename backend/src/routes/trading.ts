@@ -42,10 +42,16 @@ export async function tradingRoutes(app: FastifyInstance) {
         }
       }
 
-      const [latestTrade, creator] = await Promise.all([
+      const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [latestTrade, trade24hAgo, creator] = await Promise.all([
         prisma.tradeEvent.findFirst({
           where: { creatorMint: mint },
           orderBy: { timestamp: "desc" },
+        }),
+        prisma.tradeEvent.findFirst({
+          where: { creatorMint: mint, timestamp: { lte: cutoff24h } },
+          orderBy: { timestamp: "desc" },
+          select: { pricePerToken: true },
         }),
         prisma.creator.findUnique({
           where: { tokenMint: mint },
@@ -94,6 +100,17 @@ export async function tradingRoutes(app: FastifyInstance) {
           };
         }
       }
+
+      // 24H change
+      const currentPriceBn = BigInt(latestTrade?.pricePerToken ?? creator?.ipoPricePerShareLamports ?? 0);
+      const price24hBn = trade24hAgo
+        ? trade24hAgo.pricePerToken
+        : currentPriceBn; // no older trade → 0% change
+      let changePct24h = 0;
+      if (price24hBn > 0n && currentPriceBn !== price24hBn) {
+        changePct24h = Math.round(Number((currentPriceBn - price24hBn) * 10000n / price24hBn)) / 100;
+      }
+      price.changePct24h = changePct24h;
 
       await redis.set(`price:${mint}`, JSON.stringify(price), "EX", 10);
 
@@ -653,8 +670,14 @@ export async function tradingRoutes(app: FastifyInstance) {
   /** Build price payload for a mint (same logic as GET /:mint/price, used by WS when cache is cold). */
   async function buildAndCachePricePayload(mint: string): Promise<string | null> {
     try {
-      const [latestTrade, creator] = await Promise.all([
+      const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [latestTrade, trade24hAgo, creator] = await Promise.all([
         prisma.tradeEvent.findFirst({ where: { creatorMint: mint }, orderBy: { timestamp: "desc" } }),
+        prisma.tradeEvent.findFirst({
+          where: { creatorMint: mint, timestamp: { lte: cutoff24h } },
+          orderBy: { timestamp: "desc" },
+          select: { pricePerToken: true },
+        }),
         prisma.creator.findUnique({ where: { tokenMint: mint }, select: { ipoPricePerShareLamports: true, status: true } }),
       ]);
       const isPresalePhase = latestTrade?.phase === "PRESALE" || (creator?.status === "IPO_ACTIVE" && !latestTrade);
@@ -676,6 +699,13 @@ export async function tradingRoutes(app: FastifyInstance) {
           price.lastTrade = { wallet: latestTrade.traderWallet, amount: latestTrade.tokenAmount.toString(), isBuy: latestTrade.isBuy, timestamp: latestTrade.timestamp };
         }
       }
+      const currentPriceBn = BigInt(latestTrade?.pricePerToken ?? creator?.ipoPricePerShareLamports ?? 0);
+      const price24hBn = trade24hAgo ? trade24hAgo.pricePerToken : currentPriceBn;
+      let changePct24h = 0;
+      if (price24hBn > 0n && currentPriceBn !== price24hBn) {
+        changePct24h = Math.round(Number((currentPriceBn - price24hBn) * 10000n / price24hBn)) / 100;
+      }
+      price.changePct24h = changePct24h;
       const serialized = JSON.stringify(price);
       await redis.set(`price:${mint}`, serialized, "EX", 10);
       return serialized;

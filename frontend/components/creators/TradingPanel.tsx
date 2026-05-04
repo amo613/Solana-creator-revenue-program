@@ -206,15 +206,15 @@ export default function TradingPanel({
     };
   })();
 
-  function applyPct(pct: number) {
-    if (isBuy) {
-      if (isIPO && creator.offeredShares) {
-        setIpoAmount(String(Math.floor((pct / 100) * Number(creator.offeredShares))));
-      }
-    } else {
-      if (userSellBalanceShares && userSellBalanceShares > 0) {
-        setAmmSellAmount(String(Math.floor((pct / 100) * userSellBalanceShares)));
-      }
+  function applyIpoPct(pct: number) {
+    if (isIPO && creator.offeredShares) {
+      setIpoAmount(String(Math.floor((pct / 100) * Number(creator.offeredShares))));
+    }
+  }
+
+  function applySellPct(pct: number) {
+    if (userSellBalanceShares && userSellBalanceShares > 0) {
+      setAmmSellAmount(String(Math.floor((pct / 100) * userSellBalanceShares)));
     }
   }
 
@@ -242,8 +242,8 @@ export default function TradingPanel({
         </div>
       </div>
 
-      {/* ── Buy / Sell buttons ── */}
-      {(isIPO || isAMM) && (
+      {/* ── Buy / Sell toggle — AMM only ── */}
+      {isAMM && (
         <div className="flex gap-1.5" style={{ padding: "14px 14px 0" }}>
           <button
             type="button"
@@ -257,20 +257,18 @@ export default function TradingPanel({
           >
             Buy
           </button>
-          {isAMM && (
-            <button
-              type="button"
-              onClick={() => setSide("sell")}
-              className="flex-1 py-2.5 rounded font-semibold text-[14px] transition-all"
-              style={
-                side === "sell"
-                  ? { background: "var(--down)", color: "#1a0508" }
-                  : { background: "var(--bg-2)", color: "var(--ink-1)", border: "1px solid rgba(255,255,255,0.06)" }
-              }
-            >
-              Sell
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setSide("sell")}
+            className="flex-1 py-2.5 rounded font-semibold text-[14px] transition-all"
+            style={
+              side === "sell"
+                ? { background: "var(--down)", color: "#1a0508" }
+                : { background: "var(--bg-2)", color: "var(--ink-1)", border: "1px solid rgba(255,255,255,0.06)" }
+            }
+          >
+            Sell
+          </button>
         </div>
       )}
 
@@ -346,7 +344,7 @@ export default function TradingPanel({
                 <button
                   key={pct}
                   type="button"
-                  onClick={() => applyPct(pct)}
+                  onClick={() => applyIpoPct(pct)}
                   className="flex-1 text-center font-mono text-[10px] py-[5px] rounded transition"
                   style={{
                     background: "var(--bg-2)",
@@ -460,34 +458,15 @@ export default function TradingPanel({
               </div>
             </div>
 
-            <div className="flex gap-1">
-              {[25, 50, 75, 100].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => applyPct(pct)}
-                  className="flex-1 text-center font-mono text-[10px] py-[5px] rounded transition"
-                  style={{
-                    background: "var(--bg-2)",
-                    border: "1px solid rgba(255,255,255,0.06)",
-                    color: "var(--ink-2)",
-                    cursor: "pointer",
-                  }}
-                >
-                  {pct === 100 ? "MAX" : `${pct}%`}
-                </button>
-              ))}
-            </div>
-
             {ammBuyPreview && (
               <div
                 className="pt-3 mt-1 space-y-0"
                 style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}
               >
                 {[
-                  { k: "Receive", v: `${ammBuyPreview.receive} ${tokenSymbol}`, c: "var(--ink-0)" },
-                  { k: "Price",   v: ammBuyPreview.price,                        c: "var(--ink-1)" },
-                  { k: "Fee",     v: ammBuyPreview.fee,                          c: "var(--ink-2)"},
+                  { k: "Receive (est.)", v: `~${ammBuyPreview.receive} ${tokenSymbol}`, c: "var(--ink-0)" },
+                  { k: "Price",          v: ammBuyPreview.price,                         c: "var(--ink-1)" },
+                  { k: "Fee",            v: ammBuyPreview.fee,                           c: "var(--ink-2)" },
                 ].map((r) => (
                   <div
                     key={r.k}
@@ -497,6 +476,9 @@ export default function TradingPanel({
                     <span className="tabular" style={{ color: r.c }}>{r.v}</span>
                   </div>
                 ))}
+                <div className="font-mono text-[9px] pt-1" style={{ color: "var(--ink-3)" }}>
+                  Actual output may differ due to price impact
+                </div>
               </div>
             )}
 
@@ -617,7 +599,7 @@ export default function TradingPanel({
                 <button
                   key={pct}
                   type="button"
-                  onClick={() => applyPct(pct)}
+                  onClick={() => applySellPct(pct)}
                   className="flex-1 text-center font-mono text-[10px] py-[5px] rounded transition"
                   style={{
                     background: "var(--bg-2)",

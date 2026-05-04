@@ -69,7 +69,6 @@ async function getRecentActivity(): Promise<ActivityEvent[]> {
 }
 
 function CreatorAvatar({ handle, avatarUrl, size = 28 }: { handle: string; avatarUrl?: string | null; size?: number }) {
-  const dim = `w-[${size}px] h-[${size}px]`;
   if (avatarUrl) {
     return (
       <Image src={avatarUrl} alt={handle} width={size} height={size}
@@ -145,7 +144,7 @@ export default async function Home() {
           filter: "blur(40px)", pointerEvents: "none",
         }} />
 
-        <div style={{ position: "relative", maxWidth: 1280, margin: "0 auto", padding: "96px 32px 64px", textAlign: "center" }}>
+        <div className="relative max-w-[1280px] mx-auto text-center px-4 sm:px-8 pt-16 sm:pt-24 pb-10 sm:pb-16">
           {/* Live badge */}
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 28 }}>
             <span style={{
@@ -202,9 +201,7 @@ export default async function Home() {
           </div>
 
           {/* Stats strip */}
-          <div style={{
-            display: "grid", gridTemplateColumns: "repeat(4, 1fr)",
-            marginTop: 72,
+          <div className="grid grid-cols-2 md:grid-cols-4 mt-12 md:mt-16" style={{
             border: "1px solid rgba(255,255,255,0.06)",
             borderRadius: 10,
             background: "rgba(12,14,18,0.6)",
@@ -215,14 +212,14 @@ export default async function Home() {
               { k: "Active Creators", v: stats.creatorsListed.toLocaleString(), sub: "On platform" },
               { k: "Total Holders", v: stats.totalHolders.toLocaleString(), sub: "Unique wallets" },
               { k: "Active IPOs", v: stats.activeIpos.toLocaleString(), sub: "Live now" },
-            ].map((s, i) => (
-              <div key={i} style={{
-                padding: "28px 32px", textAlign: "left",
-                borderRight: i < 3 ? "1px solid rgba(255,255,255,0.06)" : "none",
-              }}>
-                <div style={{ color: "var(--ink-3)", fontSize: 11, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.k}</div>
-                <div style={{ fontFamily: "var(--font-mono)", fontSize: 32, fontWeight: 500, marginTop: 6, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{s.v}</div>
-                <div style={{ color: "var(--ink-2)", fontSize: 12, marginTop: 4 }}>{s.sub}</div>
+            ].map((s, idx) => (
+              <div key={idx} className={[
+                idx % 2 === 0 ? "border-r border-white/[0.06]" : idx < 3 ? "md:border-r md:border-white/[0.06]" : "",
+                idx < 2 ? "border-b border-white/[0.06] md:border-b-0" : "",
+              ].join(" ")} style={{ padding: "20px 18px", textAlign: "left" }}>
+                <div style={{ color: "var(--ink-3)", fontSize: 10, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.k}</div>
+                <div style={{ fontFamily: "var(--font-mono)", fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 500, marginTop: 4, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{s.v}</div>
+                <div style={{ color: "var(--ink-2)", fontSize: 12, marginTop: 2 }}>{s.sub}</div>
               </div>
             ))}
           </div>
@@ -233,8 +230,8 @@ export default async function Home() {
       <LandingActivityBar />
 
       {/* ── TOP MOVERS + LIVE FEED ───────────────────────────────────── */}
-      <section style={{ maxWidth: 1280, margin: "64px auto 0", padding: "0 32px" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 20 }}>
+      <section className="max-w-[1280px] mx-auto mt-16 px-4 sm:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-5">
 
           {/* Top Movers Table */}
           <div className="panel">
@@ -316,7 +313,7 @@ export default async function Home() {
           </div>
 
           {/* Live Activity Feed */}
-          <div className="panel">
+          <div className="panel hidden lg:block">
             <div style={{
               display: "flex", justifyContent: "space-between", alignItems: "center",
               padding: "16px 20px", borderBottom: "1px solid rgba(255,255,255,0.06)",
@@ -343,7 +340,6 @@ export default async function Home() {
                 const diffMs = now - ev.timestamp;
                 const diffMin = Math.floor(diffMs / 60_000);
                 const timeStr = diffMin < 1 ? "now" : diffMin < 60 ? `${diffMin}m` : `${Math.floor(diffMin / 60)}h`;
-                const isUp = ev.type === "BUY" || ev.type === "PRESALE_BUY" || ev.type === "IPO_LAUNCHED" || ev.type === "NEW_CREATOR" || ev.type === "DIVIDEND_FUNDED";
                 return (
                   <div key={i} style={{
                     padding: "12px 20px", borderTop: i ? "1px solid rgba(255,255,255,0.04)" : "none",
@@ -377,8 +373,8 @@ export default async function Home() {
       </section>
 
       {/* ── HOW IT WORKS ─────────────────────────────────────────────── */}
-      <section style={{ maxWidth: 1280, margin: "96px auto 0", padding: "0 32px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 36 }}>
+      <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end mb-9">
           <div>
             <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 12 }}>
               / How it works
@@ -393,17 +389,17 @@ export default async function Home() {
               {" "}to asset, in four steps.
             </h2>
           </div>
-          <div style={{ color: "var(--ink-2)", fontSize: 14, maxWidth: 320, lineHeight: 1.55 }}>
+          <div className="hidden sm:block" style={{ color: "var(--ink-2)", fontSize: 14, maxWidth: 320, lineHeight: 1.55 }}>
             Creators onboard, verify socials, IPO at a fixed price, then trade on our native AMM. Holders earn quarterly dividends.
           </div>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16 }}>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             { n: "01", t: "Verify", d: "Connect YouTube, TikTok, and X. Each platform unlocks a multiplier. An admin reviews the application.", badge: "SOCIAL AUTH" },
             { n: "02", t: "IPO", d: "Every token supply is fixed at 1B. Creator chooses how much to offer. Fixed price, 7-day window, or sold out.", badge: "FIXED PRICE" },
             { n: "03", t: "Trade", d: "After sellout, the market moves to our on-chain AMM. Buy, sell, and chart 24/7. 5% of supply seeds liquidity.", badge: "AMM" },
             { n: "04", t: "Dividends", d: "Every 3 months, the creator pays dividends. Holders claim their share directly in USDC.", badge: "QUARTERLY" },
-          ].map((s, i) => (
+          ].map((s) => (
             <div key={s.n} className="panel" style={{ padding: 24, position: "relative" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
                 <span style={{
@@ -428,8 +424,8 @@ export default async function Home() {
       </section>
 
       {/* ── FOR CREATORS / FOR TRADERS ───────────────────────────────── */}
-      <section style={{ maxWidth: 1280, margin: "96px auto 0", padding: "0 32px" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[
             {
               eyebrow: "For Creators",
@@ -460,7 +456,7 @@ export default async function Home() {
               tone: "ghost" as const,
             },
           ].map((c, i) => (
-            <div key={i} className="panel" style={{ padding: 40, position: "relative", overflow: "hidden" }}>
+            <div key={i} className="panel p-6 sm:p-10" style={{ position: "relative", overflow: "hidden" }}>
               {c.tone === "lime" && (
                 <div style={{
                   position: "absolute", top: -80, right: -80, width: 260, height: 260, borderRadius: "50%",
@@ -514,7 +510,7 @@ export default async function Home() {
       </section>
 
       {/* ── VALUATION TOOL ───────────────────────────────────────────── */}
-      <section style={{ maxWidth: 1280, margin: "96px auto 0", padding: "0 32px" }}>
+      <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
         <div style={{ marginBottom: 32 }}>
           <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 12 }}>
             / Free Tool
@@ -531,8 +527,8 @@ export default async function Home() {
 
       {/* ── LIVE IPOS ────────────────────────────────────────────────── */}
       {liveIpos.length > 0 && (
-        <section style={{ maxWidth: 1280, margin: "96px auto 0", padding: "0 32px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 28 }}>
+        <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
+          <div className="flex justify-between items-end mb-7">
             <div>
               <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 12 }}>
                 / Live Now
@@ -545,7 +541,7 @@ export default async function Home() {
               All IPOs →
             </Link>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(liveIpos.length, 3)}, 1fr)`, gap: 16 }}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {liveIpos.map(ipo => (
               <Link key={ipo.handle} href={`/ipo/${ipo.handle}`} style={{ textDecoration: "none" }} className="ipo-card-link">
                 <div className="panel ipo-card" style={{ padding: 20, cursor: "pointer" }}>
@@ -605,13 +601,12 @@ export default async function Home() {
       )}
 
       {/* ── CTA BAND ─────────────────────────────────────────────────── */}
-      <section style={{ maxWidth: 1280, margin: "96px auto 0", padding: "0 32px" }}>
+      <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
         <div style={{
           position: "relative", overflow: "hidden",
           border: "1px solid rgba(255,255,255,0.1)", borderRadius: 14,
-          padding: "72px 56px",
           background: "var(--bg-1)",
-        }}>
+        }} className="p-8 sm:py-[72px] sm:px-14">
           {/* Grid bg */}
           <div style={{
             position: "absolute", inset: 0, pointerEvents: "none", opacity: 0.6,
@@ -623,7 +618,7 @@ export default async function Home() {
             position: "absolute", inset: 0, pointerEvents: "none",
             background: "radial-gradient(ellipse at 80% 50%, rgba(210,255,58,0.1), transparent 60%)",
           }} />
-          <div style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 32 }}>
+          <div className="relative flex flex-col sm:flex-row sm:justify-between sm:items-center gap-8">
             <div>
               <h2 style={{
                 fontSize: "clamp(32px, 4vw, 56px)", fontWeight: 500,
@@ -635,7 +630,7 @@ export default async function Home() {
                 Connect your wallet, deposit SOL, and join {stats.totalHolders > 0 ? `${fmtCompact(stats.totalHolders)}` : "thousands of"} other traders investing in creators.
               </p>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, flexShrink: 0 }}>
+            <div className="flex flex-row sm:flex-col gap-2.5 sm:flex-shrink-0">
               <Link href="/ipo" className="btn btn-primary" style={{ padding: "14px 28px", fontSize: 15 }}>
                 Launch the App →
               </Link>
@@ -651,7 +646,7 @@ export default async function Home() {
 
       {/* ── FOOTER ───────────────────────────────────────────────────── */}
       <footer style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "32px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 flex flex-wrap justify-between items-center gap-4">
           <p style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-4)", margin: 0 }}>
             © {new Date().getFullYear()} Klout-Market — Solana Devnet Beta. All tokens are for testing purposes only.
           </p>

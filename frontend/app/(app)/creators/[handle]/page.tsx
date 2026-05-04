@@ -249,6 +249,7 @@ export default function CreatorTradingPage({
         : await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
       setIpoSuccessSig(sig);
       setIpoAmount("");
+      setBalanceRefreshKey((k) => k + 1);
       triggerEffect("buy", `✅ +${numShares.toLocaleString()} IPO Shares confirmed`, sig);
     } catch (e: any) {
       setIpoError(e?.message || String(e));
@@ -578,16 +579,25 @@ export default function CreatorTradingPage({
                   })()}
                 </div>
                 <div className="flex items-center gap-2 mt-2 justify-end">
-                  <span
-                    className="font-mono text-[11px] px-2.5 py-1 rounded"
-                    style={{ background: "rgba(61,220,151,0.12)", border: "1px solid rgba(61,220,151,0.25)", color: "var(--up)" }}
-                  >
-                    {(() => {
-                      const priceLamports = price?.pricePerToken ? Number(price.pricePerToken) : null;
-                      if (!priceLamports || !solUsdPrice) return "—";
-                      return `${priceLamports > 0 ? "+" : ""}—%`;
-                    })()}
-                  </span>
+                  {(() => {
+                    const pct = price?.changePct24h;
+                    if (pct == null) return (
+                      <span className="font-mono text-[11px] px-2.5 py-1 rounded" style={{ background: "var(--bg-2)", color: "var(--ink-3)" }}>—</span>
+                    );
+                    const isUp = pct >= 0;
+                    return (
+                      <span
+                        className="font-mono text-[11px] px-2.5 py-1 rounded"
+                        style={{
+                          background: isUp ? "rgba(61,220,151,0.12)" : "rgba(255,90,106,0.1)",
+                          border: `1px solid ${isUp ? "rgba(61,220,151,0.25)" : "rgba(255,90,106,0.25)"}`,
+                          color: isUp ? "var(--up)" : "var(--down)",
+                        }}
+                      >
+                        {isUp ? "+" : ""}{pct.toFixed(2)}%
+                      </span>
+                    );
+                  })()}
                   <span className="font-mono text-[11px]" style={{ color: "var(--ink-3)" }}>24H</span>
                 </div>
                 <div className="flex gap-1.5 mt-3 flex-wrap justify-end">
