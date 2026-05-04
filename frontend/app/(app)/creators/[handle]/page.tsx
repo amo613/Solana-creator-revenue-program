@@ -34,7 +34,6 @@ import TradingPanel from "@/components/creators/TradingPanel";
 import CreatorInsightsCard from "@/components/creators/CreatorInsightsCard";
 import HoldersList from "@/components/creators/HoldersList";
 import TradeHistoryList from "@/components/creators/TradeHistoryList";
-import DividendYieldCalculator from "@/components/creators/DividendYieldCalculator";
 import SimilarCreators from "@/components/creators/SimilarCreators";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
 import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
@@ -213,25 +212,26 @@ export default function CreatorTradingPage({
     else formattedLiquidity = `$${liquidityUsd.toFixed(2)}`;
   }
 
-  const totalSubscribers = (() => {
-    if (!creator?.metrics?.length) return null;
-    const seen = new Set<string>();
-    let total = 0;
-    for (const m of creator.metrics) {
-      if (m.platform && !seen.has(m.platform)) {
-        seen.add(m.platform);
-        total += Number(m.subscribers ?? 0);
-      }
-    }
-    if (total === 0) return null;
-    if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M`;
-    if (total >= 1_000) return `${(total / 1_000).toFixed(0)}K`;
-    return String(total);
-  })();
-
   const positionValueSol = userSellBalanceShares !== null && price?.pricePerToken
     ? (userSellBalanceShares * Number(price.pricePerToken)) / 1e9
     : null;
+
+  // Dividend yield: rounds that actually fall within the trailing 12 months
+  const divYieldPct = (() => {
+    if (!dividendsData?.rounds?.length || !price?.pricePerToken || solUsdPrice === null || !creator?.offeredShares) return null;
+    const cutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+    const validRounds = dividendsData.rounds.filter(
+      r => r.totalPayoutUsdc && Number(r.totalPayoutUsdc) > 0 && new Date(r.createdAt) >= cutoff
+    );
+    if (!validRounds.length) return null;
+    const totalPayoutUsd = validRounds.reduce((s, r) => s + Number(r.totalPayoutUsdc), 0) / 1e6;
+    const pricePerShareUsd = Number(price.pricePerToken) / 1e9 * solUsdPrice;
+    if (pricePerShareUsd <= 0) return null;
+    const marketCapOffered = Number(creator.offeredShares) * pricePerShareUsd;
+    if (marketCapOffered <= 0) return null;
+    return (totalPayoutUsd / marketCapOffered) * 100;
+  })();
+  const formattedDivYield = divYieldPct !== null ? `${divYieldPct.toFixed(2)}%` : "—";
 
   async function handleIpoBuy() {
     if (!creator?.tokenMint || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
@@ -686,7 +686,7 @@ export default function CreatorTradingPage({
                 { label: "Total Supply",  value: "1B",                                                                                         sub: "Fixed"   },
                 { label: "Liquidity",     value: formattedLiquidity,                                                                           sub: undefined },
                 { label: "Holders",       value: holdersData?.holders?.length ? holdersData.holders.length.toLocaleString() : "—",             sub: undefined },
-                { label: "Div. Yield",    value: "—",                                                                                          sub: "Trailing 12mo" },
+                { label: "Div. Yield",    value: formattedDivYield,                                                                            sub: "Trailing 12mo" },
                 { label: "Float",         value: creator.offeredPct != null ? `${creator.offeredPct}%` : "—",                                  sub: undefined },
               ].map(({ label, value, sub }, i) => (
                 <div

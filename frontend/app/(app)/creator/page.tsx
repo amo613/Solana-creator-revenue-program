@@ -175,10 +175,10 @@ export default function CreatorDashboardPage() {
 
   const EmptyState = ({ icon, text, children }: { icon: string; text: string; children?: React.ReactNode }) => (
     <div className="max-w-lg mx-auto px-4 py-16">
-      <div className="glass-panel rounded-2xl text-center py-14 px-8" style={{ border: "1px solid rgba(139,92,246,0.12)" }}>
+      <div className="panel rounded-2xl text-center py-14 px-8" style={{ border: "1px solid rgba(210,255,58,0.1)" }}>
         <div className="w-14 h-14 rounded-full mx-auto mb-4 flex items-center justify-center"
-          style={{ background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.2)" }}>
-          <span className="material-symbols-outlined text-2xl text-neon-purple/60" style={{ fontFamily: "Material Symbols Outlined" }}>{icon}</span>
+          style={{ background: "rgba(210,255,58,0.06)", border: "1px solid rgba(210,255,58,0.15)" }}>
+          <span className="material-symbols-outlined text-2xl" style={{ fontFamily: "Material Symbols Outlined", color: "rgba(210,255,58,0.5)" }}>{icon}</span>
         </div>
         <p className="text-white/40 text-sm mb-5">{text}</p>
         {children}
@@ -217,25 +217,43 @@ export default function CreatorDashboardPage() {
   const minDateTime = new Date(Date.now() + 30 * 60 * 1000).toISOString().slice(0, 16);
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-10">
-      {/* Page header */}
-      <div className="mb-8">
-        <div className="flex items-center gap-3 mb-1">
-          <div className="w-1 h-7 rounded-full" style={{ background: "linear-gradient(180deg, #d2ff3a, rgba(210,255,58,0.3))", boxShadow: "0 0 12px rgba(210,255,58,0.25)" }} />
-          <h1 className="text-2xl font-black tracking-tight text-white">Creator Dashboard</h1>
+    <div className="min-h-screen" style={{ background: "var(--bg-0)" }}>
+      {/* Hero header — matches IPO Launchpad pattern */}
+      <div className="grid-bg border-b" style={{ borderColor: "var(--line-1)" }}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 relative z-10">
+          <div
+            className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest mb-4 px-2.5 py-1 rounded-full"
+            style={{ background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.18)", color: "var(--lime)" }}
+          >
+            / Creator Dashboard
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-white leading-[1.05] mb-3">
+            Your{" "}
+            <em style={{ fontFamily: "Instrument Serif, Georgia, serif", fontStyle: "italic", color: "var(--lime)" }}>
+              command center.
+            </em>
+          </h1>
+          <p className="text-base" style={{ color: "var(--ink-2)", maxWidth: 460 }}>
+            Verification &amp; IPO Control Panel
+          </p>
         </div>
-        <p className="text-white/30 text-sm ml-4">Verification &amp; IPO Control Panel</p>
       </div>
 
+      {/* Content */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      <div className={creatorExists ? "grid grid-cols-1 lg:grid-cols-2 gap-5 items-start" : "max-w-2xl"}>
+      {/* Left column */}
+      <div className="space-y-5">
+
       {/* Identity card */}
-      <div className="rounded-2xl p-5 mb-5 relative overflow-hidden"
+      <div className="rounded-2xl p-5 relative overflow-hidden"
         style={{ background: "rgba(12,12,24,0.9)", border: "1px solid rgba(210,255,58,0.12)" }}>
         <div className="absolute inset-0 pointer-events-none"
           style={{ background: "radial-gradient(ellipse at top left, rgba(210,255,58,0.05) 0%, transparent 60%)" }} />
         <div className="relative z-10 flex items-center gap-4 mb-5">
           <div className="w-14 h-14 rounded-full p-[2px] flex-shrink-0"
-            style={{ background: "linear-gradient(135deg, #8B5CF6, #d2ff3a)" }}>
-            <div className="w-full h-full rounded-full bg-[#0a0a14] flex items-center justify-center text-xl font-black text-white">
+            style={{ background: "linear-gradient(135deg, rgba(210,255,58,0.4), #d2ff3a)" }}>
+            <div className="w-full h-full rounded-full flex items-center justify-center text-xl font-black text-white" style={{ background: "var(--bg-1)" }}>
               {creator.avatarUrl ? (
                 <Image
                   src={creator.avatarUrl}
@@ -300,8 +318,8 @@ export default function CreatorDashboardPage() {
 
           {showSetPrice && (
             <div className="rounded-xl p-4 space-y-3"
-              style={{ background: "rgba(139,92,246,0.04)", border: "1px solid rgba(139,92,246,0.12)" }}>
-              <p className="text-neon-purple/80 font-semibold text-sm">Set IPO Price</p>
+              style={{ background: "rgba(210,255,58,0.04)", border: "1px solid rgba(210,255,58,0.12)" }}>
+              <p className="font-semibold text-sm" style={{ color: "var(--lime)" }}>Set IPO Price</p>
               <p className="text-white/30 text-xs">The valuation algorithm calculates the fair IPO price based on your verified metrics.</p>
               <button onClick={handleSetPrice} disabled={actionLoading !== null} className="btn-primary w-full">
                 {actionLoading === "set-price" ? "Calculating…" : "Set IPO Price"}
@@ -324,17 +342,17 @@ export default function CreatorDashboardPage() {
               </div>
 
               <div className="rounded-xl p-4 space-y-3"
-                style={{ background: "rgba(99,102,241,0.04)", border: "1px solid rgba(99,102,241,0.15)" }}>
+                style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}>
                 <div className="flex items-center gap-2">
                   <span>⏳</span>
-                  <p className="text-indigo-300/80 font-semibold text-sm">Schedule Pre-Launch</p>
+                  <p className="text-white/60 font-semibold text-sm">Schedule Pre-Launch</p>
                 </div>
                 <p className="text-white/30 text-xs">Create a hype page with countdown. Subscribers get notified when IPO goes live.</p>
 
                 {!showPreLaunchForm ? (
                   <button onClick={() => setShowPreLaunchForm(true)}
-                    className="w-full py-2 px-4 rounded-lg text-indigo-300 text-sm font-medium transition-all hover:bg-indigo-500/10"
-                    style={{ border: "1px solid rgba(99,102,241,0.25)" }}>
+                    className="w-full py-2 px-4 rounded-lg text-white/50 text-sm font-medium transition-all hover:text-white/70"
+                    style={{ border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.03)" }}>
                     Schedule Pre-Launch
                   </button>
                 ) : (
@@ -375,11 +393,11 @@ export default function CreatorDashboardPage() {
 
           {preLaunchActive && (
             <div className="rounded-xl p-4 space-y-3"
-              style={{ background: "rgba(99,102,241,0.06)", border: "1px solid rgba(99,102,241,0.2)" }}>
+              style={{ background: "rgba(210,255,58,0.04)", border: "1px solid rgba(210,255,58,0.15)" }}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full animate-pulse" style={{ background: "#818cf8", boxShadow: "0 0 6px #818cf8" }} />
-                  <p className="text-indigo-300 font-semibold text-sm">Pre-Launch Active</p>
+                  <div className="w-2 h-2 rounded-full animate-pulse" style={{ background: "var(--lime)", boxShadow: "0 0 6px rgba(210,255,58,0.5)" }} />
+                  <p className="font-semibold text-sm" style={{ color: "var(--lime)" }}>Pre-Launch Active</p>
                 </div>
                 <span className="text-[10px] text-white/25">Auto-starts at countdown</span>
               </div>
@@ -391,8 +409,8 @@ export default function CreatorDashboardPage() {
               </div>
               <div className="flex gap-2 flex-wrap">
                 <Link href={`/pre-launch/${encodeURIComponent(creator.handle ?? "")}`} target="_blank"
-                  className="text-indigo-400 text-sm hover:text-indigo-300 px-3 py-1.5 rounded-lg transition-all"
-                  style={{ border: "1px solid rgba(99,102,241,0.25)", background: "rgba(99,102,241,0.06)" }}>
+                  className="text-sm px-3 py-1.5 rounded-lg transition-all"
+                  style={{ color: "rgba(210,255,58,0.7)", border: "1px solid rgba(210,255,58,0.2)", background: "rgba(210,255,58,0.05)" }}>
                   View Hype Page ↗
                 </Link>
                 <button onClick={handleCancelPreLaunch} disabled={actionLoading !== null}
@@ -418,7 +436,7 @@ export default function CreatorDashboardPage() {
 
       {/* ── Fee Earnings ────────────────────────────────────────────────────── */}
       {creatorExists && (
-        <div className="rounded-2xl mt-6 p-5 relative overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(210,255,58,0.1)" }}>
+        <div className="rounded-2xl p-5 relative overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(210,255,58,0.1)" }}>
           {/* Corner glow */}
           <div className="absolute -top-6 -right-6 w-24 h-24 rounded-full blur-2xl pointer-events-none" style={{ background: "rgba(210,255,58,0.06)" }} />
           <div className="relative z-10">
@@ -453,10 +471,10 @@ export default function CreatorDashboardPage() {
               {/* Trading Fees */}
               <div
                 className="rounded-xl p-3.5 relative overflow-hidden group cursor-default"
-                style={{ background: "rgba(139,92,246,0.04)", border: "1px solid rgba(139,92,246,0.15)" }}
+                style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)" }}
                 title="50% of all Raydium pool trading fees flow to you automatically as your token trades."
               >
-                <p className="text-[10px] font-bold uppercase tracking-widest text-neon-purple/50 mb-1">Trading Fees</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Trading Fees</p>
                 <p className="text-lg font-bold font-mono text-white">
                   {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
                     : animatedTrading !== null ? `${animatedTrading.toFixed(4)} SOL` : "— SOL"}
@@ -495,13 +513,13 @@ export default function CreatorDashboardPage() {
                     className="h-full rounded-full transition-all duration-700 ease-out"
                     style={{
                       width: `${(earnings.ipoEarnedSol / earnings.totalEarnedSol) * 100}%`,
-                      background: "linear-gradient(90deg, #d2ff3a, #8B5CF6)",
+                      background: "linear-gradient(90deg, #d2ff3a, rgba(210,255,58,0.5))",
                     }}
                   />
                 </div>
                 <div className="flex items-center gap-4 text-[10px] text-white/30">
                   <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#d2ff3a" }} />IPO</span>
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#8B5CF6" }} />Trading Fees</span>
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "rgba(210,255,58,0.4)" }} />Trading Fees</span>
                 </div>
               </div>
             )}
@@ -509,12 +527,16 @@ export default function CreatorDashboardPage() {
         </div>
       )}
 
-      {/* ── Announcements Panel ─────────────────────────────────────────────── */}
-      {creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED") && (
-        <>
-        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.25)" }}>
+      </div>{/* end left column */}
+
+      {/* Right column */}
+      {creatorExists && (
+      <div className="space-y-5">
+
+        {/* ── Announcements Panel ─────────────────────────────────────────────── */}
+        <div className="rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(255,255,255,0.08)" }}>
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
+            <div className="w-1.5 h-4 rounded-full" style={{ background: "#d2ff3a", boxShadow: "0 0 8px rgba(210,255,58,0.5)" }} />
             <span className="text-[11px] font-bold uppercase tracking-widest text-white/50">Post Update to Holders</span>
           </div>
 
@@ -528,7 +550,7 @@ export default function CreatorDashboardPage() {
                 value={annTitle}
                 onChange={(e) => setAnnTitle(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.2)" }}
+                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
               />
             </div>
             <div>
@@ -540,7 +562,7 @@ export default function CreatorDashboardPage() {
                 value={annBody}
                 onChange={(e) => setAnnBody(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none resize-none"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.2)" }}
+                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
               />
               <div className="text-[10px] text-white/20 text-right mt-0.5">{annBody.length}/2000</div>
             </div>
@@ -553,7 +575,7 @@ export default function CreatorDashboardPage() {
                 value={annMinShares}
                 onChange={(e) => setAnnMinShares(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-lg text-sm text-white placeholder-white/20 outline-none"
-                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(139,92,246,0.2)" }}
+                style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)" }}
               />
             </div>
 
@@ -588,7 +610,7 @@ export default function CreatorDashboardPage() {
                 }
               }}
               className="w-full py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-40"
-              style={{ background: "linear-gradient(135deg, #8B5CF6, #7c3aed)", boxShadow: "0 0 20px rgba(139,92,246,0.3)", color: "white" }}
+              style={{ background: "linear-gradient(135deg, #d2ff3a, #b8e832)", boxShadow: "0 0 20px rgba(210,255,58,0.2)", color: "#000" }}
             >
               {annSaving ? "Posting…" : "Post Update"}
             </button>
@@ -631,7 +653,7 @@ export default function CreatorDashboardPage() {
         </div>
 
         {/* ── Community Links ─────────────────────────────────────────────────── */}
-        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(210,255,58,0.12)" }}>
+        <div className="rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(210,255,58,0.12)" }}>
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#d2ff3a", boxShadow: "0 0 8px rgba(210,255,58,0.5)", display: "inline-block" }} />
             <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Community Links</span>
@@ -729,7 +751,7 @@ export default function CreatorDashboardPage() {
         </div>
 
         {/* ── Milestones ──────────────────────────────────────────────────────── */}
-        <div className="rounded-xl overflow-hidden mt-6" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(251,191,36,0.15)" }}>
+        <div className="rounded-xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(251,191,36,0.15)" }}>
           <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06]">
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#fbbf24", boxShadow: "0 0 8px #fbbf24", display: "inline-block" }} />
             <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Milestones & Goals</span>
@@ -861,8 +883,12 @@ export default function CreatorDashboardPage() {
             )}
           </div>
         </div>
-        </>
+
+      </div>
       )}
+
+      </div>
+      </div>
     </div>
   );
 }

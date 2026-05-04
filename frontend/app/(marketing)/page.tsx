@@ -249,7 +249,8 @@ export default async function Home() {
               </Link>
             </div>
             {topCreators.length > 0 ? (
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <div className="overflow-x-auto">
+              <table style={{ width: "100%", minWidth: 520, borderCollapse: "collapse", fontSize: 13 }}>
                 <thead>
                   <tr style={{ color: "var(--ink-3)", fontSize: 10, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
                     <th style={{ textAlign: "left", padding: "10px 20px", fontWeight: 400 }}>#</th>
@@ -302,6 +303,7 @@ export default async function Home() {
                   ))}
                 </tbody>
               </table>
+              </div>
             ) : (
               <div style={{ padding: "48px 20px", textAlign: "center" }}>
                 <p style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--ink-3)" }}>No creators listed yet</p>
