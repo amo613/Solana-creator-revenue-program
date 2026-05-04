@@ -644,13 +644,15 @@ export default function CreatorTradingPage({
                       Alert
                     </button>
                   )}
-                  <button
-                    onClick={() => setActiveTab("overview")}
+                  <a
+                    href="https://faucet.solana.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="btn btn-primary flex items-center gap-1.5 text-[12px]"
                     style={{ padding: "7px 14px" }}
                   >
-                    Trade
-                  </button>
+                    Get Airdrop
+                  </a>
                 </div>
               </div>
             </div>
