@@ -233,9 +233,9 @@ function Step2Content() {
     finally { setRevenueSaving(false); }
   }
 
-  function handleConnectYouTube() { if (!onboarding?.creatorId) return; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube`; }
-  function handleConnectX() { if (!onboarding?.creatorId) return; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x`; }
-  function handleConnectTikTok() { if (!onboarding?.creatorId) return; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-tiktok`; }
+  function handleConnectYouTube() { if (!onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
+  function handleConnectX() { if (!onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
+  function handleConnectTikTok() { if (!onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-tiktok${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
   function handleNext() { router.push("/creator-onboarding/step-3"); }
 
   const atLeastOneConnected = youtubeConnected || xConnected || tiktokConnected;

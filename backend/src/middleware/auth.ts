@@ -14,6 +14,18 @@ export async function requireWalletAuth(
   reply: FastifyReply
 ): Promise<void> {
   try {
+    // For browser-navigation OAuth redirects the JWT arrives as ?token= query param
+    // because window.location.href cannot send Authorization headers.
+    const query = request.query as Record<string, string>;
+    if (query?.token) {
+      const decoded = request.server.jwt.verify<{ wallet: string; type: "wallet" }>(query.token);
+      if (decoded.type !== "wallet") {
+        return reply.code(401).send({ error: "Invalid token type" });
+      }
+      (request as AuthenticatedRequest).wallet = decoded.wallet;
+      return;
+    }
+
     const decoded = await request.jwtVerify<{
       wallet: string;
       type: "wallet";
