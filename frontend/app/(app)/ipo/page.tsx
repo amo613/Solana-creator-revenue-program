@@ -155,7 +155,6 @@ function IpoCard({ creator, featured = false }: { creator: any; featured?: boole
               color: creator.status === "IPO_ACTIVE" ? "#07080a" : "var(--ink-1)",
               border: creator.status !== "IPO_ACTIVE" ? "1px solid var(--line-1)" : "none",
             }}
-            onClick={(e) => { e.stopPropagation(); }}
           >
             {creator.status === "IPO_ACTIVE" ? "Buy Shares" : "Details"}
           </button>
