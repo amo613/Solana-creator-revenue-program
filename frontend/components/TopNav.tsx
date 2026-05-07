@@ -24,6 +24,7 @@ const NAV_LINKS: NavItem[] = [
   { href: "/ipo",        label: "IPOs"        },
   { href: "/leaderboard",label: "Leaderboard" },
   { href: "/portfolio",  label: "Portfolio"   },
+  { href: "/creator",    label: "My Creator"  },
 ];
 
 export default function TopNav() {
@@ -65,8 +66,6 @@ export default function TopNav() {
         out.push({ href: "/creator-onboarding/step-1", label: "List Yourself" });
       } else if (creatorMe.offeredPct == null) {
         out.push({ label: "Continue Application", action: handleContinueOnboarding });
-      } else {
-        out.push({ href: "/creator", label: "My Creator" });
       }
     }
     const walletStr = publicKey?.toBase58();
