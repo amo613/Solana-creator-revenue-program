@@ -512,7 +512,7 @@ export default async function Home() {
       </section>
 
       {/* ── VALUATION TOOL ───────────────────────────────────────────── */}
-      <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
+      <section id="valuation" className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
         <div style={{ marginBottom: 32 }}>
           <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 12 }}>
             / Free Tool
