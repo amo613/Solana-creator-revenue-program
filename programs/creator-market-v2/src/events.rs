@@ -37,3 +37,33 @@ pub struct TradeEvent {
     pub price_per_token: u64,
     pub timestamp: i64,
 }
+
+#[event]
+pub struct LpDepositEvent {
+    pub depositor: Pubkey,
+    pub mint: Pubkey,
+    pub nft_mint: Pubkey,
+    pub sol_amount: u64,
+    pub fixed_weight: u128,
+    pub l_value: u64,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct LpFeeClaimEvent {
+    pub claimant: Pubkey,
+    pub mint: Pubkey,
+    pub nft_mint: Pubkey,
+    pub amount: u64,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct LpWithdrawEvent {
+    pub withdrawer: Pubkey,
+    pub mint: Pubkey,
+    pub nft_mint: Pubkey,
+    pub sol_returned: u64,
+    pub fees_auto_claimed: u64,
+    pub timestamp: i64,
+}

@@ -50,6 +50,12 @@ pub struct PoolState {
     // Misc
     pub creator_wallet: Pubkey,       // 32
     pub bump: u8,                     // 1
+
+    // LP fee accumulator (Synthetix-style — never decremented).
+    // MUST remain at end: pre-LP on-chain accounts have 40 bytes of zero padding
+    // here, so old accounts deserialize with reward_per_weight_acc=0 / lp_fees_claimable=0.
+    pub reward_per_weight_acc: u128,  // 16
+    pub lp_fees_claimable: u64,       // 8  — SOL in pool earmarked for LP claims
 }
 
 impl PoolState {
@@ -72,5 +78,65 @@ impl PoolState {
         + 1   // amm_live
         + 32  // creator_wallet
         + 1   // bump
-        + 64; // padding
+        + 16  // reward_per_weight_acc
+        + 8   // lp_fees_claimable
+        + 16; // padding (total = 267, same as pre-fix so no realloc needed)
+}
+
+#[account]
+pub struct LpVaultState {
+    pub pool_state: Pubkey,           // 32 — owning pool
+    pub next_l_value: u64,            // 8  — monotonic counter; only increases on deposit
+    pub total_lp_sol_deposited: u64,  // 8
+    pub total_lp_fees_ever: u64,      // 8  — cumulative lp fees accumulated (informational)
+    pub total_weight_in_pool: u128,   // 16
+    pub lp_fee_bps: u16,              // 2
+    pub lp_count: u32,                // 4
+    pub bump: u8,                     // 1
+    pub _padding: [u8; 41],           // 41
+}
+// Seeds: [LP_VAULT_SEED, pool_state.key()]
+// Space: 8 + 32+8+8+8+16+2+4+1+41 = 128
+
+impl LpVaultState {
+    pub const LEN: usize = 8   // discriminator
+        + 32  // pool_state
+        + 8   // next_l_value
+        + 8   // total_lp_sol_deposited
+        + 8   // total_lp_fees_ever
+        + 16  // total_weight_in_pool
+        + 2   // lp_fee_bps
+        + 4   // lp_count
+        + 1   // bump
+        + 41; // padding
+}
+
+#[account]
+pub struct LpNftPosition {
+    pub nft_mint: Pubkey,             // 32 — the SPL Token-2022 NFT mint (supply = 1)
+    pub pool_state: Pubkey,           // 32 — owning pool (for cross-validation)
+    pub sol_amount: u64,              // 8  — lamports deposited
+    pub l_value: u64,                 // 8  — snapshot of next_l_value at deposit (immutable)
+    pub fixed_weight: u128,           // 16 — from calc_weight() (immutable)
+    pub reward_checkpoint: u128,      // 16 — accumulator value at last claim
+    pub fees_claimed: u64,            // 8  — lifetime fees claimed (informational)
+    pub locked_until: i64,            // 8  — unix timestamp; withdrawal blocked before this
+    pub bump: u8,                     // 1
+    pub _padding: [u8; 7],            // 7
+}
+// Seeds: [LP_NFT_POSITION_SEED, nft_mint.key()]
+// Space: 8 + 32+32+8+8+16+16+8+8+1+7 = 144
+
+impl LpNftPosition {
+    pub const LEN: usize = 8   // discriminator
+        + 32  // nft_mint
+        + 32  // pool_state
+        + 8   // sol_amount
+        + 8   // l_value
+        + 16  // fixed_weight
+        + 16  // reward_checkpoint
+        + 8   // fees_claimed
+        + 8   // locked_until
+        + 1   // bump
+        + 7;  // padding
 }

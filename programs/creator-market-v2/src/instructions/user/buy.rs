@@ -3,9 +3,11 @@ use anchor_lang::prelude::*;
 use crate::constants::*;
 use crate::errors::MarketError;
 use crate::events::TradeEvent;
-use crate::state::{GlobalConfig, PoolState};
+use crate::state::{GlobalConfig, LpVaultState, PoolState};
 use crate::utils::calc::calc_amount_out;
 use crate::utils::transfer::{sol_transfer_from_user, token_transfer_with_signer};
+
+const ZERO_KEY: Pubkey = Pubkey::new_from_array([0u8; 32]);
 
 #[derive(Accounts)]
 pub struct Buy<'info> {
@@ -26,7 +28,7 @@ pub struct Buy<'info> {
     )]
     pub fee_recipient: AccountInfo<'info>,
 
-    /// CHECK: Creator wallet receives 50% of trading fee
+    /// CHECK: Creator wallet receives 30% of trading fee
     #[account(
         mut,
         constraint = pool_state.creator_wallet == creator_wallet.key() @ MarketError::NotAuthorized,
@@ -39,6 +41,17 @@ pub struct Buy<'info> {
         bump = pool_state.bump,
     )]
     pub pool_state: Box<Account<'info, PoolState>>,
+
+    // init_if_needed: creates the LP vault for pools that predate the LP upgrade.
+    // Seeds are deterministic so no authorization is needed.
+    #[account(
+        init_if_needed,
+        payer = user,
+        space = LpVaultState::LEN,
+        seeds = [LP_VAULT_SEED, pool_state.key().as_ref()],
+        bump,
+    )]
+    pub lp_vault_state: Account<'info, LpVaultState>,
 
     /// CHECK: SPL Token-2022 mint, validated against pool_state
     #[account(
@@ -83,6 +96,19 @@ pub fn handler<'info>(
 ) -> Result<()> {
     let clock = Clock::get()?;
 
+    // Bootstrap LP vault for pools that predate the LP upgrade (pool_state = default means fresh init).
+    if ctx.accounts.lp_vault_state.pool_state == ZERO_KEY {
+        let vault = &mut ctx.accounts.lp_vault_state;
+        vault.pool_state = ctx.accounts.pool_state.key();
+        vault.next_l_value = 0;
+        vault.total_lp_sol_deposited = 0;
+        vault.total_lp_fees_ever = 0;
+        vault.total_weight_in_pool = 0;
+        vault.lp_fee_bps = LP_DEFAULT_FEE_BPS;
+        vault.lp_count = 0;
+        vault.bump = ctx.bumps.lp_vault_state;
+    }
+
     let amm_live = ctx.accounts.pool_state.amm_live;
     let v_sol = ctx.accounts.pool_state.virtual_sol_reserves;
     let v_tok = ctx.accounts.pool_state.virtual_token_reserves;
@@ -91,7 +117,10 @@ pub fn handler<'info>(
     let mint_key = ctx.accounts.pool_state.mint;
     let pool_bump = ctx.accounts.pool_state.bump;
     let old_creator_rev = ctx.accounts.pool_state.creator_revenue_accumulated;
+    let old_lp_fees = ctx.accounts.pool_state.lp_fees_claimable;
+    let old_acc = ctx.accounts.pool_state.reward_per_weight_acc;
     let fee_bps = ctx.accounts.global_config.fee_basis_points;
+    let total_weight = ctx.accounts.lp_vault_state.total_weight_in_pool;
 
     // Single gating check — AMM must be live (presale complete + activate_amm called)
     require!(amm_live, MarketError::AmmNotLive);
@@ -104,20 +133,29 @@ pub fn handler<'info>(
 
     let sol_after_fee = amount.checked_sub(total_fee).ok_or(MarketError::MathOverflow)?;
 
-    // Fee split: 50% platform, 50% creator — paid immediately on every trade
+    // Fee split: 35% platform, 30% creator, 35% LP pool
     let platform_fee = total_fee
         .checked_mul(TRADING_FEE_PLATFORM_SHARE_BPS)
         .ok_or(MarketError::MathOverflow)?
         .checked_div(10_000)
         .ok_or(MarketError::DivisionByZero)?;
-    let creator_fee = total_fee.checked_sub(platform_fee).ok_or(MarketError::MathOverflow)?;
+    let creator_fee = total_fee
+        .checked_mul(TRADING_FEE_CREATOR_SHARE_BPS)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_div(10_000)
+        .ok_or(MarketError::DivisionByZero)?;
+    let lp_fee = total_fee
+        .checked_sub(platform_fee)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_sub(creator_fee)
+        .ok_or(MarketError::MathOverflow)?;
 
-    // SOL in: user → pool_state PDA (net) and fee recipients
+    // SOL in: user → pool_state PDA (net + lp_fee stays in pool) and fee recipients
     sol_transfer_from_user(
         &ctx.accounts.user,
         &ctx.accounts.pool_state.to_account_info(),
         &ctx.accounts.system_program.to_account_info(),
-        sol_after_fee,
+        sol_after_fee.checked_add(lp_fee).ok_or(MarketError::MathOverflow)?,
     )?;
     sol_transfer_from_user(
         &ctx.accounts.user,
@@ -145,15 +183,44 @@ pub fn handler<'info>(
         TOKEN_DECIMAL,
     )?;
 
+    // LP accumulator update — uses LP_PRECISION=10^12 for maximum fee precision
+    let (new_acc, new_lp_fees, lp_fee_to_reserves) = if total_weight > 0 {
+        let acc_delta = (lp_fee as u128)
+            .checked_mul(LP_PRECISION)
+            .ok_or(MarketError::MathOverflow)?
+            .checked_div(total_weight)
+            .ok_or(MarketError::DivisionByZero)?;
+        (
+            old_acc.checked_add(acc_delta).ok_or(MarketError::MathOverflow)?,
+            old_lp_fees.checked_add(lp_fee).ok_or(MarketError::MathOverflow)?,
+            0u64,
+        )
+    } else {
+        // No LPs: lp_fee deepens the pool instead of sitting unclaimed
+        (old_acc, old_lp_fees, lp_fee)
+    };
+
     // Update AMM reserves
     let pool = &mut ctx.accounts.pool_state;
     pool.virtual_sol_reserves = v_sol.checked_add(sol_after_fee).ok_or(MarketError::MathOverflow)?;
     pool.virtual_token_reserves = v_tok.checked_sub(tokens_out).ok_or(MarketError::MathOverflow)?;
-    pool.real_sol_reserves = r_sol.checked_add(sol_after_fee).ok_or(MarketError::MathOverflow)?;
+    pool.real_sol_reserves = r_sol
+        .checked_add(sol_after_fee)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_add(lp_fee_to_reserves) // 0 when LPs active, lp_fee when no LPs
+        .ok_or(MarketError::MathOverflow)?;
     pool.real_token_reserves = r_tok.checked_sub(tokens_out).ok_or(MarketError::MathOverflow)?;
     pool.creator_revenue_accumulated = old_creator_rev
         .checked_add(creator_fee)
         .ok_or(MarketError::MathOverflow)?;
+    pool.lp_fees_claimable = new_lp_fees;
+    pool.reward_per_weight_acc = new_acc;
+
+    // Update vault fee stats when LPs are active
+    if total_weight > 0 {
+        ctx.accounts.lp_vault_state.total_lp_fees_ever =
+            ctx.accounts.lp_vault_state.total_lp_fees_ever.saturating_add(lp_fee);
+    }
 
     // Scale price by 1_000_000 to match get_spot_price precision (lamports × 1_000_000 / token).
     // tokens_out > 0 is guaranteed by require! above. Saturate to u64::MAX on overflow

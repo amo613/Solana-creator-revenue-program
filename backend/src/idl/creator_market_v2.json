@@ -153,6 +153,34 @@
           }
         },
         {
+          "name": "lp_vault_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state"
+              }
+            ]
+          }
+        },
+        {
           "name": "mint"
         },
         {
@@ -287,6 +315,275 @@
       "args": [
         {
           "name": "tokens_to_buy",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "claim_lp_fees",
+      "docs": [
+        "Claim accumulated LP fees for a position. Caller must hold the LP NFT."
+      ],
+      "discriminator": [
+        72,
+        86,
+        212,
+        142,
+        60,
+        38,
+        74,
+        75
+      ],
+      "accounts": [
+        {
+          "name": "claimant",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_nft_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  112,
+                  111,
+                  115,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lp_nft_position.nft_mint",
+                "account": "LpNftPosition"
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimant_nft_ata"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "deposit_liquidity",
+      "docs": [
+        "Deposit SOL into the LP pool. Mints a Token-2022 NFT representing the position."
+      ],
+      "discriminator": [
+        245,
+        99,
+        59,
+        25,
+        151,
+        71,
+        233,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "depositor",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "nft_mint",
+          "docs": [
+            "New keypair provided by the depositor — becomes the LP position NFT mint (supply=1)"
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_vault_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_nft_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  112,
+                  111,
+                  115,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "nft_mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "depositor_nft_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "sol_amount",
           "type": "u64"
         }
       ]
@@ -581,6 +878,34 @@
           "writable": true
         },
         {
+          "name": "lp_vault_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state"
+              }
+            ]
+          }
+        },
+        {
           "name": "token_program",
           "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
         },
@@ -744,6 +1069,34 @@
           }
         },
         {
+          "name": "lp_vault_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state"
+              }
+            ]
+          }
+        },
+        {
           "name": "mint"
         },
         {
@@ -829,6 +1182,154 @@
           }
         }
       ]
+    },
+    {
+      "name": "withdraw_liquidity",
+      "docs": [
+        "Withdraw deposited SOL and auto-claim pending fees. Burns the LP NFT.",
+        "Requires the 7-day lock to have expired."
+      ],
+      "discriminator": [
+        149,
+        158,
+        33,
+        185,
+        47,
+        243,
+        253,
+        31
+      ],
+      "accounts": [
+        {
+          "name": "withdrawer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_vault_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_nft_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  112,
+                  111,
+                  115,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "lp_nft_position.nft_mint",
+                "account": "LpNftPosition"
+              }
+            ]
+          }
+        },
+        {
+          "name": "withdrawer_nft_ata",
+          "writable": true
+        },
+        {
+          "name": "nft_mint",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
     }
   ],
   "accounts": [
@@ -859,6 +1360,32 @@
       ]
     },
     {
+      "name": "LpNftPosition",
+      "discriminator": [
+        86,
+        110,
+        227,
+        150,
+        16,
+        44,
+        220,
+        242
+      ]
+    },
+    {
+      "name": "LpVaultState",
+      "discriminator": [
+        228,
+        14,
+        236,
+        137,
+        112,
+        104,
+        9,
+        131
+      ]
+    },
+    {
       "name": "PoolState",
       "discriminator": [
         247,
@@ -884,6 +1411,45 @@
         59,
         137,
         13
+      ]
+    },
+    {
+      "name": "LpDepositEvent",
+      "discriminator": [
+        43,
+        162,
+        60,
+        89,
+        208,
+        107,
+        75,
+        87
+      ]
+    },
+    {
+      "name": "LpFeeClaimEvent",
+      "discriminator": [
+        232,
+        101,
+        32,
+        226,
+        58,
+        178,
+        186,
+        11
+      ]
+    },
+    {
+      "name": "LpWithdrawEvent",
+      "discriminator": [
+        30,
+        31,
+        155,
+        217,
+        163,
+        187,
+        71,
+        145
       ]
     },
     {
@@ -1056,6 +1622,41 @@
       "code": 6025,
       "name": "InsufficientAmmLiquidity",
       "msg": "AMM cannot activate with zero SOL liquidity — presale raised no SOL"
+    },
+    {
+      "code": 6026,
+      "name": "LpAmmNotLive",
+      "msg": "AMM must be live before providing liquidity"
+    },
+    {
+      "code": 6027,
+      "name": "LpDepositTooSmall",
+      "msg": "Deposit amount is below the minimum (0.1 SOL)"
+    },
+    {
+      "code": 6028,
+      "name": "LpWithdrawLocked",
+      "msg": "Position is still locked — 7-day withdrawal lock has not expired"
+    },
+    {
+      "code": 6029,
+      "name": "LpPoolFloorBreached",
+      "msg": "Pool SOL balance is insufficient for LP withdrawal"
+    },
+    {
+      "code": 6030,
+      "name": "LpNoFeesToClaim",
+      "msg": "No LP fees available to claim for this position"
+    },
+    {
+      "code": 6031,
+      "name": "LpVaultPoolMismatch",
+      "msg": "LP vault does not belong to this pool"
+    },
+    {
+      "code": 6032,
+      "name": "LpNotNftOwner",
+      "msg": "Caller does not hold the LP NFT for this position"
     }
   ],
   "types": [
@@ -1211,6 +1812,204 @@
       }
     },
     {
+      "name": "LpDepositEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "depositor",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "nft_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "sol_amount",
+            "type": "u64"
+          },
+          {
+            "name": "fixed_weight",
+            "type": "u128"
+          },
+          {
+            "name": "l_value",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "LpFeeClaimEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "nft_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "LpNftPosition",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "nft_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool_state",
+            "type": "pubkey"
+          },
+          {
+            "name": "sol_amount",
+            "type": "u64"
+          },
+          {
+            "name": "l_value",
+            "type": "u64"
+          },
+          {
+            "name": "fixed_weight",
+            "type": "u128"
+          },
+          {
+            "name": "reward_checkpoint",
+            "type": "u128"
+          },
+          {
+            "name": "fees_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "locked_until",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_padding",
+            "type": {
+              "array": [
+                "u8",
+                7
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "LpVaultState",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool_state",
+            "type": "pubkey"
+          },
+          {
+            "name": "next_l_value",
+            "type": "u64"
+          },
+          {
+            "name": "total_lp_sol_deposited",
+            "type": "u64"
+          },
+          {
+            "name": "total_lp_fees_ever",
+            "type": "u64"
+          },
+          {
+            "name": "total_weight_in_pool",
+            "type": "u128"
+          },
+          {
+            "name": "lp_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "lp_count",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_padding",
+            "type": {
+              "array": [
+                "u8",
+                41
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "LpWithdrawEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "withdrawer",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "nft_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "sol_returned",
+            "type": "u64"
+          },
+          {
+            "name": "fees_auto_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "PoolState",
       "type": {
         "kind": "struct",
@@ -1286,6 +2085,14 @@
           {
             "name": "bump",
             "type": "u8"
+          },
+          {
+            "name": "reward_per_weight_acc",
+            "type": "u128"
+          },
+          {
+            "name": "lp_fees_claimable",
+            "type": "u64"
           }
         ]
       }

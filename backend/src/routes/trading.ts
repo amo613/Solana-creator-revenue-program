@@ -257,6 +257,7 @@ export async function tradingRoutes(app: FastifyInstance) {
         // - Vesting Vault owner     = vestingAccountPda (the PDA that controls the locked vault)
         let creatorTreasuryOwnerStr: string | null = creator?.walletAddress ?? null;
         let vestingVaultOwnerStr: string | null = null;
+        let ammReserveOwnerStr: string | null = null;
         if (creator?.walletAddress) {
           try {
             const creatorWalletPk = new PublicKey(creator.walletAddress);
@@ -268,6 +269,17 @@ export async function tradingRoutes(app: FastifyInstance) {
             vestingVaultOwnerStr = vestingAccountPda.toBase58();
           } catch {
             // If VESTING_PROGRAM_ID is not set or derivation fails, skip vesting label
+          }
+          try {
+            // AMM Reserve vault owner = TokenFactoryConfig PDA (seeds: ["tf_config"])
+            // The 5% reserve is held here and released only during AMM migration
+            const [tfConfigPda] = PublicKey.findProgramAddressSync(
+              [Buffer.from("tf_config")],
+              programIds.tokenFactory
+            );
+            ammReserveOwnerStr = tfConfigPda.toBase58();
+          } catch {
+            // Skip if token-factory program ID not configured
           }
         }
 
@@ -317,6 +329,8 @@ export async function tradingRoutes(app: FastifyInstance) {
               creatorTreasuryOwnerStr !== null && walletStr === creatorTreasuryOwnerStr;
             const isVestingVault =
               vestingVaultOwnerStr !== null && walletStr === vestingVaultOwnerStr;
+            const isAmmReserve =
+              ammReserveOwnerStr !== null && walletStr === ammReserveOwnerStr;
             const label = isRaydiumVaultAuthority
               ? "Raydium Pool Vault"
               : isPool
@@ -327,7 +341,9 @@ export async function tradingRoutes(app: FastifyInstance) {
                     ? "Vesting Vault (Creator Locked)"
                     : isCreatorTreasury
                       ? "Creator Treasury"
-                      : null;
+                      : isAmmReserve
+                        ? "AMM Reserve"
+                        : null;
 
             return {
               wallet: walletStr,

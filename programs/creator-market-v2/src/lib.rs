@@ -18,6 +18,9 @@ pub use instructions::user::activate_amm::*;
 pub use instructions::user::buy::*;
 pub use instructions::user::sell::*;
 pub use instructions::user::get_spot_price::*;
+pub use instructions::user::deposit_liquidity::*;
+pub use instructions::user::claim_lp_fees::*;
+pub use instructions::user::withdraw_liquidity::*;
 
 #[program]
 pub mod creator_market_v2 {
@@ -89,5 +92,21 @@ pub mod creator_market_v2 {
     /// View instruction — returns current price in lamports per share (× 1_000_000).
     pub fn get_spot_price(ctx: Context<GetSpotPrice>) -> Result<u64> {
         instructions::user::get_spot_price::handler(ctx)
+    }
+
+    /// Deposit SOL into the LP pool. Mints a Token-2022 NFT representing the position.
+    pub fn deposit_liquidity(ctx: Context<DepositLiquidity>, sol_amount: u64) -> Result<()> {
+        instructions::user::deposit_liquidity::handler(ctx, sol_amount)
+    }
+
+    /// Claim accumulated LP fees for a position. Caller must hold the LP NFT.
+    pub fn claim_lp_fees(ctx: Context<ClaimLpFees>) -> Result<()> {
+        instructions::user::claim_lp_fees::handler(ctx)
+    }
+
+    /// Withdraw deposited SOL and auto-claim pending fees. Burns the LP NFT.
+    /// Requires the 7-day lock to have expired.
+    pub fn withdraw_liquidity(ctx: Context<WithdrawLiquidity>) -> Result<()> {
+        instructions::user::withdraw_liquidity::handler(ctx)
     }
 }

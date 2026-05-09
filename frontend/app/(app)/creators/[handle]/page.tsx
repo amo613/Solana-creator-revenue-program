@@ -35,6 +35,7 @@ import CreatorInsightsCard from "@/components/creators/CreatorInsightsCard";
 import HoldersList from "@/components/creators/HoldersList";
 import TradeHistoryList from "@/components/creators/TradeHistoryList";
 import SimilarCreators from "@/components/creators/SimilarCreators";
+import LiquidityPoolPanel from "@/components/creators/LiquidityPoolPanel";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
 import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
 
@@ -1469,6 +1470,16 @@ export default function CreatorTradingPage({
               price={price}
               solUsdPrice={solUsdPrice}
             />
+
+            {/* LP Provider Panel — V2 AMM-live pools only */}
+            {creator.marketProgramVersion === "v2" && creator.status === "LISTED" && creator.tokenMint && (
+              <LiquidityPoolPanel
+                creatorMint={creator.tokenMint}
+                creatorHandle={creator.handle}
+                poolStateAddress={creator.poolStatePda ?? null}
+                realSolReserves={realSolReserves ?? BigInt(0)}
+              />
+            )}
 
             {/* Similar Creators */}
             <SimilarCreators handle={creator.handle} />

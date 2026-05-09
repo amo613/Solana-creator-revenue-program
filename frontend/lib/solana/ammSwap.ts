@@ -60,6 +60,14 @@ function getGlobalConfigPda(): PublicKey {
   return pda;
 }
 
+function getLpVaultStatePda(poolState: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("lp_vault_v2"), poolState.toBuffer()],
+    CREATOR_MARKET_V2_PROGRAM_ID
+  );
+  return pda;
+}
+
 /** Read virtual reserves from pool state */
 async function fetchPoolReserves(
   program: Program<any>,
@@ -153,6 +161,8 @@ export async function sendAmmBuyTx(
     );
   }
 
+  const lpVaultState = getLpVaultStatePda(poolState);
+
   const ix = await (program.methods as any)
     .buy(new BN(lamports.toString()), new BN(maxSolCost.toString()), new BN(0))
     .accounts({
@@ -161,6 +171,7 @@ export async function sendAmmBuyTx(
       feeRecipient,
       creatorWallet,
       poolState,
+      lpVaultState,
       mint: mintPk,
       poolVault,
       userTokenAccount,
@@ -256,6 +267,8 @@ export async function sendAmmSellTx(
     );
   }
 
+  const lpVaultState = getLpVaultStatePda(poolState);
+
   const ix = await (program.methods as any)
     .sell(new BN(amountTokens.toString()), new BN(minSolOutput.toString()))
     .accounts({
@@ -264,6 +277,7 @@ export async function sendAmmSellTx(
       feeRecipient,
       creatorWallet,
       poolState,
+      lpVaultState,
       mint: mintPk,
       poolVault,
       userTokenAccount,

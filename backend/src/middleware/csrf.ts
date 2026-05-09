@@ -10,6 +10,7 @@ const SKIP_CSRF_PATHS = [
   "/api/webhooks/",
   "/api/pre-launch/",   // public subscribe endpoint — no auth, CSRF not applicable
   "/api/valuation/",    // public valuation tool — no auth, read-only
+  "/api/liquidity/",    // sync validated against blockchain — CSRF not exploitable
   "/health",
 ];
 

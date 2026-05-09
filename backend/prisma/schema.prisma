@@ -377,3 +377,23 @@ enum BundleType {
   PERFORMANCE
 }
 
+// ── LP Provider System ────────────────────────────────────────────────────────
+model LiquidityPosition {
+  id               String    @id @default(cuid())
+  nftMint          String    @unique
+  walletAddress    String
+  creatorMint      String
+  vaultPda         String
+  positionPda      String    @unique
+  solDeposited     BigInt    @default(0)
+  lValue           BigInt    @default(0)
+  fixedWeight      BigInt    @default(0)
+  totalFeesClaimed BigInt    @default(0)
+  lockedUntil      DateTime?
+  depositedAt      DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([walletAddress])
+  @@index([creatorMint])
+}
+

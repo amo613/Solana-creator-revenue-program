@@ -5,3 +5,6 @@ pub mod activate_amm;
 pub mod buy;
 pub mod sell;
 pub mod get_spot_price;
+pub mod deposit_liquidity;
+pub mod claim_lp_fees;
+pub mod withdraw_liquidity;

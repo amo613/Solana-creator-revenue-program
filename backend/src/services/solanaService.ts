@@ -691,6 +691,12 @@ export async function launchIpoV2(
     TOKEN_2022_PROGRAM_ID
   );
 
+  // LP vault state PDA — initialized together with pool state in initialize_creator
+  const [lpVaultStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("lp_vault_v2"), poolStatePda.toBuffer()],
+    marketProgram.programId
+  );
+
   const ix1 = await marketProgram.methods
     .initializeCreator(new BN(startTs), new BN(endTs))
     .accounts({
@@ -700,6 +706,7 @@ export async function launchIpoV2(
       mint: mintPda,
       poolState: poolStatePda,
       poolVault,
+      lpVaultState: lpVaultStatePda,
       tokenProgram: TOKEN_2022_PROGRAM_ID,
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,

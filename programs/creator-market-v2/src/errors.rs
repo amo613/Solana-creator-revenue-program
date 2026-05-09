@@ -79,4 +79,26 @@ pub enum MarketError {
 
     #[msg("AMM cannot activate with zero SOL liquidity — presale raised no SOL")]
     InsufficientAmmLiquidity,
+
+    // LP system errors
+    #[msg("AMM must be live before providing liquidity")]
+    LpAmmNotLive,
+
+    #[msg("Deposit amount is below the minimum (0.1 SOL)")]
+    LpDepositTooSmall,
+
+    #[msg("Position is still locked — 7-day withdrawal lock has not expired")]
+    LpWithdrawLocked,
+
+    #[msg("Pool SOL balance is insufficient for LP withdrawal")]
+    LpPoolFloorBreached,
+
+    #[msg("No LP fees available to claim for this position")]
+    LpNoFeesToClaim,
+
+    #[msg("LP vault does not belong to this pool")]
+    LpVaultPoolMismatch,
+
+    #[msg("Caller does not hold the LP NFT for this position")]
+    LpNotNftOwner,
 }

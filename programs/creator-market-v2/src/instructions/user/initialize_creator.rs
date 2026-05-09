@@ -7,7 +7,7 @@ use anchor_spl::associated_token::AssociatedToken;
 
 use crate::constants::*;
 use crate::errors::MarketError;
-use crate::state::{GlobalConfig, PoolState};
+use crate::state::{GlobalConfig, LpVaultState, PoolState};
 use token_factory::state::CreatorProfile;
 
 #[derive(Accounts)]
@@ -48,6 +48,15 @@ pub struct InitializeCreator<'info> {
     /// CHECK: Pool vault ATA — created via CPI in handler
     #[account(mut)]
     pub pool_vault: UncheckedAccount<'info>,
+
+    #[account(
+        init,
+        payer = admin,
+        space = LpVaultState::LEN,
+        seeds = [LP_VAULT_SEED, pool_state.key().as_ref()],
+        bump,
+    )]
+    pub lp_vault_state: Account<'info, LpVaultState>,
 
     /// CHECK: Must be Token-2022 program
     #[account(address = spl_token_2022::ID)]
@@ -127,9 +136,21 @@ pub fn handler(
     pool.real_sol_reserves = 0;
     pool.token_total_supply = total;
     pool.creator_revenue_accumulated = 0;
+    pool.reward_per_weight_acc = 0;
+    pool.lp_fees_claimable = 0;
     pool.amm_live = false;
     pool.creator_wallet = creator_wallet_key;
     pool.bump = ctx.bumps.pool_state;
+
+    let lp_vault = &mut ctx.accounts.lp_vault_state;
+    lp_vault.pool_state = ctx.accounts.pool_state.key();
+    lp_vault.next_l_value = 0;
+    lp_vault.total_lp_sol_deposited = 0;
+    lp_vault.total_lp_fees_ever = 0;
+    lp_vault.total_weight_in_pool = 0;
+    lp_vault.lp_fee_bps = LP_DEFAULT_FEE_BPS;
+    lp_vault.lp_count = 0;
+    lp_vault.bump = ctx.bumps.lp_vault_state;
 
     msg!(
         "Creator market v2 initialized for mint {} — presale {} -> {}",

@@ -14,6 +14,7 @@ import InsiderScore from "@/components/InsiderScore";
 import { useWatchlist, usePriceAlerts, usePortfolioStats, useCountUp, useDividendCalendar } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import DividendCalendar from "@/components/DividendCalendar";
+import { claimLpFees, withdrawLiquidity } from "@/lib/solana/lpOperations";
 
 interface TokenHolding {
   mint: string;
@@ -36,6 +37,150 @@ function AnimatedShares({ balance }: { balance: string }) {
   return <>{display.toLocaleString()}</>;
 }
 
+interface LpPortfolioPosition {
+  creatorMint: string;
+  poolStateAddress: string | null;
+  creatorHandle: string;
+  nftMint: string;
+  solDeposited: string;
+  fixedWeight: string;
+  feesClaimed: string;
+  pendingFees?: string | null;
+  lockedUntil: string | null;
+  isLocked: boolean;
+}
+
+function LpPositionsTable({ positions, onRefresh }: { positions: LpPortfolioPosition[]; onRefresh: () => void }) {
+  const wallet = useWallet();
+  const { connection } = useConnection();
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+  const [busy, setBusy] = useState<Record<string, "claim" | "withdraw">>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  async function syncPos(nftMint: string, creatorMint: string, action: "claim" | "withdraw") {
+    try {
+      await fetch(`${apiBase}/api/liquidity/${creatorMint}/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ nftMint, walletAddress: wallet.publicKey!.toBase58(), action }),
+      });
+    } catch {}
+  }
+
+  async function handleClaim(pos: LpPortfolioPosition) {
+    if (!wallet.publicKey) return;
+    setBusy((b) => ({ ...b, [pos.nftMint]: "claim" }));
+    setErrors((e) => ({ ...e, [pos.nftMint]: "" }));
+    try {
+      await claimLpFees(connection, wallet, pos.creatorMint, pos.poolStateAddress, pos.nftMint);
+      await syncPos(pos.nftMint, pos.creatorMint, "claim");
+      onRefresh();
+    } catch (err: any) {
+      const msg: string = err?.message ?? "Claim failed";
+      const isNoFees =
+        msg.toLowerCase().includes("unexpected") ||
+        msg.toLowerCase().includes("simulation") ||
+        msg.toLowerCase().includes("nofees") ||
+        msg.toLowerCase().includes("no fees");
+      setErrors((e) => ({ ...e, [pos.nftMint]: isNoFees ? "No fees to claim yet, or already claimed." : msg }));
+    } finally {
+      setBusy((b) => { const n = { ...b }; delete n[pos.nftMint]; return n; });
+    }
+  }
+
+  async function handleWithdraw(pos: LpPortfolioPosition) {
+    if (!wallet.publicKey || pos.isLocked) return;
+    setBusy((b) => ({ ...b, [pos.nftMint]: "withdraw" }));
+    setErrors((e) => ({ ...e, [pos.nftMint]: "" }));
+    try {
+      await withdrawLiquidity(connection, wallet, pos.creatorMint, pos.poolStateAddress, pos.nftMint);
+      await syncPos(pos.nftMint, pos.creatorMint, "withdraw");
+      onRefresh();
+    } catch (err: any) {
+      setErrors((e) => ({ ...e, [pos.nftMint]: err.message ?? "Withdrawal failed" }));
+    } finally {
+      setBusy((b) => { const n = { ...b }; delete n[pos.nftMint]; return n; });
+    }
+  }
+
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+      <thead>
+        <tr className="font-mono text-[9px] uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>
+          {["Creator", "Deposited", "Claimed", "Cooldown", "Actions"].map((h) => (
+            <th key={h} style={{ textAlign: "left", padding: "10px 20px", fontWeight: 400 }}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {positions.map((pos) => {
+          const isBusy = !!busy[pos.nftMint];
+          const err = errors[pos.nftMint];
+          const lockedUntilMs = pos.lockedUntil ? new Date(pos.lockedUntil).getTime() : 0;
+          const diff = lockedUntilMs - Date.now();
+          const lockLabel = diff > 0
+            ? (() => { const d = Math.floor(diff / 86400000); const h = Math.floor((diff % 86400000) / 3600000); return d > 0 ? `${d}d ${h}h` : `${h}h`; })()
+            : null;
+
+          return (
+            <tr key={pos.nftMint} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+              <td style={{ padding: "12px 20px" }}>
+                <Link href={`/creators/${encodeURIComponent(pos.creatorHandle)}`} className="font-mono text-[12px] hover:underline" style={{ color: "var(--lime)" }}>
+                  @{pos.creatorHandle}
+                </Link>
+                <div className="font-mono text-[9px] mt-0.5" style={{ color: "var(--ink-3)" }}>
+                  NFT: {pos.nftMint.slice(0, 6)}…{pos.nftMint.slice(-4)}
+                </div>
+              </td>
+              <td className="font-mono" style={{ padding: "12px 20px", color: "var(--ink-1)" }}>
+                {(Number(pos.solDeposited) / 1e9).toFixed(3)} SOL
+              </td>
+              <td className="font-mono" style={{ padding: "12px 20px", color: "var(--ink-2)" }}>
+                {(Number(pos.feesClaimed) / 1e9).toFixed(6)} SOL
+              </td>
+              <td style={{ padding: "12px 20px" }}>
+                {lockLabel ? (
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-full" style={{ background: "rgba(251,191,36,0.1)", color: "#fbbf24" }}>
+                    🔒 {lockLabel}
+                  </span>
+                ) : (
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-full" style={{ background: "rgba(210,255,58,0.1)", color: "var(--lime)" }}>
+                    Unlocked
+                  </span>
+                )}
+              </td>
+              <td style={{ padding: "12px 20px" }}>
+                <div className="flex gap-2 flex-wrap">
+                  <button
+                    onClick={() => handleClaim(pos)}
+                    disabled={isBusy}
+                    className="font-mono text-[10px] px-3 py-1 rounded-full transition-opacity disabled:opacity-50"
+                    style={{ background: "rgba(210,255,58,0.15)", color: "var(--lime)", border: "1px solid rgba(210,255,58,0.3)" }}
+                  >
+                    {busy[pos.nftMint] === "claim" ? "Claiming…" : "Claim Fees"}
+                  </button>
+                  {!pos.isLocked && (
+                    <button
+                      onClick={() => handleWithdraw(pos)}
+                      disabled={isBusy}
+                      className="font-mono text-[10px] px-3 py-1 rounded-full transition-opacity disabled:opacity-50"
+                      style={{ background: "rgba(239,68,68,0.1)", color: "#f87171", border: "1px solid rgba(239,68,68,0.2)" }}
+                    >
+                      {busy[pos.nftMint] === "withdraw" ? "Withdrawing…" : "Withdraw"}
+                    </button>
+                  )}
+                </div>
+                {err && <div className="font-mono text-[9px] mt-1" style={{ color: "#f87171" }}>{err}</div>}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 export default function PortfolioPage() {
   const { publicKey, connected } = useWallet();
   const { connection } = useConnection();
@@ -47,6 +192,9 @@ export default function PortfolioPage() {
   const [showAllBadges, setShowAllBadges] = useState(false);
   const [activeTab, setActiveTab] = useState<"holdings" | "calendar">("holdings");
   const [creatorProfile, setCreatorProfile] = useState<{ avatarUrl: string | null; displayName: string } | null>(null);
+
+  const [lpPositions, setLpPositions] = useState<LpPortfolioPosition[]>([]);
+  const [lpLoading, setLpLoading] = useState(false);
 
   useEffect(() => {
     if (!publicKey || !connected) {
@@ -102,6 +250,17 @@ export default function PortfolioPage() {
       .catch(() => setBadges([]))
       .finally(() => setBadgesLoading(false));
   }, [publicKey, connected, connection]);
+
+  useEffect(() => {
+    if (!publicKey || !connected) { setLpPositions([]); return; }
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+    setLpLoading(true);
+    fetch(`${apiBase}/api/liquidity/positions?wallet=${publicKey.toBase58()}`, { credentials: "include" })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => setLpPositions(data?.positions ?? []))
+      .catch(() => setLpPositions([]))
+      .finally(() => setLpLoading(false));
+  }, [publicKey, connected]);
 
   const walletStr = publicKey?.toBase58() ?? "";
   const { watchlist, toggle: toggleWatch } = useWatchlist();
@@ -565,6 +724,77 @@ export default function PortfolioPage() {
                 </div>
               ))}
             </div>
+          )}
+        </div>
+
+        {/* ── Active LP Positions ──────────────────────────────────── */}
+        <div className="rounded-2xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid rgba(255,255,255,0.07)" }}>
+          <div
+            className="flex items-center justify-between px-5 py-3.5"
+            style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full" style={{ background: "var(--lime)" }} />
+              <span className="font-mono text-[11px] uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>
+                Active LP Positions
+              </span>
+            </div>
+            <span className="font-mono text-[11px]" style={{ color: "var(--ink-3)" }}>
+              {lpPositions.length} position{lpPositions.length !== 1 ? "s" : ""}
+            </span>
+          </div>
+
+          {lpLoading ? (
+            <div className="py-10 text-center font-mono text-sm" style={{ color: "var(--ink-3)" }}>Loading…</div>
+          ) : lpPositions.length === 0 ? (
+            <div className="py-10 text-center">
+              <p className="font-mono text-sm mb-2" style={{ color: "var(--ink-3)" }}>No LP positions yet</p>
+              <Link href="/creators" className="font-mono text-[12px] hover:underline" style={{ color: "var(--lime)" }}>
+                Browse creators to provide liquidity →
+              </Link>
+            </div>
+          ) : (
+            <>
+              {/* Summary bar */}
+              <div
+                className="grid grid-cols-3 divide-x px-0 py-0"
+                style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", divideColor: "rgba(255,255,255,0.06)" } as any}
+              >
+                {[
+                  {
+                    label: "Total Deposited",
+                    value: `${(lpPositions.reduce((s, p) => s + Number(p.solDeposited), 0) / 1e9).toFixed(3)} SOL`,
+                    color: "var(--ink-0)",
+                  },
+                  {
+                    label: "Pending Fees",
+                    value: `${(lpPositions.reduce((s, p) => s + Number(p.pendingFees ?? 0), 0) / 1e9).toFixed(6)} SOL`,
+                    color: "var(--lime)",
+                  },
+                  {
+                    label: "Total Claimed",
+                    value: `${(lpPositions.reduce((s, p) => s + Number(p.feesClaimed), 0) / 1e9).toFixed(6)} SOL`,
+                    color: "var(--ink-2)",
+                  },
+                ].map(({ label, value, color }, i) => (
+                  <div key={label} className="px-5 py-3" style={{ borderRight: i < 2 ? "1px solid rgba(255,255,255,0.06)" : "none" }}>
+                    <div className="font-mono text-[9px] uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>{label}</div>
+                    <div className="font-mono text-[15px] font-semibold" style={{ color }}>{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Table */}
+              <LpPositionsTable positions={lpPositions} onRefresh={() => {
+                const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+                setLpLoading(true);
+                fetch(`${apiBase}/api/liquidity/positions?wallet=${publicKey!.toBase58()}`, { credentials: "include" })
+                  .then((r) => r.ok ? r.json() : null)
+                  .then((data) => setLpPositions(data?.positions ?? []))
+                  .catch(() => {})
+                  .finally(() => setLpLoading(false));
+              }} />
+            </>
           )}
         </div>
 
