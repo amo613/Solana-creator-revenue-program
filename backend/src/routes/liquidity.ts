@@ -441,6 +441,14 @@ export async function liquidityRoutes(app: FastifyInstance) {
 
       // Bust cache
       await redis.del(`lp_vault:${mint}`, `lp_apy:${mint}`);
+
+      // Register new LP NFT with the dedicated Helius LP webhook (fire-and-forget)
+      if (action === "deposit") {
+        import("../services/heliusWebhookService")
+          .then(({ addLpNftToWebhook }) => addLpNftToWebhook(nftMint))
+          .catch(() => {});
+      }
+
       return { success: true, action };
     } catch (err: any) {
       app.log.error(err);

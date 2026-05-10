@@ -24,6 +24,7 @@ function getWebhookBaseUrl(): string {
 const WEBHOOK_BASE_URL = getWebhookBaseUrl();
 
 export const WEBHOOK_PATH = "/api/webhooks/helius";
+export const LP_WEBHOOK_PATH = "/api/webhooks/helius-lp";
 
 export type WebhookType = "enhanced" | "raw" | "enhancedDevnet" | "rawDevnet";
 
@@ -199,6 +200,109 @@ export async function ensureWebhook(): Promise<{
       created: true,
       updated: false,
     };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
+
+/** Collect all LP NFT mints currently tracked in DB */
+async function getLpNftMints(): Promise<string[]> {
+  const positions = await prisma.liquidityPosition.findMany({
+    select: { nftMint: true },
+  });
+  return positions.map((p) => p.nftMint).filter(Boolean);
+}
+
+/** Ensure LP-specific webhook exists (separate from the main program webhook). Call at startup. */
+export async function ensureLpWebhook(): Promise<{
+  ok: boolean;
+  webhookID?: string;
+  created?: boolean;
+  updated?: boolean;
+  error?: string;
+}> {
+  if (!HELIUS_API_KEY) {
+    return { ok: false, error: "HELIUS_API_KEY not set" };
+  }
+
+  const webhookURL = `${WEBHOOK_BASE_URL}${LP_WEBHOOK_PATH}`;
+  if (WEBHOOK_BASE_URL.includes("localhost")) {
+    return {
+      ok: true,
+      error: "Skipped (localhost); set WEBHOOK_BASE_URL for real LP NFT webhook",
+    };
+  }
+
+  const webhookType = getWebhookType();
+  const accountAddresses = await getLpNftMints();
+
+  try {
+    const list = await getAllWebhooks();
+    const existing = list.find((w) => w.webhookURL === webhookURL);
+
+    if (existing) {
+      const currentAddrs = new Set(existing.accountAddresses || []);
+      const desiredSet = new Set(accountAddresses);
+      const same =
+        currentAddrs.size === desiredSet.size &&
+        accountAddresses.every((a) => currentAddrs.has(a));
+      if (same) {
+        return { ok: true, webhookID: existing.webhookID, created: false, updated: false };
+      }
+      await updateWebhook(existing.webhookID, {
+        webhookURL,
+        accountAddresses,
+        webhookType,
+        ...WEBHOOK_BODY_DEFAULTS,
+      });
+      return { ok: true, webhookID: existing.webhookID, created: false, updated: true };
+    }
+
+    const created = await createWebhook({
+      webhookURL,
+      accountAddresses,
+      webhookType,
+      ...WEBHOOK_BODY_DEFAULTS,
+    });
+    return { ok: true, webhookID: created.webhookID, created: true, updated: false };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
+
+/** Add a single LP NFT mint to the LP webhook. Call after a new LP position is created. */
+export async function addLpNftToWebhook(nftMint: string): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  if (!HELIUS_API_KEY) {
+    return { ok: false, error: "HELIUS_API_KEY not set" };
+  }
+
+  const webhookURL = `${WEBHOOK_BASE_URL}${LP_WEBHOOK_PATH}`;
+
+  try {
+    const list = await getAllWebhooks();
+    const existing = list.find((w) => w.webhookURL === webhookURL);
+    if (!existing) {
+      return { ok: false, error: "No LP webhook found; run ensureLpWebhook first" };
+    }
+
+    const current = (existing.accountAddresses || []) as string[];
+    if (current.includes(nftMint)) {
+      return { ok: true };
+    }
+
+    const accountAddresses = [...current, nftMint];
+    await updateWebhook(existing.webhookID, {
+      webhookURL,
+      accountAddresses,
+      webhookType: getWebhookType(),
+      ...WEBHOOK_BODY_DEFAULTS,
+    });
+    return { ok: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: message };

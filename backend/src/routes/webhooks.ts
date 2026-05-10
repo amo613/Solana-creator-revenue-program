@@ -33,7 +33,81 @@ interface HeliusWebhookEvent {
   }>;
 }
 
+// Known burn / null destinations — NFT sent here means the position is closed
+const BURN_ADDRESSES = new Set([
+  "11111111111111111111111111111111",
+]);
+
+async function processLpNftEvents(events: HeliusWebhookEvent[]) {
+  const transferEvents = events.filter((e) => e.tokenTransfers?.length);
+  if (transferEvents.length === 0) return;
+
+  const nftMints = new Set<string>();
+  for (const event of transferEvents) {
+    for (const transfer of event.tokenTransfers!) {
+      nftMints.add(transfer.mint);
+    }
+  }
+
+  const positions = await prisma.liquidityPosition.findMany({
+    where: { nftMint: { in: [...nftMints] } },
+    select: { nftMint: true, walletAddress: true },
+  });
+  const positionByMint = new Map(positions.map((p) => [p.nftMint, p]));
+
+  for (const event of transferEvents) {
+    for (const transfer of event.tokenTransfers!) {
+      const position = positionByMint.get(transfer.mint);
+      if (!position) continue;
+
+      const to = transfer.toUserAccount;
+      const isBurned = !to || BURN_ADDRESSES.has(to) || transfer.tokenAmount === 0;
+
+      if (isBurned) {
+        await prisma.liquidityPosition.deleteMany({ where: { nftMint: transfer.mint } });
+      } else if (to !== position.walletAddress) {
+        await prisma.liquidityPosition.update({
+          where: { nftMint: transfer.mint },
+          data: { walletAddress: to, updatedAt: new Date() },
+        });
+      }
+    }
+  }
+}
+
 export async function webhookRoutes(app: FastifyInstance) {
+  app.post<{ Body: HeliusWebhookEvent[] }>(
+    "/helius-lp",
+    async (request, reply) => {
+      if (HELIUS_AUTH_TOKEN) {
+        const authHeader = request.headers.authorization ?? "";
+        const expected = `Bearer ${HELIUS_AUTH_TOKEN}`;
+        const maxLen = Math.max(authHeader.length, expected.length);
+        const a = Buffer.alloc(maxLen);
+        const b = Buffer.alloc(maxLen);
+        Buffer.from(authHeader).copy(a);
+        Buffer.from(expected).copy(b);
+        const match = authHeader.length === expected.length && timingSafeEqual(a, b);
+        if (!match) {
+          return reply.code(401).send({ error: "Unauthorized webhook request" });
+        }
+      }
+
+      const events = request.body;
+      if (!Array.isArray(events)) {
+        return reply.code(400).send({ error: "Expected array of events" });
+      }
+
+      try {
+        await processLpNftEvents(events);
+      } catch (err: any) {
+        request.log.error({ err }, "Failed to process LP NFT events batch");
+      }
+
+      return { received: events.length };
+    }
+  );
+
   app.post<{ Body: HeliusWebhookEvent[] }>(
     "/helius",
     async (request, reply) => {
