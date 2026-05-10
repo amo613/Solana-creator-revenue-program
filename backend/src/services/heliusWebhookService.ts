@@ -234,22 +234,15 @@ export async function ensureLpWebhook(): Promise<{
     };
   }
 
-  const webhookType = getWebhookType();
-  const accountAddresses = await getLpNftMints();
-
   try {
+    const webhookType = getWebhookType();
+    const accountAddresses = await getLpNftMints();
+
     const list = await getAllWebhooks();
     const existing = list.find((w) => w.webhookURL === webhookURL);
 
     if (existing) {
-      const currentAddrs = new Set(existing.accountAddresses || []);
-      const desiredSet = new Set(accountAddresses);
-      const same =
-        currentAddrs.size === desiredSet.size &&
-        accountAddresses.every((a) => currentAddrs.has(a));
-      if (same) {
-        return { ok: true, webhookID: existing.webhookID, created: false, updated: false };
-      }
+      // Always force-update so the address list is always in sync with the DB
       await updateWebhook(existing.webhookID, {
         webhookURL,
         accountAddresses,
