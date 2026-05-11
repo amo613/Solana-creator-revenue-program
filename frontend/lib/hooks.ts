@@ -766,21 +766,20 @@ export function useSearch(query: string) {
   return { results, loading };
 }
 
-export function useDividendCalendar(mints: string[]) {
+export function useDividendCalendar(wallet: string) {
   const [rounds, setRounds] = useState<api.CalendarRound[]>([]);
   const [loading, setLoading] = useState(false);
-  const mintsKey = mints.join(",");
 
   useEffect(() => {
-    if (!mintsKey) { setRounds([]); return; }
+    if (!wallet) { setRounds([]); return; }
     let cancelled = false;
     setLoading(true);
-    api.getDividendCalendar(mintsKey.split(","))
+    api.getDividendCalendar(wallet)
       .then((res) => { if (!cancelled) setRounds(res.rounds); })
       .catch(() => { if (!cancelled) setRounds([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [mintsKey]);
+  }, [wallet]);
 
   return { rounds, loading };
 }

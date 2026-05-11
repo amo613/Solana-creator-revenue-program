@@ -266,8 +266,7 @@ export default function PortfolioPage() {
   const { watchlist, toggle: toggleWatch } = useWatchlist();
   const { alerts, deleteAlert } = usePriceAlerts();
   const { data: portfolioStats } = usePortfolioStats(connected ? walletStr : null);
-  const holdingMints = holdings.filter((h) => h.creator).map((h) => h.mint);
-  const { rounds: calendarRounds, loading: calendarLoading } = useDividendCalendar(holdingMints);
+  const { rounds: calendarRounds, loading: calendarLoading } = useDividendCalendar(connected ? walletStr : "");
 
   // ── Not connected ──────────────────────────────────────────────────────────
   if (!connected) {

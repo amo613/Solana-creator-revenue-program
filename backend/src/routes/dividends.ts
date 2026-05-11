@@ -591,14 +591,27 @@ export async function dividendRoutes(app: FastifyInstance) {
     }
   );
 
-  // Dividend calendar: returns all dividend rounds for creators whose mints the user holds
-  app.get<{ Querystring: { mints?: string } }>(
+  // Dividend calendar: returns all dividend rounds for creators the wallet has traded.
+  // Accepts ?wallet=ADDRESS (primary, DB-only) or ?mints=m1,m2 (legacy fallback).
+  app.get<{ Querystring: { wallet?: string; mints?: string } }>(
     "/calendar",
     async (request) => {
-      const { mints } = request.query;
-      if (!mints) return { rounds: [] };
+      const { wallet: walletAddr, mints } = request.query;
 
-      const mintList = mints.split(",").map((m) => m.trim()).filter(Boolean);
+      let mintList: string[] = [];
+
+      if (walletAddr) {
+        // DB-only: find all creator mints this wallet has ever bought via TradeEvent
+        const trades = await prisma.tradeEvent.findMany({
+          where: { traderWallet: walletAddr, isBuy: true },
+          select: { creatorMint: true },
+          distinct: ["creatorMint"],
+        });
+        mintList = trades.map((t) => t.creatorMint).filter(Boolean);
+      } else if (mints) {
+        mintList = mints.split(",").map((m) => m.trim()).filter(Boolean);
+      }
+
       if (mintList.length === 0) return { rounds: [] };
 
       const creators = await prisma.creator.findMany({

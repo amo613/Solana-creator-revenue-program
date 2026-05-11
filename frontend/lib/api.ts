@@ -705,10 +705,10 @@ export interface CalendarRound {
   creatorAvatarUrl: string | null;
 }
 
-export async function getDividendCalendar(mints: string[]) {
-  if (mints.length === 0) return { rounds: [] as CalendarRound[] };
+export async function getDividendCalendar(wallet: string) {
+  if (!wallet) return { rounds: [] as CalendarRound[] };
   return fetchAPI<{ rounds: CalendarRound[] }>(
-    `/api/dividends/calendar?mints=${mints.join(",")}`
+    `/api/dividends/calendar?wallet=${encodeURIComponent(wallet)}`
   );
 }
 
