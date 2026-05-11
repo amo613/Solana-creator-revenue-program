@@ -66,12 +66,32 @@ export function startSolPriceWs(): void {
   connect();
 }
 
-/** Get SOL/USD price from Redis (fed by Polymarket WS). Returns null if no price available. */
+/** Fallback: fetch SOL/USD from Binance public REST API (no key required). */
+async function fetchSolPriceFromBinance(): Promise<number | null> {
+  try {
+    const res = await fetch("https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT", {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json() as { price?: string };
+    const val = parseFloat(data.price ?? "");
+    if (Number.isFinite(val) && val > 0) {
+      // Cache it so the next call within 60s doesn't hit Binance again
+      redis.set(CACHE_KEY, String(val), "EX", 60).catch(() => {});
+      return val;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Get SOL/USD price — Redis first (fed by Polymarket WS), Binance REST as fallback. */
 export async function getSolPriceUsd(): Promise<number | null> {
   const cached = await redis.get(CACHE_KEY);
   if (cached) {
     const val = parseFloat(cached);
     if (Number.isFinite(val) && val > 0) return val;
   }
-  return null;
+  return fetchSolPriceFromBinance();
 }
