@@ -10,6 +10,24 @@ import creatorMarketV2Idl from "@/lib/idl/creator_market_v2.json";
 const IDL = creatorMarketIdl as any;
 const IDL_V2 = creatorMarketV2Idl as any;
 
+/** Returns on-chain remaining presale shares for a V2 pool. */
+export async function fetchPresaleRemainingV2(
+  connection: Connection,
+  mintAddress: string
+): Promise<{ remaining: number; total: number; sold: number }> {
+  const mint = new PublicKey(mintAddress);
+  const [poolStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool_state_v2"), mint.toBuffer()],
+    CREATOR_MARKET_V2_PROGRAM_ID
+  );
+  const provider = new AnchorProvider(connection, { publicKey: PublicKey.default } as any, { commitment: "confirmed" });
+  const program = new Program(IDL_V2, provider) as any;
+  const pool = await program.account.poolState.fetch(poolStatePda);
+  const total = Number(pool.presaleTotalShares);
+  const sold = Number(pool.presaleSharesSold);
+  return { remaining: Math.max(0, total - sold), total, sold };
+}
+
 export function getCreatorMarketProgram(connection: Connection, wallet: WalletContextState) {
   if (!wallet.publicKey) throw new Error("Wallet not connected");
   if (!wallet.signTransaction) throw new Error("Wallet does not support signTransaction");

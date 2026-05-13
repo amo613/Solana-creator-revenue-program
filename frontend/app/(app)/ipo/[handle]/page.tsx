@@ -9,7 +9,7 @@ import { useAuth } from "@/lib/hooks";
 import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTxUrl } from "@/lib/explorer";
-import { sendBuyPresaleTx, sendBuyPresaleTxV2 } from "@/lib/solana/buyPresale";
+import { sendBuyPresaleTx, sendBuyPresaleTxV2, fetchPresaleRemainingV2 } from "@/lib/solana/buyPresale";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
 
 function InputWithFocusBorder({ value, onChange, placeholder, min }: {
@@ -51,10 +51,10 @@ export default function IpoParticipationPage({
 }: {
   params: { handle: string };
 }) {
-  const { data: creator, loading, error } = useCreator(params?.handle ?? "");
+  const { data: creator, loading } = useCreator(params?.handle ?? "");
   const { data: stats } = useTradingStats(creator?.tokenMint ?? null);
   const wallet = useWallet();
-  const { publicKey, connected } = wallet;
+  const { connected } = wallet;
   const { connection } = useConnection();
   const { authenticated, login, loading: authLoading } = useAuth();
   const [amount, setAmount] = useState("");
@@ -114,12 +114,23 @@ export default function IpoParticipationPage({
     if (!creator?.tokenMint || !connected || !wallet.publicKey || !wallet.signTransaction || !wallet.sendTransaction) return;
     const numShares = parseInt(amount, 10) || 0;
     if (numShares <= 0) { setTxError("Enter a valid number of shares (minimum 1)"); return; }
-    if (creator.offeredShares && numShares > Number(creator.offeredShares)) {
-      setTxError(`Cannot buy more than ${Number(creator.offeredShares).toLocaleString()} offered shares`);
-      return;
-    }
     setTxError(null); setTxSig(null); setBuying(true);
     try {
+      // Fetch on-chain remaining to avoid stale-DB errors
+      if (creator.marketProgramVersion === "v2") {
+        const { remaining: onChainRemaining } = await fetchPresaleRemainingV2(connection, creator.tokenMint);
+        if (numShares > onChainRemaining) {
+          setTxError(`Only ${onChainRemaining.toLocaleString()} shares available on-chain. Enter a lower amount.`);
+          setBuying(false);
+          // Also update the displayed remaining so MAX button is correct next time
+          setLivePresaleSold(Number(creator.offeredShares ?? 0) - onChainRemaining);
+          return;
+        }
+      } else if (remainingShares > 0 && numShares > remainingShares) {
+        setTxError(`Only ${remainingShares.toLocaleString()} shares remaining. Enter a lower amount.`);
+        setBuying(false);
+        return;
+      }
       const sig = creator.marketProgramVersion === "v2"
         ? await sendBuyPresaleTxV2(connection, wallet, creator.tokenMint, numShares)
         : await sendBuyPresaleTx(connection, wallet, creator.tokenMint, numShares);
@@ -162,6 +173,9 @@ export default function IpoParticipationPage({
   const feeLamports = Math.floor(costLamports * 0.01);
 
   const soldCount = livePresaleSold ?? stats?.presaleSharesSold ?? 0;
+  const remainingShares = creator?.offeredShares != null
+    ? Math.max(0, Number(creator.offeredShares) - soldCount)
+    : 0;
   const progressPct = creator?.offeredShares != null && Number(creator.offeredShares) > 0
     ? Math.min(100, (soldCount / Number(creator.offeredShares)) * 100)
     : 0;
@@ -337,15 +351,57 @@ export default function IpoParticipationPage({
                 </div>
                 <p className="text-sm" style={{ color: "var(--ink-2)" }}>Connect your wallet to participate</p>
               </div>
+            ) : remainingShares === 0 ? (
+              <div className="text-center py-10">
+                <div
+                  className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"
+                  style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}
+                >
+                  <span className="material-symbols-outlined text-xl text-red-400">sell</span>
+                </div>
+                <p className="text-sm font-bold text-white mb-1">Sold Out</p>
+                <p className="text-xs" style={{ color: "var(--ink-2)" }}>All shares have been allocated. Trading begins shortly on the AMM.</p>
+              </div>
             ) : (
               <div className="space-y-4">
                 <div>
-                  <label
-                    className="block text-[10px] font-bold uppercase tracking-widest mb-2"
-                    style={{ color: "var(--ink-2)" }}
-                  >
-                    Number of Shares
-                  </label>
+                  <div className="flex items-center justify-between mb-2">
+                    <label
+                      className="block text-[10px] font-bold uppercase tracking-widest"
+                      style={{ color: "var(--ink-2)" }}
+                    >
+                      Number of Shares
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono" style={{ color: "var(--lime)" }}>
+                        {remainingShares.toLocaleString()} remaining
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (creator?.marketProgramVersion === "v2" && creator?.tokenMint) {
+                            try {
+                              const { remaining } = await fetchPresaleRemainingV2(connection, creator.tokenMint);
+                              setLivePresaleSold(Number(creator.offeredShares ?? 0) - remaining);
+                              setAmount(String(remaining));
+                            } catch {
+                              setAmount(String(remainingShares));
+                            }
+                          } else {
+                            setAmount(String(remainingShares));
+                          }
+                        }}
+                        className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded transition-all"
+                        style={{
+                          background: "rgba(210,255,58,0.1)",
+                          border: "1px solid rgba(210,255,58,0.25)",
+                          color: "var(--lime)",
+                        }}
+                      >
+                        MAX
+                      </button>
+                    </div>
+                  </div>
                   <div className="relative">
                     <InputWithFocusBorder
                       value={amount}
@@ -360,6 +416,11 @@ export default function IpoParticipationPage({
                       SHARES
                     </span>
                   </div>
+                  {shares > remainingShares && (
+                    <p className="text-[11px] mt-1.5 text-red-400">
+                      Exceeds available supply — max {remainingShares.toLocaleString()} shares
+                    </p>
+                  )}
                 </div>
 
                 {shares > 0 && (
