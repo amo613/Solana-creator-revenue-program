@@ -3,6 +3,9 @@ import {
   SystemProgram,
   Transaction,
   TransactionInstruction,
+  ComputeBudgetProgram,
+  Connection,
+  Keypair,
 } from "@solana/web3.js";
 import { AnchorProvider, Program, BN } from "@coral-xyz/anchor";
 import {
@@ -46,6 +49,35 @@ function getTfConfigPda(programId: PublicKey): PublicKey {
     programId
   );
   return pda;
+}
+
+async function sendAndConfirmPolling(
+  connection: Connection,
+  tx: Transaction,
+  signers: Keypair[],
+  label: string,
+  timeoutMs = 120_000
+): Promise<string> {
+  tx.feePayer = signers[0].publicKey;
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  for (const s of signers) tx.sign(s);
+  const sig = await connection.sendRawTransaction(tx.serialize(), {
+    skipPreflight: false,
+    preflightCommitment: "confirmed",
+    maxRetries: 3,
+  });
+  logger.info(`[Solana] ${label} sent: ${sig}`);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 3000));
+    const status = await connection.getSignatureStatus(sig, { searchTransactionHistory: true });
+    const val = status?.value;
+    if (!val) continue;
+    if (val.err) throw new Error(`${label} failed on-chain: ${JSON.stringify(val.err)}`);
+    if (val.confirmationStatus === "confirmed" || val.confirmationStatus === "finalized") return sig;
+  }
+  throw new Error(`${label} not confirmed within ${timeoutMs / 1000}s — sig: ${sig}`);
 }
 
 function getDdConfigPda(programId: PublicKey): PublicKey {
@@ -739,12 +771,14 @@ export async function launchIpoV2(
 /**
  * End presale on V2 pool and activate the own AMM.
  * Called by ipoMonitorJob after presale ends.
+ * Uses manual TX polling so devnet latency never causes a false timeout.
  */
 export async function endPresaleAndActivateAmmV2(
   creatorWalletAddress: string,
   poolStatePda: string
 ): Promise<{ endTx: string; activateTx: string }> {
   const provider = getProvider();
+  const connection = provider.connection;
   const marketProgram = getCreatorMarketV2Program(provider);
   const admin = getAdminKeypair();
   const creatorWallet = new PublicKey(creatorWalletAddress);
@@ -762,24 +796,34 @@ export async function endPresaleAndActivateAmmV2(
     typeof ptRaw === "string" ? ptRaw : (ptRaw as any).toBase58()
   );
 
-  // Read pool state to get mint and creator wallet
+  // Read pool state to get mint and current status
   const poolState = await (marketProgram.account as any).poolState.fetch(poolStatePk) as any;
   const mintPk = new PublicKey((poolState.mint as any).toBase58 ? (poolState.mint as any).toBase58() : poolState.mint);
+  const alreadyComplete = poolState.presaleComplete ?? poolState.presale_complete ?? false;
 
-  // end_presale
-  const endTx = await marketProgram.methods
-    .endPresale()
-    .accounts({
-      caller: admin.publicKey,
-      globalConfig: globalConfigPda,
-      platformTreasury,
-      creatorWallet,
-      poolState: poolStatePk,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc({ commitment: "confirmed" });
-
-  logger.info(`[Solana] endPresaleV2 TX: ${endTx}`);
+  // end_presale — skip if already done (e.g. TX landed but confirmation timed out previously)
+  let endTx: string;
+  if (alreadyComplete) {
+    logger.info(`[Solana] endPresaleV2 already complete for ${poolStatePda}, skipping`);
+    endTx = "already_complete";
+  } else {
+    const endIx = await marketProgram.methods
+      .endPresale()
+      .accounts({
+        caller: admin.publicKey,
+        globalConfig: globalConfigPda,
+        platformTreasury,
+        creatorWallet,
+        poolState: poolStatePk,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+    const endTxObj = new Transaction();
+    endTxObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+    endTxObj.add(endIx);
+    endTx = await sendAndConfirmPolling(connection, endTxObj, [admin], "endPresaleV2");
+    logger.info(`[Solana] endPresaleV2 TX: ${endTx}`);
+  }
 
   // pool_vault = ATA(mint, pool_state_v2)
   const poolVault = getAssociatedTokenAddressSync(
@@ -789,26 +833,21 @@ export async function endPresaleAndActivateAmmV2(
     TOKEN_2022_PROGRAM_ID
   );
 
-  // Release 5% reserve tokens: reserve_vault (tf_config PDA) → pool_vault
-  // Mirrors V1 flow where backend calls release_reserve_vault before migrate_to_raydium.
-  // destination_owner = poolStatePk so tokens land directly in pool_vault.
+  // Release reserve tokens: reserve_vault (tf_config PDA) → pool_vault
   try {
     const tokenProgram = getTokenFactoryProgram(provider);
     const tfConfigPda = getTfConfigPda(tokenProgram.programId);
-
     const [creatorProfilePda] = PublicKey.findProgramAddressSync(
       [Buffer.from("creator_profile"), creatorWallet.toBuffer()],
       tokenProgram.programId
     );
-
     const reserveVault = getAssociatedTokenAddressSync(
       mintPk,
       tfConfigPda,
       true,
       TOKEN_2022_PROGRAM_ID
     );
-
-    const releaseTx = await tokenProgram.methods
+    const releaseIx = await tokenProgram.methods
       .releaseReserveVault()
       .accounts({
         admin: admin.publicKey,
@@ -822,24 +861,29 @@ export async function endPresaleAndActivateAmmV2(
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
-      .rpc({ commitment: "confirmed" });
-
-    logger.info(`[Solana] releaseReserveVault → pool_vault TX: ${releaseTx}`);
+      .instruction();
+    const releaseTxObj = new Transaction();
+    releaseTxObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+    releaseTxObj.add(releaseIx);
+    const releaseTx = await sendAndConfirmPolling(connection, releaseTxObj, [admin], "releaseReserveVault");
+    logger.info(`[Solana] releaseReserveVault TX: ${releaseTx}`);
   } catch (err: any) {
-    // Reserve vault may already be empty (e.g. legacy creator or already released)
     logger.warn(`[Solana] releaseReserveVault skipped: ${err?.message}`);
   }
 
   // activate_amm
-  const activateTx = await marketProgram.methods
+  const activateIx = await marketProgram.methods
     .activateAmm()
     .accounts({
       caller: admin.publicKey,
       poolState: poolStatePk,
       poolVault,
     })
-    .rpc({ commitment: "confirmed" });
-
+    .instruction();
+  const activateTxObj = new Transaction();
+  activateTxObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  activateTxObj.add(activateIx);
+  const activateTx = await sendAndConfirmPolling(connection, activateTxObj, [admin], "activateAmmV2");
   logger.info(`[Solana] activateAmmV2 TX: ${activateTx}`);
 
   return { endTx, activateTx };

@@ -25,7 +25,6 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const [creators, total] = await Promise.all([
       prisma.creator.findMany({
-        where: { status: { not: "DRAFT" } },
         skip: offset,
         take: limit,
         orderBy: { createdAt: "desc" },
@@ -36,7 +35,7 @@ export async function adminRoutes(app: FastifyInstance) {
           },
         },
       }),
-      prisma.creator.count({ where: { status: { not: "DRAFT" } } }),
+      prisma.creator.count(),
     ]);
 
     return { creators, total, page, pages: Math.ceil(total / limit) };

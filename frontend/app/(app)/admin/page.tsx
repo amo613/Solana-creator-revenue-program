@@ -30,19 +30,25 @@ export default function AdminPage() {
   const [adminDenied, setAdminDenied] = useState(false);
   const [pendingMilestones, setPendingMilestones] = useState<PendingMilestone[]>([]);
   const [milestoneLoading, setMilestoneLoading] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCreators, setTotalCreators] = useState(0);
 
-  const loadCreators = useCallback(async () => {
+  const loadCreators = useCallback(async (p: number) => {
     if (!authenticated) {
       setLoading(false);
       return;
     }
     setAdminDenied(false);
+    setLoading(true);
     try {
       const [creatorsData, milestonesData] = await Promise.all([
-        fetchAPI<{ creators: Creator[] }>("/api/admin/creators?page=1&limit=100"),
+        fetchAPI<{ creators: Creator[]; total: number; pages: number }>(`/api/admin/creators?page=${p}&limit=100`),
         fetchAPI<{ milestones: PendingMilestone[] }>("/api/admin/milestones/pending").catch(() => ({ milestones: [] })),
       ]);
       setCreators(creatorsData.creators);
+      setTotalPages(creatorsData.pages ?? 1);
+      setTotalCreators(creatorsData.total ?? creatorsData.creators.length);
       setPendingMilestones(milestonesData.milestones);
     } catch (err: any) {
       if (err.message?.includes("403") || err.message?.toLowerCase().includes("admin")) {
@@ -57,8 +63,8 @@ export default function AdminPage() {
   }, [authenticated]);
 
   useEffect(() => {
-    loadCreators();
-  }, [loadCreators]);
+    loadCreators(page);
+  }, [authenticated, page]);
 
   async function verifyCreator(id: string) {
     setActionLoading(id);
@@ -68,7 +74,7 @@ export default function AdminPage() {
         method: "POST",
       });
       setMessage({ text: "Creator verified", type: "success" });
-      loadCreators();
+      loadCreators(page);
     } catch (err: unknown) {
       console.error("Admin verifyCreator failed:", err instanceof Error ? err.message : err);
       setMessage({ text: "Failed to verify creator. Check logs for details.", type: "error" });
@@ -113,7 +119,7 @@ export default function AdminPage() {
             <p className="text-white/35 text-sm mt-0.5">Manage creators, verify revenue, launch IPOs</p>
           </div>
           <button
-            onClick={loadCreators}
+            onClick={() => loadCreators(page)}
             className="text-[11px] font-bold px-4 py-2 rounded-xl transition-all"
             style={{ background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.3)", color: "#8B5CF6" }}
           >
@@ -216,7 +222,7 @@ export default function AdminPage() {
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block", flexShrink: 0 }} />
           <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Creators</span>
           {!loading && !adminDenied && (
-            <span className="ml-auto text-[10px] text-violet-400/50 font-mono">{creators.length} registered</span>
+            <span className="ml-auto text-[10px] text-violet-400/50 font-mono">{totalCreators} registered</span>
           )}
         </div>
 
@@ -352,6 +358,58 @@ export default function AdminPage() {
           </div>
         )}
       </div>
+
+      {/* Pagination */}
+      {!loading && !adminDenied && totalPages > 1 && (
+        <div className="flex items-center justify-between gap-4 px-1">
+          <span className="text-[11px] text-white/30 font-mono">
+            Page {page} of {totalPages} · {totalCreators} creators
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page === 1}
+              className="text-[11px] font-bold px-4 py-2 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+              style={{ background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.3)", color: "#8B5CF6" }}
+            >
+              ← Prev
+            </button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
+              .reduce<(number | "…")[]>((acc, p, i, arr) => {
+                if (i > 0 && (p as number) - (arr[i - 1] as number) > 1) acc.push("…");
+                acc.push(p);
+                return acc;
+              }, [])
+              .map((p, i) =>
+                p === "…" ? (
+                  <span key={`ellipsis-${i}`} className="text-[11px] text-white/20 px-1">…</span>
+                ) : (
+                  <button
+                    key={p}
+                    onClick={() => setPage(p as number)}
+                    className="text-[11px] font-bold w-8 h-8 rounded-lg transition-all"
+                    style={
+                      page === p
+                        ? { background: "rgba(139,92,246,0.25)", border: "1px solid rgba(139,92,246,0.6)", color: "#c4b5fd" }
+                        : { background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.15)", color: "rgba(139,92,246,0.5)" }
+                    }
+                  >
+                    {p}
+                  </button>
+                )
+              )}
+            <button
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={page === totalPages}
+              className="text-[11px] font-bold px-4 py-2 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+              style={{ background: "rgba(139,92,246,0.1)", border: "1px solid rgba(139,92,246,0.3)", color: "#8B5CF6" }}
+            >
+              Next →
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Workflow guide */}
       <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(6,6,16,0.85)", border: "1px solid rgba(255,255,255,0.05)" }}>

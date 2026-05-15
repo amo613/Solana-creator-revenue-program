@@ -187,6 +187,7 @@ async function checkAndEndIposOnce(): Promise<void> {
       const presaleTotalRaw = poolState.presaleTotalShares ?? poolState.presale_total_shares;
       const presaleSoldRaw = poolState.presaleSharesSold ?? poolState.presale_shares_sold;
       const presaleComplete = poolState.presaleComplete ?? poolState.presale_complete ?? false;
+      const ammLive = poolState.ammLive ?? poolState.amm_live ?? false;
 
       const presaleEndTs = asNumber(presaleEndRaw);
       const presaleTotalShares = asBigInt(presaleTotalRaw);
@@ -198,7 +199,8 @@ async function checkAndEndIposOnce(): Promise<void> {
         presaleTotalShares > BigInt(0) &&
         presaleSharesSold >= presaleTotalShares;
 
-      if (presaleComplete || (!shouldEndByTime && !shouldEndBySoldOut)) {
+      // Skip only when fully done, or when not yet time to end
+      if ((presaleComplete && ammLive) || (!presaleComplete && !shouldEndByTime && !shouldEndBySoldOut)) {
         continue;
       }
 
