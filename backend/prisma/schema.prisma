@@ -7,9 +7,8 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model Badge {
-  id            String    @id
+  id            String    @id @default(cuid())
   walletAddress String
   badgeType     BadgeType
   creatorId     String?
@@ -20,7 +19,7 @@ model Badge {
 }
 
 model Bundle {
-  id          String       @id
+  id          String       @id @default(cuid())
   slug        String       @unique
   name        String
   description String
@@ -29,21 +28,21 @@ model Bundle {
   isActive    Boolean      @default(true)
   refreshedAt DateTime?
   createdAt   DateTime     @default(now())
-  updatedAt   DateTime
-  BundleItem  BundleItem[]
+  updatedAt   DateTime     @default(now()) @updatedAt
+  items       BundleItem[]
 
   @@index([isActive])
 }
 
 model BundleItem {
-  id        String   @id
+  id        String   @id @default(cuid())
   bundleId  String
   creatorId String
   rank      Int
   weightPct Int
   createdAt DateTime @default(now())
-  Bundle    Bundle   @relation(fields: [bundleId], references: [id], onDelete: Cascade)
-  Creator   Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  bundle    Bundle   @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  creator   Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
 
   @@unique([bundleId, creatorId])
   @@index([bundleId])
@@ -51,7 +50,7 @@ model BundleItem {
 }
 
 model Creator {
-  id                          String                @id
+  id                          String                @id @default(cuid())
   handle                      String                @unique
   walletAddress               String                @unique
   displayName                 String
@@ -77,7 +76,7 @@ model Creator {
   ipoStartAt                  DateTime?
   ipoEndAt                    DateTime?
   createdAt                   DateTime              @default(now())
-  updatedAt                   DateTime
+  updatedAt                   DateTime              @default(now()) @updatedAt
   youtubeAccessToken          String?
   youtubeRefreshToken         String?
   youtubeTokenExpiry          DateTime?
@@ -105,12 +104,12 @@ model Creator {
   tiktokRefreshToken          String?
   tiktokTokenExpiry           DateTime?
   tiktokHandle                String?
-  BundleItem                  BundleItem[]
-  CreatorComment              CreatorComment[]
-  CreatorMetrics              CreatorMetrics[]
-  CreatorMilestone            CreatorMilestone[]
-  DividendRound               DividendRound[]
-  PreLaunchSubscriber         PreLaunchSubscriber[]
+  bundleItems                 BundleItem[]
+  comments                    CreatorComment[]
+  metrics                     CreatorMetrics[]
+  milestones                  CreatorMilestone[]
+  dividendRounds              DividendRound[]
+  preLaunchSubscribers        PreLaunchSubscriber[]
 
   @@index([createdAt])
   @@index([preLaunchEnabled, preLaunchAt])
@@ -118,7 +117,7 @@ model Creator {
 }
 
 model CreatorAnnouncement {
-  id                String   @id
+  id                String   @id @default(cuid())
   creatorId         String
   title             String
   body              String
@@ -129,20 +128,20 @@ model CreatorAnnouncement {
 }
 
 model CreatorComment {
-  id            String    @id
+  id            String    @id @default(cuid())
   creatorId     String
   walletAddress String
   body          String
   sharesAtPost  BigInt
   holdingSince  DateTime?
   createdAt     DateTime  @default(now())
-  Creator       Creator   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  creator       Creator   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
 
   @@index([creatorId, createdAt])
 }
 
 model CreatorMetrics {
-  id                           String   @id
+  id                           String   @id @default(cuid())
   creatorId                    String
   snapshotAt                   DateTime @default(now())
   platform                     Platform
@@ -165,7 +164,7 @@ model CreatorMetrics {
   tiktokAvgShares              Float?
   tiktokTotalHearts            BigInt?
   tiktokVideoCount             Int?
-  Creator                      Creator  @relation(fields: [creatorId], references: [id])
+  creator                      Creator  @relation(fields: [creatorId], references: [id])
 
   @@index([creatorId, snapshotAt])
 }
@@ -183,14 +182,14 @@ model CreatorMilestone {
   completedAt     DateTime?
   verifiedByAdmin String?
   createdAt       DateTime        @default(now())
-  Creator         Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  MilestoneVote   MilestoneVote[]
+  creator         Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  votes           MilestoneVote[]
 
   @@index([creatorId, status])
 }
 
 model DividendClaim {
-  id              String        @id
+  id              String        @id @default(cuid())
   roundId         String
   holderWallet    String
   sharesHeld      BigInt
@@ -199,14 +198,14 @@ model DividendClaim {
   claimed         Boolean       @default(false)
   claimedAt       DateTime?
   txSignature     String?
-  DividendRound   DividendRound @relation(fields: [roundId], references: [id])
+  round           DividendRound @relation(fields: [roundId], references: [id])
 
   @@unique([roundId, holderWallet])
   @@index([roundId])
 }
 
 model DividendRound {
-  id                  String          @id
+  id                  String          @id @default(cuid())
   creatorId           String
   quarter             Int
   year                Int
@@ -224,8 +223,8 @@ model DividendRound {
   claimStartAt        DateTime?
   claimEndAt          DateTime?
   createdAt           DateTime        @default(now())
-  DividendClaim       DividendClaim[]
-  Creator             Creator         @relation(fields: [creatorId], references: [id])
+  claims              DividendClaim[]
+  creator             Creator         @relation(fields: [creatorId], references: [id])
 
   @@index([creatorId])
   @@index([creatorId, status])
@@ -233,7 +232,7 @@ model DividendRound {
 }
 
 model LiquidityPosition {
-  id               String    @id
+  id               String    @id @default(cuid())
   nftMint          String    @unique
   walletAddress    String
   creatorMint      String
@@ -245,27 +244,27 @@ model LiquidityPosition {
   totalFeesClaimed BigInt    @default(0)
   lockedUntil      DateTime?
   depositedAt      DateTime  @default(now())
-  updatedAt        DateTime
+  updatedAt        DateTime  @default(now()) @updatedAt
 
   @@index([creatorMint])
   @@index([walletAddress])
 }
 
 model MilestoneVote {
-  id               String           @id @default(dbgenerated("(gen_random_uuid())::text"))
-  milestoneId      String
-  walletAddress    String
-  vote             Boolean
-  sharesAtVote     BigInt
-  createdAt        DateTime         @default(now())
-  CreatorMilestone CreatorMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id          String           @id @default(dbgenerated("(gen_random_uuid())::text"))
+  milestoneId String
+  walletAddress String
+  vote          Boolean
+  sharesAtVote  BigInt
+  createdAt     DateTime         @default(now())
+  milestone     CreatorMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([milestoneId, walletAddress])
   @@index([milestoneId])
 }
 
 model PreLaunchSubscriber {
-  id               String   @id
+  id               String   @id @default(cuid())
   creatorId        String
   email            String
   subscribedAt     DateTime @default(now())
@@ -273,14 +272,14 @@ model PreLaunchSubscriber {
   notified1h       Boolean  @default(false)
   notifiedLive     Boolean  @default(false)
   unsubscribeToken String   @unique
-  Creator          Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  creator          Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
 
   @@unique([creatorId, email])
   @@index([creatorId])
 }
 
 model PriceAlert {
-  id            String         @id
+  id            String         @id @default(cuid())
   walletAddress String
   creatorMint   String
   creatorHandle String
@@ -295,7 +294,7 @@ model PriceAlert {
 }
 
 model TradeEvent {
-  id            String     @id
+  id            String     @id @default(cuid())
   creatorMint   String
   traderWallet  String
   isBuy         Boolean
@@ -312,7 +311,7 @@ model TradeEvent {
 }
 
 model WatchlistEntry {
-  id            String   @id
+  id            String   @id @default(cuid())
   walletAddress String
   creatorHandle String
   createdAt     DateTime @default(now())

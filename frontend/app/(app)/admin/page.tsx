@@ -195,7 +195,7 @@ export default function AdminPage() {
                           } else {
                             setMessage({ text: `Milestone "${m.title}" COMPLETED — vesting tranche released ✓`, type: "success" });
                           }
-                          loadCreators();
+                          loadCreators(page);
                         } catch (e: any) {
                           setMessage({ text: e?.message || "Failed to complete milestone", type: "error" });
                         } finally {

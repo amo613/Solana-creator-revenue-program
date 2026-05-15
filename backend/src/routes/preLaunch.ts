@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import { randomUUID } from "crypto";
 import prisma from "../config/database";
 import logger from "../config/logger";
 
@@ -79,6 +80,7 @@ export async function preLaunchRoutes(app: FastifyInstance) {
                     data: {
                         creatorId: creator.id,
                         email: email.toLowerCase().trim(),
+                        unsubscribeToken: randomUUID(),
                     },
                 });
             } catch (err: any) {
