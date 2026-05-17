@@ -660,6 +660,7 @@ export default async function Home() {
               </svg>
             </a>
             <nav style={{ display: "flex", gap: 20, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-4)" }}>
+              <a href="/whitepaper" className="hover:text-white transition-colors" style={{ textDecoration: "none", color: "inherit" }}>Whitepaper</a>
               <a href="/terms" className="hover:text-white transition-colors" style={{ textDecoration: "none", color: "inherit" }}>Terms</a>
               <a href="/privacy" className="hover:text-white transition-colors" style={{ textDecoration: "none", color: "inherit" }}>Privacy</a>
               <a href="/impressum" className="hover:text-white transition-colors" style={{ textDecoration: "none", color: "inherit" }}>Impressum</a>

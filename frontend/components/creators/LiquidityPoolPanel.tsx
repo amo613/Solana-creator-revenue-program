@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
@@ -83,63 +83,84 @@ function formatCountdown(isoDate: string): string {
   return `${mins}m`;
 }
 
+function shortWallet(w: string | null | undefined): string {
+  if (!w || w.length < 9) return w ?? "—";
+  return `${w.slice(0, 4)}…${w.slice(-4)}`;
+}
+
 // ── Circular SOL reserves gauge ────────────────────────────────────────────────
-function SolGauge({ solAmount, maxSol = 200 }: { solAmount: number; maxSol?: number }) {
-  const pct = Math.min(solAmount / maxSol, 1);
-  const R = 36;
-  const cx = 45;
-  const cy = 48;
+function SolGauge({ lpPct }: { lpPct: number }) {
+  const R = 46;
+  const cx = 60;
+  const cy = 62;
   const circumference = 2 * Math.PI * R;
   const arcFraction = 0.75;
   const bgDash = circumference * arcFraction;
   const bgGap = circumference * 0.25;
-  const fillDash = circumference * arcFraction * pct;
+  const fillDash = circumference * arcFraction * Math.min(lpPct, 1);
 
   return (
-    <svg width="90" height="85" viewBox="0 0 90 85" aria-label="SOL reserves gauge">
-      {/* Background track (270°) */}
+    <svg width="120" height="115" viewBox="0 0 120 115" aria-label="SOL reserves gauge">
+      <defs>
+        <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="rgba(210,255,58,0.95)" />
+          <stop offset="100%" stopColor="rgba(210,255,58,0.55)" />
+        </linearGradient>
+      </defs>
+      {/* Background track */}
       <circle
         cx={cx} cy={cy} r={R}
         fill="none"
-        stroke="rgba(255,255,255,0.07)"
-        strokeWidth="7"
+        stroke="rgba(255,255,255,0.06)"
+        strokeWidth="9"
         strokeDasharray={`${bgDash} ${bgGap}`}
         strokeLinecap="round"
         transform={`rotate(-225 ${cx} ${cy})`}
       />
       {/* Filled track */}
-      {pct > 0 && (
+      {lpPct > 0 && (
         <circle
           cx={cx} cy={cy} r={R}
           fill="none"
-          stroke="rgba(210,255,58,0.75)"
-          strokeWidth="7"
+          stroke="url(#gauge-grad)"
+          strokeWidth="9"
           strokeDasharray={`${fillDash} ${circumference - fillDash}`}
           strokeLinecap="round"
           transform={`rotate(-225 ${cx} ${cy})`}
+          style={{ filter: "drop-shadow(0 0 6px rgba(210,255,58,0.45))" }}
         />
       )}
-      {/* Center label */}
-      <text x={cx} y={cy - 4} textAnchor="middle" fontSize="13" fontWeight="bold" fill="white" fontFamily="monospace">
-        {solAmount >= 1000 ? `${(solAmount / 1000).toFixed(1)}k` : solAmount.toFixed(1)}
+      {/* Center value */}
+      <text
+        x={cx} y={cy - 2} textAnchor="middle"
+        fontSize="18" fontWeight="600" fill="#fff"
+        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        style={{ letterSpacing: "-0.02em" }}
+      >
+        {Math.round(lpPct * 100)}%
       </text>
-      <text x={cx} y={cy + 10} textAnchor="middle" fontSize="8" fill="rgba(255,255,255,0.4)" fontFamily="monospace">
-        SOL
+      <text
+        x={cx} y={cy + 14} textAnchor="middle"
+        fontSize="9" fill="rgba(255,255,255,0.4)"
+        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        style={{ letterSpacing: "0.1em" }}
+      >
+        LP SHARE
       </text>
     </svg>
   );
 }
 
-// ── Hyperbolic weight curve visualization ─────────────────────────────────────
-function WeightCurve({
+// ── Polished hyperbolic weight curve ──────────────────────────────────────────
+function WeightCurveLuxe({
   nextLValue,
   depositSol,
 }: {
   nextLValue: string;
   depositSol: number;
 }) {
-  const W = 280;
-  const H = 80;
+  const W = 560;
+  const H = 110;
   const maxX = 80;
 
   const f = (xSol: number) => {
@@ -148,37 +169,132 @@ function WeightCurve({
   };
 
   const points: string[] = [];
-  for (let i = 0; i <= 100; i++) {
-    const xSol = (i / 100) * maxX;
+  for (let i = 0; i <= 120; i++) {
+    const xSol = (i / 120) * maxX;
     const y = f(xSol);
-    const px = (i / 100) * W;
-    const py = H - ((y - 0.09) / 2.05) * H;
+    const px = (i / 120) * W;
+    const py = H - 14 - ((y - 0.09) / 2.05) * (H - 28);
     points.push(`${px},${py}`);
   }
 
+  const polyline = points.join(" ");
+  const areaPath = `M 0,${H - 4} L ${polyline.replace(/ /g, " L ")} L ${W},${H - 4} Z`;
+
   const currentX = lamportsToSol(nextLValue);
   const endX = currentX + depositSol;
-  const cpx = (currentX / maxX) * W;
+  const cpx = Math.min((currentX / maxX) * W, W);
   const epx = Math.min((endX / maxX) * W, W);
 
+  const cpy = H - 14 - ((f(currentX) - 0.09) / 2.05) * (H - 28);
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 80 }} aria-label="Weight curve">
-      <polyline points={points.join(" ")} fill="none" stroke="rgba(210,255,58,0.25)" strokeWidth="1.5" />
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full"
+      style={{ height: 110, display: "block" }}
+      preserveAspectRatio="none"
+      aria-label="Weight curve"
+    >
+      <defs>
+        <linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="rgba(210,255,58,0.32)" />
+          <stop offset="60%" stopColor="rgba(210,255,58,0.08)" />
+          <stop offset="100%" stopColor="rgba(210,255,58,0)" />
+        </linearGradient>
+        <linearGradient id="curve-stroke" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="rgba(210,255,58,0.95)" />
+          <stop offset="60%" stopColor="rgba(210,255,58,0.55)" />
+          <stop offset="100%" stopColor="rgba(210,255,58,0.25)" />
+        </linearGradient>
+      </defs>
+
+      {/* gridlines */}
+      <line x1="0" y1={H - 14} x2={W} y2={H - 14} stroke="rgba(255,255,255,0.04)" strokeWidth="1" />
+      <line x1={W * 0.5} y1="4" x2={W * 0.5} y2={H - 14} stroke="rgba(255,255,255,0.04)" strokeWidth="1" strokeDasharray="2 3" />
+
+      {/* deposit preview */}
       {depositSol > 0 && (
-        <rect x={cpx} y={0} width={Math.max(epx - cpx, 2)} height={H} fill="rgba(210,255,58,0.08)" rx="2" />
+        <rect
+          x={cpx} y={4}
+          width={Math.max(epx - cpx, 2)} height={H - 18}
+          fill="rgba(210,255,58,0.08)"
+          stroke="rgba(210,255,58,0.18)"
+          strokeWidth="1"
+          rx="2"
+        />
       )}
-      <line x1={cpx} y1={0} x2={cpx} y2={H} stroke="rgba(210,255,58,0.5)" strokeWidth="1" strokeDasharray="3,3" />
-      <text x="4" y={H - 4} fontSize="8" fill="rgba(255,255,255,0.3)">0 SOL</text>
-      <text x={W - 30} y={H - 4} fontSize="8" fill="rgba(255,255,255,0.3)">80 SOL</text>
-      <text x={W / 2 - 12} y="10" fontSize="8" fill="rgba(210,255,58,0.6)">40 SOL peak</text>
+
+      {/* curve area */}
+      <path d={areaPath} fill="url(#curve-fill)" />
+      {/* curve stroke */}
+      <polyline points={polyline} fill="none" stroke="url(#curve-stroke)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+
+      {/* current position dot */}
+      <circle cx={cpx} cy={cpy} r="9" fill="rgba(210,255,58,0.12)">
+        <animate attributeName="r" values="7;11;7" dur="2.4s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values="0.5;0;0.5" dur="2.4s" repeatCount="indefinite" />
+      </circle>
+      <circle cx={cpx} cy={cpy} r="4" fill="#d2ff3a" stroke="#07080a" strokeWidth="1.5" />
+
+      {/* axis labels */}
+      <text x="6" y={H - 2} fontSize="9" fill="rgba(255,255,255,0.32)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>0 SOL</text>
+      <text x={W * 0.5 - 22} y={H - 2} fontSize="9" fill="rgba(210,255,58,0.5)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>40 PEAK</text>
+      <text x={W - 38} y={H - 2} fontSize="9" fill="rgba(255,255,255,0.32)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>80 SOL</text>
+
+      {/* multiplier hints */}
+      <text x={6} y="12" fontSize="9" fill="rgba(210,255,58,0.6)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.06em" }}>2.02×</text>
+      <text x={W - 28} y="12" fontSize="9" fill="rgba(255,255,255,0.35)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.06em" }}>~0.09×</text>
     </svg>
+  );
+}
+
+// ── Cooldown progress bar ─────────────────────────────────────────────────────
+function CooldownBar({
+  depositedAt,
+  lockedUntil,
+  isLocked,
+}: {
+  depositedAt: string | null;
+  lockedUntil: string;
+  isLocked: boolean;
+}) {
+  if (!isLocked || !depositedAt) {
+    return (
+      <div className="flex items-center gap-2">
+        <div className="h-1 flex-1 rounded-full" style={{ background: "rgba(210,255,58,0.25)" }}>
+          <div className="h-full rounded-full" style={{ width: "100%", background: "var(--lime, #d2ff3a)" }} />
+        </div>
+        <span className="font-mono text-[10px]" style={{ color: "var(--lime, #d2ff3a)" }}>Unlocked</span>
+      </div>
+    );
+  }
+  const start = new Date(depositedAt).getTime();
+  const end = new Date(lockedUntil).getTime();
+  const now = Date.now();
+  const pct = Math.max(0, Math.min(1, (now - start) / (end - start)));
+
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-1 flex-1 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.08)" }}>
+        <div
+          className="h-full rounded-full transition-all duration-500"
+          style={{
+            width: `${pct * 100}%`,
+            background: "linear-gradient(90deg, rgba(210,255,58,0.55), var(--lime, #d2ff3a))",
+            boxShadow: "0 0 6px rgba(210,255,58,0.4)",
+          }}
+        />
+      </div>
+      <span className="font-mono text-[10px] flex-shrink-0" style={{ color: "var(--ink-2, #b0b8c4)" }}>
+        🔒 {formatCountdown(lockedUntil)}
+      </span>
+    </div>
   );
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function LiquidityPoolPanel({
   creatorMint,
-  creatorHandle,
   poolStateAddress,
   realSolReserves,
   className = "",
@@ -187,11 +303,11 @@ export default function LiquidityPoolPanel({
   const { publicKey } = wallet;
   const { connection } = useConnection();
 
-  const [tab, setTab] = useState<"deposit" | "positions">("deposit");
   const [vault, setVault] = useState<VaultState | null>(null);
   const [apy, setApy] = useState<ApyData | null>(null);
-  const [positions, setPositions] = useState<LpPosition[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [myPositions, setMyPositions] = useState<LpPosition[]>([]);
+  const [allPositions, setAllPositions] = useState<LpPosition[]>([]);
+  const [, setLoading] = useState(true);
 
   const [depositSol, setDepositSol] = useState("");
   const [depositing, setDepositing] = useState(false);
@@ -221,24 +337,39 @@ export default function LiquidityPoolPanel({
     setLoading(false);
   }, [apiBase, creatorMint]);
 
-  const loadPositions = useCallback(async () => {
-    if (!publicKey) return;
+  const loadMyPositions = useCallback(async () => {
+    if (!publicKey) {
+      setMyPositions([]);
+      return;
+    }
     try {
       const res = await fetch(
         `${apiBase}/api/liquidity/${creatorMint}/positions?wallet=${publicKey.toString()}`
       );
       if (res.ok) {
         const data = await res.json();
-        setPositions(data.positions ?? []);
+        setMyPositions(data.positions ?? []);
       }
     } catch (err) {
-      console.error("[LP positions] failed to load", err);
+      console.error("[LP positions] failed to load mine", err);
     }
   }, [apiBase, creatorMint, publicKey]);
 
+  const loadAllPositions = useCallback(async () => {
+    try {
+      const res = await fetch(`${apiBase}/api/liquidity/${creatorMint}/positions?limit=50`);
+      if (res.ok) {
+        const data = await res.json();
+        setAllPositions(data.positions ?? []);
+      }
+    } catch (err) {
+      console.error("[LP positions] failed to load all", err);
+    }
+  }, [apiBase, creatorMint]);
+
   useEffect(() => { loadVault(); }, [loadVault]);
-  useEffect(() => { loadPositions(); }, [loadPositions]);
-  useEffect(() => { if (tab === "positions") loadPositions(); }, [tab]);
+  useEffect(() => { loadMyPositions(); }, [loadMyPositions]);
+  useEffect(() => { loadAllPositions(); }, [loadAllPositions]);
 
   const solInput = parseFloat(depositSol) || 0;
   const isValidDeposit = solInput >= LP_MIN_DEPOSIT_SOL;
@@ -248,8 +379,23 @@ export default function LiquidityPoolPanel({
       ? ((solInput * 1.09 + (40 - solInput / 2) / Math.sqrt((40 - solInput / 2) ** 2 + 250)) * 1e9).toFixed(0)
       : "0";
 
+  // Ranking: sort by fixedWeight desc → biggest share first.
+  const ranking = useMemo(() => {
+    const totalWeight = allPositions.reduce(
+      (acc, p) => acc + Number(p.fixedWeight || 0),
+      0
+    );
+    const ranked = [...allPositions].sort(
+      (a, b) => Number(b.fixedWeight) - Number(a.fixedWeight)
+    );
+    return ranked.map((p) => ({
+      ...p,
+      sharePct: totalWeight > 0 ? (Number(p.fixedWeight) / totalWeight) * 100 : 0,
+      isMine: publicKey ? p.walletAddress === publicKey.toBase58() : false,
+    }));
+  }, [allPositions, publicKey]);
+
   async function syncPosition(nftMint: string, action: "deposit" | "withdraw" | "claim") {
-    // Give the backend RPC a moment to see the confirmed account before syncing
     if (action === "deposit") await new Promise((r) => setTimeout(r, 3000));
     try {
       const res = await fetch(`${apiBase}/api/liquidity/${creatorMint}/sync`, {
@@ -279,8 +425,7 @@ export default function LiquidityPoolPanel({
       setDepositTx(sig);
       setDepositSol("");
       await syncPosition(nftMint, "deposit");
-      await loadVault();
-      await loadPositions();
+      await Promise.all([loadVault(), loadMyPositions(), loadAllPositions()]);
     } catch (err: any) {
       setDepositError(err.message ?? "Transaction failed");
     } finally {
@@ -291,6 +436,7 @@ export default function LiquidityPoolPanel({
   const realSol = Number(realSolReserves) / 1e9;
   const lpSol = vault ? lamportsToSol(vault.totalLpSolDeposited) : 0;
   const seedSol = Math.max(0, realSol - lpSol);
+  const lpPct = realSol > 0 ? lpSol / realSol : 0;
 
   const QUICK_AMOUNTS = [
     { label: "0.25", value: "0.25" },
@@ -299,184 +445,316 @@ export default function LiquidityPoolPanel({
     { label: "1 SOL", value: "1"   },
   ] as const;
 
+  // ── Position summary numbers for "deposit new" preview ────────────────
+  const myTotalWeight = myPositions.reduce((acc, p) => acc + Number(p.fixedWeight || 0), 0);
+  const poolTotalWeight = vault ? Number(vault.totalWeightInPool) : 0;
+  const newWeight = isValidDeposit ? Number(estimatedWeight) : 0;
+  const estSharePct =
+    poolTotalWeight + newWeight > 0
+      ? ((myTotalWeight + newWeight) / (poolTotalWeight + newWeight)) * 100
+      : 0;
+
   return (
     <div
       className={`rounded-2xl overflow-hidden ${className}`}
-      style={{ background: "var(--bg-1, #111)", border: "1px solid rgba(255,255,255,0.07)" }}
+      style={{ background: "var(--bg-1, #0c0e12)", border: "1px solid rgba(255,255,255,0.08)" }}
     >
       {/* ── Header ──────────────────────────────────────────────────── */}
       <div
-        className="flex items-center justify-between px-4 py-3"
-        style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+        className="flex items-center justify-between px-5 py-3"
+        style={{
+          borderBottom: "1px solid rgba(255,255,255,0.06)",
+          background: "linear-gradient(180deg, rgba(210,255,58,0.025), transparent)",
+        }}
       >
-        <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full" style={{ background: "var(--lime, #d2ff3a)" }} />
-          <span className="font-mono text-xs uppercase tracking-widest" style={{ color: "var(--ink-2, #aaa)" }}>
-            V2 · LP Pool
+        <div className="flex items-center gap-2.5">
+          <div
+            className="w-1.5 h-1.5 rounded-full"
+            style={{
+              background: "var(--lime, #d2ff3a)",
+              boxShadow: "0 0 6px var(--lime, #d2ff3a)",
+              animation: "dot-pulse 1.8s ease-in-out infinite",
+            }}
+          />
+          <span className="font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: "var(--ink-2, #b0b8c4)" }}>
+            / Liquidity Pool
           </span>
           <span
-            className="font-mono text-[10px] px-2 py-0.5 rounded-full"
-            style={{ background: "rgba(210,255,58,0.1)", color: "var(--lime, #d2ff3a)", border: "1px solid rgba(210,255,58,0.2)" }}
+            className="font-mono text-[10px] px-2 py-0.5 rounded"
+            style={{ background: "rgba(210,255,58,0.1)", color: "var(--lime, #d2ff3a)", border: "1px solid rgba(210,255,58,0.22)" }}
           >
-            {creatorHandle.toUpperCase()}
+            V2 · LP
           </span>
         </div>
-        {apy && (
-          <div className="flex items-center gap-1">
-            <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #777)" }}>Est. APY</span>
-            <span className="font-mono text-sm font-bold" style={{ color: "var(--lime, #d2ff3a)" }}>
-              {apy.estimatedApyPct.toFixed(1)}%
+        <div className="flex items-center gap-4">
+          <div className="hidden sm:flex items-baseline gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: "var(--ink-3, #6b7585)" }}>
+              Fee split
             </span>
+            <span className="font-mono text-[11px]" style={{ color: "var(--ink-2, #b0b8c4)" }}>35</span>
+            <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #6b7585)" }}>/</span>
+            <span className="font-mono text-[11px]" style={{ color: "var(--ink-2, #b0b8c4)" }}>30</span>
+            <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #6b7585)" }}>/</span>
+            <span className="font-mono text-[11px] font-semibold" style={{ color: "var(--lime, #d2ff3a)" }}>35</span>
           </div>
-        )}
-      </div>
-
-      {/* ── Fee Split 35 / 30 / 35 ──────────────────────────────────── */}
-      <div
-        className="px-4 py-3"
-        style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
-      >
-        <div className="font-mono text-[9px] uppercase tracking-widest mb-2" style={{ color: "var(--ink-3, #777)" }}>
-          Fee Split · Per Trade
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {[
-            { label: "Platform", pct: 35 },
-            { label: "Creator", pct: 30 },
-            { label: "LP Pool", pct: 35, highlight: true },
-          ].map(({ label, pct, highlight }) => (
-            <div
-              key={label}
-              className="rounded-xl py-2 text-center"
-              style={{
-                background: highlight ? "rgba(210,255,58,0.07)" : "rgba(255,255,255,0.03)",
-                border: `1px solid ${highlight ? "rgba(210,255,58,0.2)" : "rgba(255,255,255,0.06)"}`,
-              }}
-            >
-              <div
-                className="font-mono text-[20px] font-bold leading-tight"
-                style={{ color: highlight ? "var(--lime, #d2ff3a)" : "var(--ink-1, #ccc)" }}
-              >
-                {pct}%
-              </div>
-              <div className="font-mono text-[9px] uppercase tracking-widest mt-0.5" style={{ color: "var(--ink-3, #777)" }}>
-                {label}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Pool reserves + LP stats ────────────────────────────────── */}
-      <div
-        className="flex items-center gap-3 px-4 py-3"
-        style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
-      >
-        {/* Circular gauge */}
-        <div className="flex-shrink-0">
-          <SolGauge solAmount={realSol} />
-          <div className="font-mono text-[9px] uppercase tracking-widest text-center mt-0.5" style={{ color: "var(--ink-3, #777)" }}>
-            Real Reserves
-          </div>
-        </div>
-
-        {/* Breakdown */}
-        <div className="flex-1 space-y-2">
-          <div>
-            <div className="flex justify-between items-center mb-0.5">
-              <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #777)" }}>LP Deposited</span>
-              <span className="font-mono text-[11px]" style={{ color: "var(--lime, #d2ff3a)" }}>
-                {lpSol.toFixed(2)} SOL
+          {apy && (
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: "var(--ink-3, #6b7585)" }}>
+                Est. APY
+              </span>
+              <span className="font-mono text-base font-semibold" style={{ color: "var(--lime, #d2ff3a)" }}>
+                {apy.estimatedApyPct.toFixed(1)}%
               </span>
             </div>
-            <div className="h-1 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${realSol > 0 ? Math.min((lpSol / realSol) * 100, 100) : 0}%`,
-                  background: "var(--lime, #d2ff3a)",
-                }}
-              />
-            </div>
-          </div>
-          <div>
-            <div className="flex justify-between items-center mb-0.5">
-              <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #777)" }}>Seed SOL</span>
-              <span className="font-mono text-[11px]" style={{ color: "var(--ink-1, #ccc)" }}>
-                {seedSol.toFixed(2)} SOL
-              </span>
-            </div>
-            <div className="h-1 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${realSol > 0 ? Math.min((seedSol / realSol) * 100, 100) : 0}%`,
-                  background: "rgba(255,255,255,0.25)",
-                }}
-              />
-            </div>
-          </div>
-          <div className="flex justify-between pt-1">
-            <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #777)" }}>
-              {vault?.lpCount ?? "—"} LPs
-            </span>
-            <span className="font-mono text-[10px]" style={{ color: "var(--lime, #d2ff3a)" }}>
-              {vault ? formatSol(vault.totalLpFeesEver, 4) : "—"} earned
-            </span>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* ── Tabs ────────────────────────────────────────────────────── */}
-      <div className="flex" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-        {(["deposit", "positions"] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className="flex-1 font-mono text-xs py-2.5 uppercase tracking-widest transition-colors"
-            style={
-              tab === t
-                ? { color: "var(--lime, #d2ff3a)", borderBottom: "2px solid var(--lime, #d2ff3a)" }
-                : { color: "var(--ink-3, #777)", borderBottom: "2px solid transparent" }
-            }
+      {/* ── Body: two-column grid on lg+ ──────────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.55fr_1fr]">
+
+        {/* ═══════════════ LEFT COLUMN ═══════════════ */}
+        <div className="lg:border-r" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+
+          {/* Reserves hero */}
+          <div
+            className="flex items-center gap-5 px-5 py-5"
+            style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
           >
-            {t === "positions" ? `My Positions (${positions.length})` : t}
-          </button>
-        ))}
-      </div>
-
-      <div className="p-4 space-y-4">
-
-        {/* ── DEPOSIT TAB ─────────────────────────────────────────────── */}
-        {tab === "deposit" && (
-          <>
-            {/* Weight curve */}
-            <div>
-              <div className="font-mono text-[10px] uppercase tracking-widest mb-2" style={{ color: "var(--ink-3, #777)" }}>
-                Weight Curve · Queue Position
+            <SolGauge lpPct={lpPct} />
+            <div className="flex-1 min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                Real SOL Reserves
               </div>
-              <div className="rounded-xl overflow-hidden p-2" style={{ background: "rgba(0,0,0,0.3)" }}>
-                <WeightCurve nextLValue={vault?.nextLValue ?? "0"} depositSol={solInput} />
+              <div className="flex items-baseline gap-2 mt-1">
+                <span
+                  className="font-mono font-semibold"
+                  style={{
+                    fontSize: 36,
+                    letterSpacing: "-0.03em",
+                    color: "var(--ink-0, #f2f4f7)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {realSol.toFixed(2)}
+                </span>
+                <span className="font-mono text-sm" style={{ color: "var(--ink-3, #6b7585)" }}>
+                  SOL
+                </span>
               </div>
-              {vault && (
-                <div className="font-mono text-[10px] mt-1" style={{ color: "var(--ink-3, #777)" }}>
-                  Queue L-value:{" "}
-                  <span style={{ color: "var(--ink-1, #ccc)" }}>{formatSol(vault.nextLValue, 2)}</span>
-                </div>
+              <div className="flex items-center gap-4 mt-3 flex-wrap">
+                <span className="flex items-center gap-1.5 font-mono text-[11px]" style={{ color: "var(--ink-1, #b0b8c4)" }}>
+                  <span className="w-2 h-2 rounded-sm" style={{ background: "var(--lime, #d2ff3a)" }} />
+                  LP {lpSol.toFixed(2)}
+                </span>
+                <span className="flex items-center gap-1.5 font-mono text-[11px]" style={{ color: "var(--ink-2, #b0b8c4)" }}>
+                  <span className="w-2 h-2 rounded-sm" style={{ background: "rgba(255,255,255,0.25)" }} />
+                  Seed {seedSol.toFixed(2)}
+                </span>
+                <span className="flex items-center gap-1.5 font-mono text-[11px]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                  {vault?.lpCount ?? "—"} providers
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Weight curve */}
+          <div
+            className="px-5 py-4"
+            style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                Hyperbolic Weight Curve
+              </span>
+              <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                earlier = more fees
+              </span>
+            </div>
+            <div className="rounded-lg overflow-hidden" style={{ background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.04)" }}>
+              <WeightCurveLuxe nextLValue={vault?.nextLValue ?? "0"} depositSol={solInput} />
+            </div>
+            {vault && (
+              <div className="flex items-center justify-between mt-2">
+                <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                  Queue position
+                </span>
+                <span className="font-mono text-[11px]" style={{ color: "var(--ink-1, #b0b8c4)" }}>
+                  L = {formatSol(vault.nextLValue, 2)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Active LPs ranking */}
+          <div className="px-5 py-4">
+            <div className="flex items-center justify-between mb-3">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                Active LPs · {ranking.length} {ranking.length === 1 ? "Provider" : "Providers"}
+              </span>
+              {ranking.length > 6 && (
+                <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                  scroll ↓
+                </span>
               )}
             </div>
 
-            {/* Deposit input */}
-            <div className="rounded-xl p-3 space-y-2" style={{ background: "rgba(0,0,0,0.3)" }}>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] uppercase tracking-widest" style={{ color: "var(--ink-3, #777)" }}>
-                  Deposit SOL
-                </span>
-                <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #777)" }}>
-                  Min {LP_MIN_DEPOSIT_SOL} SOL
-                </span>
+            {ranking.length === 0 ? (
+              <div className="rounded-lg py-6 text-center font-mono text-[11px]"
+                style={{ background: "rgba(0,0,0,0.2)", color: "var(--ink-3, #6b7585)" }}
+              >
+                No LP positions yet — be the first.
               </div>
-              <div className="flex items-center rounded-lg px-3 py-2" style={{ background: "rgba(255,255,255,0.04)" }}>
+            ) : (
+              <div
+                className="space-y-0.5 overflow-y-auto pr-1"
+                style={{ maxHeight: 240 }}
+              >
+                {ranking.map((p, idx) => {
+                  const sol = lamportsToSol(p.solDeposited);
+                  return (
+                    <div
+                      key={p.nftMint}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded transition-colors"
+                      style={{
+                        background: p.isMine ? "rgba(210,255,58,0.08)" : "transparent",
+                        border: `1px solid ${p.isMine ? "rgba(210,255,58,0.22)" : "transparent"}`,
+                      }}
+                    >
+                      <span className="font-mono text-[10px] w-7 flex-shrink-0" style={{ color: "var(--ink-3, #6b7585)" }}>
+                        #{String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span
+                        className="font-mono text-[11px] flex-shrink-0"
+                        style={{
+                          width: 92,
+                          color: p.isMine ? "var(--lime, #d2ff3a)" : "var(--ink-1, #b0b8c4)",
+                          fontWeight: p.isMine ? 600 : 400,
+                        }}
+                      >
+                        {p.isMine ? "YOU" : shortWallet(p.walletAddress)}
+                      </span>
+                      <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.05)" }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.max(2, Math.min(100, p.sharePct))}%`,
+                            background: p.isMine
+                              ? "linear-gradient(90deg, rgba(210,255,58,0.9), rgba(210,255,58,0.5))"
+                              : "rgba(210,255,58,0.45)",
+                            boxShadow: p.isMine ? "0 0 4px rgba(210,255,58,0.5)" : "none",
+                          }}
+                        />
+                      </div>
+                      <span
+                        className="font-mono text-[11px] flex-shrink-0 text-right"
+                        style={{
+                          width: 74,
+                          color: "var(--ink-1, #b0b8c4)",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {sol.toFixed(2)} SOL
+                      </span>
+                      <span
+                        className="font-mono text-[11px] flex-shrink-0 text-right"
+                        style={{
+                          width: 48,
+                          color: p.isMine ? "var(--lime, #d2ff3a)" : "var(--ink-2, #b0b8c4)",
+                          fontWeight: p.isMine ? 600 : 400,
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {p.sharePct.toFixed(1)}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* How LP Works */}
+            <div
+              className="rounded-lg p-3 mt-4"
+              style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
+            >
+              <div className="font-mono text-[10px] uppercase tracking-[0.14em] mb-1.5" style={{ color: "var(--ink-3, #6b7585)" }}>
+                How LP Works
+              </div>
+              <p className="font-mono text-[11px] leading-relaxed" style={{ color: "var(--ink-2, #b0b8c4)" }}>
+                Deposit SOL to deepen the pool and earn{" "}
+                <span style={{ color: "var(--lime, #d2ff3a)" }}>35% of all trading fees</span>.
+                Weight is calculated via a hyperbolic curve — earlier depositors earn more per SOL.
+                Positions are locked for {LP_LOCK_DAYS} days. Fees auto-claim on withdrawal.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* ═══════════════ RIGHT COLUMN ═══════════════ */}
+        <div className="flex flex-col">
+
+          {/* Your Positions */}
+          <div
+            className="px-5 py-4"
+            style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--ink-3, #6b7585)" }}>
+                Your Positions {myPositions.length > 0 && `· ${myPositions.length}`}
+              </span>
+              {myPositions.length > 0 && (
+                <span
+                  className="font-mono text-[9px] px-2 py-0.5 rounded-full uppercase tracking-widest"
+                  style={{
+                    background: "rgba(61,220,151,0.1)",
+                    color: "var(--up, #3ddc97)",
+                    border: "1px solid rgba(61,220,151,0.25)",
+                  }}
+                >
+                  Active
+                </span>
+              )}
+            </div>
+
+            {!publicKey ? (
+              <div className="rounded-lg py-6 text-center font-mono text-[11px]"
+                style={{ background: "rgba(0,0,0,0.2)", color: "var(--ink-3, #6b7585)" }}
+              >
+                Connect wallet to view positions
+              </div>
+            ) : myPositions.length === 0 ? (
+              <div className="rounded-lg py-5 text-center font-mono text-[11px]"
+                style={{ background: "rgba(0,0,0,0.2)", color: "var(--ink-3, #6b7585)" }}
+              >
+                No positions yet — deposit below to earn 35% of trading fees.
+              </div>
+            ) : (
+              <div
+                className="space-y-2 overflow-y-auto pr-1"
+                style={{ maxHeight: 280 }}
+              >
+                {myPositions.map((pos) => (
+                  <PositionCard
+                    key={pos.nftMint}
+                    position={pos}
+                    creatorMint={creatorMint}
+                    poolStateAddress={poolStateAddress ?? null}
+                    onRefresh={() => { loadMyPositions(); loadAllPositions(); }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Deposit form */}
+          <div className="px-5 py-4 flex-1 flex flex-col">
+            <div className="font-mono text-[10px] uppercase tracking-[0.14em] mb-3" style={{ color: "var(--ink-3, #6b7585)" }}>
+              Deposit New Position
+            </div>
+
+            <div className="rounded-xl p-3 space-y-2" style={{ background: "rgba(0,0,0,0.28)", border: "1px solid rgba(255,255,255,0.04)" }}>
+              <div className="flex items-center rounded-lg px-3 py-2.5" style={{ background: "rgba(255,255,255,0.04)" }}>
                 <input
                   type="number"
                   value={depositSol}
@@ -484,91 +762,81 @@ export default function LiquidityPoolPanel({
                   placeholder="0.00"
                   min={LP_MIN_DEPOSIT_SOL}
                   step="0.1"
-                  className="flex-1 bg-transparent font-mono text-lg outline-none"
-                  style={{ color: "var(--ink-0, #fff)" }}
+                  className="flex-1 bg-transparent font-mono text-xl outline-none"
+                  style={{ color: "var(--ink-0, #f2f4f7)", letterSpacing: "-0.02em" }}
                 />
-                <span className="font-mono text-sm ml-2" style={{ color: "var(--ink-3, #777)" }}>SOL</span>
+                <span className="font-mono text-sm ml-2" style={{ color: "var(--ink-3, #6b7585)" }}>SOL</span>
               </div>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-4 gap-1.5">
                 {QUICK_AMOUNTS.map((q) => (
                   <button
                     key={q.value}
                     type="button"
                     onClick={() => setDepositSol(q.value)}
-                    className="font-mono text-[11px] py-1.5 rounded-lg transition"
-                    style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-2, #bbb)" }}
+                    className="font-mono text-[11px] py-1.5 rounded-md transition-colors hover:bg-white/10"
+                    style={{ background: "rgba(255,255,255,0.05)", color: "var(--ink-1, #b0b8c4)" }}
                   >
                     {q.label}
                   </button>
                 ))}
               </div>
+              <div className="flex justify-between font-mono text-[10px] pt-1" style={{ color: "var(--ink-3, #6b7585)" }}>
+                <span>Min {LP_MIN_DEPOSIT_SOL} SOL</span>
+                <span>Lock {LP_LOCK_DAYS}d</span>
+              </div>
             </div>
 
-            {/* Position summary */}
-            {isValidDeposit && (
-              <div
-                className="rounded-xl p-3 space-y-1.5"
-                style={{ background: "rgba(210,255,58,0.05)", border: "1px solid rgba(210,255,58,0.15)" }}
-              >
-                <div className="flex justify-between">
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #777)" }}>New position</span>
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-1, #ccc)" }}>{solInput.toFixed(4)} SOL</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #777)" }}>Est. weight</span>
-                  <span className="font-mono text-[11px]" style={{ color: "var(--lime, #d2ff3a)" }}>{formatWeight(estimatedWeight)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #777)" }}>Lock until</span>
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-2, #bbb)" }}>
-                    {new Date(Date.now() + LP_LOCK_DAYS * 86400000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #777)" }}>Fee share</span>
-                  <span className="font-mono text-[11px]" style={{ color: "var(--ink-2, #bbb)" }}>35% of trading fees</span>
-                </div>
-              </div>
-            )}
-
-            {/* Info */}
-            <div
-              className="rounded-xl p-3"
-              style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
-            >
-              <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: "var(--ink-3, #777)" }}>How LP Works</div>
-              <p className="font-mono text-[11px] leading-relaxed" style={{ color: "var(--ink-3, #777)" }}>
-                Deposit SOL to deepen the pool and earn 35% of all trading fees. Weight is calculated via a
-                hyperbolic curve — earlier depositors earn more per SOL. Positions are locked for {LP_LOCK_DAYS} days.
-                Fees auto-claim on withdrawal.
-              </p>
+            {/* Live summary */}
+            <div className="mt-3 space-y-1.5">
+              <SummaryRow
+                label="New deposit"
+                value={isValidDeposit ? `${solInput.toFixed(3)} SOL` : "—"}
+              />
+              <SummaryRow
+                label="Est. weight"
+                value={isValidDeposit ? formatWeight(estimatedWeight) : "—"}
+              />
+              <SummaryRow
+                label="Est. pool share"
+                value={isValidDeposit ? `${estSharePct.toFixed(2)}%` : "—"}
+                accent
+              />
+              <SummaryRow
+                label="Lock until"
+                value={isValidDeposit
+                  ? new Date(Date.now() + LP_LOCK_DAYS * 86400000).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+                  : "—"}
+              />
             </div>
 
-            {/* Deposit button */}
-            {!publicKey ? (
-              <div
-                className="w-full py-3 rounded-xl font-mono text-sm text-center"
-                style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-3, #777)" }}
-              >
-                Connect Wallet to Deposit
-              </div>
-            ) : (
-              <button
-                onClick={handleDeposit}
-                disabled={!isValidDeposit || depositing}
-                className="w-full py-3 rounded-xl font-mono text-sm font-semibold transition disabled:opacity-40"
-                style={{
-                  background: isValidDeposit ? "var(--lime, #d2ff3a)" : "rgba(255,255,255,0.08)",
-                  color: isValidDeposit ? "#000" : "var(--ink-3, #777)",
-                }}
-              >
-                {depositing ? "Depositing…" : isValidDeposit ? `Deposit ${solInput.toFixed(4)} SOL` : `Min ${LP_MIN_DEPOSIT_SOL} SOL required`}
-              </button>
-            )}
+            {/* Submit */}
+            <div className="mt-4">
+              {!publicKey ? (
+                <div
+                  className="w-full py-3 rounded-xl font-mono text-sm text-center"
+                  style={{ background: "rgba(255,255,255,0.05)", color: "var(--ink-3, #6b7585)" }}
+                >
+                  Connect Wallet to Deposit
+                </div>
+              ) : (
+                <button
+                  onClick={handleDeposit}
+                  disabled={!isValidDeposit || depositing}
+                  className="w-full py-3.5 rounded-xl font-mono text-sm font-bold uppercase tracking-[0.06em] transition-all disabled:opacity-40"
+                  style={{
+                    background: isValidDeposit ? "var(--lime, #d2ff3a)" : "rgba(255,255,255,0.06)",
+                    color: isValidDeposit ? "#07080a" : "var(--ink-3, #6b7585)",
+                    boxShadow: isValidDeposit && !depositing ? "0 0 20px rgba(210,255,58,0.25)" : "none",
+                  }}
+                >
+                  {depositing ? "Depositing…" : isValidDeposit ? `Deposit ${solInput.toFixed(3)} SOL →` : "Enter Amount"}
+                </button>
+              )}
+            </div>
 
             {depositError && (
               <div
-                className="font-mono text-[11px] px-3 py-2 rounded-lg"
+                className="font-mono text-[11px] px-3 py-2 rounded-lg mt-2"
                 style={{ background: "rgba(255,80,80,0.08)", border: "1px solid rgba(255,80,80,0.2)", color: "#ff6060" }}
               >
                 {depositError}
@@ -576,7 +844,7 @@ export default function LiquidityPoolPanel({
             )}
             {depositTx && (
               <div
-                className="font-mono text-[11px] px-3 py-2 rounded-lg"
+                className="font-mono text-[11px] px-3 py-2 rounded-lg mt-2"
                 style={{ background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.2)", color: "var(--lime, #d2ff3a)" }}
               >
                 ✓ Deposited!{" "}
@@ -585,41 +853,33 @@ export default function LiquidityPoolPanel({
                 </a>
               </div>
             )}
-          </>
-        )}
-
-        {/* ── POSITIONS TAB ───────────────────────────────────────────── */}
-        {tab === "positions" && (
-          <>
-            {!publicKey ? (
-              <div className="py-8 text-center font-mono text-sm" style={{ color: "var(--ink-3, #777)" }}>
-                Connect wallet to view positions
-              </div>
-            ) : positions.length === 0 ? (
-              <div className="py-8 text-center font-mono text-sm" style={{ color: "var(--ink-3, #777)" }}>
-                No active LP positions for this pool
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {positions.map((pos) => (
-                  <PositionCard
-                    key={pos.nftMint}
-                    position={pos}
-                    creatorMint={creatorMint}
-                    poolStateAddress={poolStateAddress ?? null}
-                    onRefresh={loadPositions}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        )}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-// ── Position Card ──────────────────────────────────────────────────────────────
+// ── Summary row ─────────────────────────────────────────────────────────────────
+function SummaryRow({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div className="flex justify-between items-baseline">
+      <span className="font-mono text-[11px]" style={{ color: "var(--ink-3, #6b7585)" }}>{label}</span>
+      <span
+        className="font-mono text-[12px]"
+        style={{
+          color: accent ? "var(--lime, #d2ff3a)" : "var(--ink-1, #b0b8c4)",
+          fontWeight: accent ? 600 : 400,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+// ── Position Card (horizontal, with cooldown progress bar) ─────────────────────
 function PositionCard({
   position,
   creatorMint,
@@ -710,92 +970,76 @@ function PositionCard({
 
   return (
     <div
-      className="rounded-xl p-3 space-y-2"
-      style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.07)" }}
+      className="rounded-lg p-2.5 space-y-2"
+      style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.06)" }}
     >
-      {/* Header row */}
+      {/* Top row: deposit + pending */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div
-            className="w-6 h-6 rounded flex items-center justify-center font-mono text-[9px]"
-            style={{ background: "rgba(210,255,58,0.1)", border: "1px solid rgba(210,255,58,0.2)", color: "var(--lime, #d2ff3a)" }}
+            className="w-5 h-5 rounded flex items-center justify-center font-mono text-[8px] font-bold"
+            style={{ background: "rgba(210,255,58,0.12)", border: "1px solid rgba(210,255,58,0.25)", color: "var(--lime, #d2ff3a)" }}
           >
             LP
           </div>
-          <span className="font-mono text-[11px]" style={{ color: "var(--ink-1, #ccc)" }}>
+          <span className="font-mono text-[12px] font-semibold" style={{ color: "var(--ink-0, #f2f4f7)", fontVariantNumeric: "tabular-nums" }}>
             {deposited.toFixed(3)} SOL
           </span>
-        </div>
-        {position.isLocked ? (
-          <span
-            className="font-mono text-[10px] px-2 py-0.5 rounded-full"
-            style={{ background: "rgba(251,191,36,0.12)", color: "#fbbf24" }}
-          >
-            🔒 {formatCountdown(position.lockedUntil)}
+          <span className="font-mono text-[10px]" style={{ color: "var(--ink-3, #6b7585)" }}>
+            weight {formatWeight(position.fixedWeight)}
           </span>
-        ) : (
-          <span
-            className="font-mono text-[10px] px-2 py-0.5 rounded-full"
-            style={{ background: "rgba(210,255,58,0.12)", color: "var(--lime, #d2ff3a)" }}
-          >
-            Unlocked
-          </span>
-        )}
-      </div>
-
-      {/* NFT mint */}
-      <div className="font-mono text-[9px]" style={{ color: "var(--ink-3, #777)" }}>
-        NFT: {position.nftMint.slice(0, 8)}…{position.nftMint.slice(-4)}
-      </div>
-
-      {/* Stats grid */}
-      <div className="grid grid-cols-3 gap-2">
-        <div>
-          <div className="font-mono text-[9px]" style={{ color: "var(--ink-3, #777)" }}>Weight</div>
-          <div className="font-mono text-[11px]" style={{ color: "var(--ink-1, #ccc)" }}>{formatWeight(position.fixedWeight)}</div>
         </div>
-        <div>
-          <div className="font-mono text-[9px]" style={{ color: "var(--ink-3, #777)" }}>Pending</div>
-          <div className="font-mono text-[11px]" style={{ color: "var(--lime, #d2ff3a)" }}>
-            {pending !== null ? `${pending.toFixed(6)} SOL` : "—"}
+        <div className="text-right">
+          <div className="font-mono text-[9px] uppercase tracking-widest" style={{ color: "var(--ink-3, #6b7585)" }}>
+            Pending
+          </div>
+          <div className="font-mono text-[11px]" style={{ color: "var(--lime, #d2ff3a)", fontVariantNumeric: "tabular-nums" }}>
+            {pending !== null ? `${pending.toFixed(5)} SOL` : "—"}
           </div>
         </div>
-        <div>
-          <div className="font-mono text-[9px]" style={{ color: "var(--ink-3, #777)" }}>Claimed</div>
-          <div className="font-mono text-[11px]" style={{ color: "var(--ink-2, #bbb)" }}>{claimed.toFixed(6)} SOL</div>
-        </div>
       </div>
 
-      {/* Actions */}
-      <div className="flex gap-2 pt-1">
+      {/* Cooldown */}
+      <CooldownBar
+        depositedAt={position.depositedAt}
+        lockedUntil={position.lockedUntil}
+        isLocked={position.isLocked}
+      />
+
+      {/* Footer row: claimed + actions */}
+      <div className="flex items-center gap-1.5">
+        <span className="font-mono text-[10px] flex-1" style={{ color: "var(--ink-3, #6b7585)" }}>
+          Claimed {claimed.toFixed(4)} SOL
+        </span>
         <button
           disabled={claiming}
           onClick={handleClaim}
-          className="flex-1 py-2 rounded-lg font-mono text-[11px] transition disabled:opacity-40"
+          className="px-2.5 py-1 rounded font-mono text-[10px] uppercase tracking-widest transition disabled:opacity-40"
           style={{ background: "rgba(210,255,58,0.1)", border: "1px solid rgba(210,255,58,0.25)", color: "var(--lime, #d2ff3a)" }}
         >
-          {claiming ? "Claiming…" : "Claim Fees"}
+          {claiming ? "Claiming…" : "Claim"}
         </button>
         <button
           disabled={position.isLocked || withdrawing}
           onClick={handleWithdraw}
-          className="flex-1 py-2 rounded-lg font-mono text-[11px] transition disabled:opacity-40"
+          className="px-2.5 py-1 rounded font-mono text-[10px] uppercase tracking-widest transition disabled:opacity-40"
           style={{
-            background: "rgba(255,255,255,0.06)",
-            color: position.isLocked ? "var(--ink-3, #777)" : "var(--ink-1, #ccc)",
+            background: "rgba(255,255,255,0.05)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            color: position.isLocked ? "var(--ink-3, #6b7585)" : "var(--ink-1, #b0b8c4)",
           }}
         >
-          {withdrawing ? "Withdrawing…" : "Withdraw"}
+          {withdrawing ? "…" : "Withdraw"}
         </button>
       </div>
 
       {error && (
-        <div className="font-mono text-[10px] px-2 py-1.5 rounded" style={{ background: "rgba(255,80,80,0.08)", color: "#ff6060" }}>
+        <div className="font-mono text-[10px] px-2 py-1 rounded" style={{ background: "rgba(255,80,80,0.08)", color: "#ff6060" }}>
           {error}
         </div>
       )}
       {successTx && (
-        <div className="font-mono text-[10px] px-2 py-1.5 rounded" style={{ background: "rgba(210,255,58,0.08)", color: "var(--lime, #d2ff3a)" }}>
+        <div className="font-mono text-[10px] px-2 py-1 rounded" style={{ background: "rgba(210,255,58,0.08)", color: "var(--lime, #d2ff3a)" }}>
           ✓{" "}
           <a href={`https://solscan.io/tx/${successTx}${solscanCluster()}`} target="_blank" rel="noopener noreferrer" className="underline">
             View tx

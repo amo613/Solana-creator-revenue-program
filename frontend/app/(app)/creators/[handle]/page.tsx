@@ -771,114 +771,56 @@ export default function CreatorTradingPage({
                   />
                 </div>
 
-                {/* Creator Activity + Top Holders */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Creator Activity */}
-                  <div className="panel overflow-hidden">
-                    <div
-                      className="flex items-center justify-between"
-                      style={{ padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
-                    >
-                      <span className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
-                        / Creator Activity
-                      </span>
-                      <span className="font-mono text-[11px]" style={{ color: "var(--ink-3)" }}>live</span>
-                    </div>
-                    {announcements.length > 0 ? announcements.slice(0, 4).map((ann, i) => (
-                      <div
-                        key={ann.id}
-                        className="flex gap-2.5"
-                        style={{ padding: "12px 18px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : "none" }}
-                      >
-                        <div
-                          className="w-6 h-6 rounded flex-shrink-0 flex items-center justify-center text-[10px]"
-                          style={{ background: "var(--bg-2)", color: "var(--ink-2)" }}
-                        >
-                          ◆
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div
-                            className="text-[12px] leading-snug"
-                            style={{ color: "var(--ink-1)", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as any}
-                          >
-                            {ann.title}
-                          </div>
-                          <div className="flex gap-2.5 mt-0.5 text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>
-                            <span>{new Date(ann.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
-                          </div>
-                        </div>
-                      </div>
-                    )) : (
-                      <div className="px-5 py-8 text-center">
-                        <p className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>No recent activity</p>
-                      </div>
-                    )}
-                  </div>
+                {/* LP Provider Panel — V2 AMM-live pools only */}
+                {creator.marketProgramVersion === "v2" && creator.status === "LISTED" && creator.tokenMint && (
+                  <LiquidityPoolPanel
+                    creatorMint={creator.tokenMint}
+                    creatorHandle={creator.handle}
+                    poolStateAddress={creator.poolStatePda ?? null}
+                    realSolReserves={realSolReserves ?? BigInt(0)}
+                  />
+                )}
 
-                  {/* Top Holders */}
-                  <div className="panel overflow-hidden">
-                    <div
-                      className="flex items-center justify-between"
-                      style={{ padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
-                    >
-                      <span className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
-                        / Top Holders
-                      </span>
-                      <button
-                        onClick={() => setActiveTab("holders")}
-                        className="font-mono text-[11px] hover:text-white transition-colors"
-                        style={{ color: "var(--ink-2)" }}
-                      >
-                        View all {holdersData?.holders?.length ? holdersData.holders.length.toLocaleString() : ""} →
-                      </button>
-                    </div>
-                    {holdersData?.holders?.length ? (
-                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                        <thead>
-                          <tr className="font-mono text-[10px] uppercase" style={{ color: "var(--ink-3)" }}>
-                            <th style={{ textAlign: "left", padding: "8px 18px", fontWeight: 400 }}>#</th>
-                            <th style={{ textAlign: "left", padding: "8px 8px", fontWeight: 400 }}>Address</th>
-                            <th style={{ textAlign: "right", padding: "8px 8px", fontWeight: 400 }}>Amount</th>
-                            <th style={{ textAlign: "right", padding: "8px 18px", fontWeight: 400 }}>%</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {holdersData.holders.slice(0, 6).map((h, i) => {
-                            const rawBal = (h as any).balanceRaw ?? (h as any).balance ?? "0";
-                            const pct = creator.offeredShares
-                              ? ((Number(rawBal) / Number(creator.offeredShares)) * 100).toFixed(1)
-                              : "—";
-                            const amt = Number(rawBal);
-                            const fmtAmt = amt >= 1_000_000
-                              ? `${(amt / 1_000_000).toFixed(2)}M`
-                              : amt >= 1_000
-                              ? `${(amt / 1_000).toFixed(1)}K`
-                              : String(amt);
-                            return (
-                              <tr key={h.wallet} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                                <td className="font-mono" style={{ padding: "9px 18px", color: "var(--ink-3)", fontSize: 11 }}>
-                                  {String(i + 1).padStart(2, "0")}
-                                </td>
-                                <td className="font-mono" style={{ padding: "9px 8px", color: "var(--ink-1)", fontSize: 11 }}>
-                                  {h.wallet.slice(0, 4)}…{h.wallet.slice(-4)}
-                                </td>
-                                <td className="font-mono tabular" style={{ padding: "9px 8px", textAlign: "right" }}>
-                                  {fmtAmt}
-                                </td>
-                                <td className="font-mono tabular" style={{ padding: "9px 18px", textAlign: "right", color: "var(--ink-2)" }}>
-                                  {pct}%
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <div className="px-5 py-8 text-center">
-                        <p className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>No holders yet</p>
-                      </div>
-                    )}
+                {/* Creator Activity */}
+                <div className="panel overflow-hidden">
+                  <div
+                    className="flex items-center justify-between"
+                    style={{ padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+                  >
+                    <span className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
+                      / Creator Activity
+                    </span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--ink-3)" }}>live</span>
                   </div>
+                  {announcements.length > 0 ? announcements.slice(0, 4).map((ann, i) => (
+                    <div
+                      key={ann.id}
+                      className="flex gap-2.5"
+                      style={{ padding: "12px 18px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : "none" }}
+                    >
+                      <div
+                        className="w-6 h-6 rounded flex-shrink-0 flex items-center justify-center text-[10px]"
+                        style={{ background: "var(--bg-2)", color: "var(--ink-2)" }}
+                      >
+                        ◆
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div
+                          className="text-[12px] leading-snug"
+                          style={{ color: "var(--ink-1)", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as any}
+                        >
+                          {ann.title}
+                        </div>
+                        <div className="flex gap-2.5 mt-0.5 text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>
+                          <span>{new Date(ann.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )) : (
+                    <div className="px-5 py-8 text-center">
+                      <p className="font-mono text-[12px]" style={{ color: "var(--ink-3)" }}>No recent activity</p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Milestones + Dividends */}
@@ -1471,15 +1413,66 @@ export default function CreatorTradingPage({
               solUsdPrice={solUsdPrice}
             />
 
-            {/* LP Provider Panel — V2 AMM-live pools only */}
-            {creator.marketProgramVersion === "v2" && creator.status === "LISTED" && creator.tokenMint && (
-              <LiquidityPoolPanel
-                creatorMint={creator.tokenMint}
-                creatorHandle={creator.handle}
-                poolStateAddress={creator.poolStatePda ?? null}
-                realSolReserves={realSolReserves ?? BigInt(0)}
-              />
-            )}
+            {/* Top Holders (compact card for sidebar) */}
+            {holdersData?.holders?.length ? (
+              <div className="panel overflow-hidden">
+                <div
+                  className="flex items-center justify-between"
+                  style={{ padding: "14px 18px", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+                >
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
+                    / Top Holders
+                  </span>
+                  <button
+                    onClick={() => setActiveTab("holders")}
+                    className="font-mono text-[11px] hover:text-white transition-colors"
+                    style={{ color: "var(--ink-2)" }}
+                  >
+                    View all {holdersData.holders.length.toLocaleString()} →
+                  </button>
+                </div>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                  <thead>
+                    <tr className="font-mono text-[10px] uppercase" style={{ color: "var(--ink-3)" }}>
+                      <th style={{ textAlign: "left", padding: "8px 18px", fontWeight: 400 }}>#</th>
+                      <th style={{ textAlign: "left", padding: "8px 8px", fontWeight: 400 }}>Address</th>
+                      <th style={{ textAlign: "right", padding: "8px 8px", fontWeight: 400 }}>Amount</th>
+                      <th style={{ textAlign: "right", padding: "8px 18px", fontWeight: 400 }}>%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {holdersData.holders.slice(0, 6).map((h, i) => {
+                      const rawBal = (h as any).balanceRaw ?? (h as any).balance ?? "0";
+                      const pct = creator.offeredShares
+                        ? ((Number(rawBal) / Number(creator.offeredShares)) * 100).toFixed(1)
+                        : "—";
+                      const amt = Number(rawBal);
+                      const fmtAmt = amt >= 1_000_000
+                        ? `${(amt / 1_000_000).toFixed(2)}M`
+                        : amt >= 1_000
+                        ? `${(amt / 1_000).toFixed(1)}K`
+                        : String(amt);
+                      return (
+                        <tr key={h.wallet} style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                          <td className="font-mono" style={{ padding: "9px 18px", color: "var(--ink-3)", fontSize: 11 }}>
+                            {String(i + 1).padStart(2, "0")}
+                          </td>
+                          <td className="font-mono" style={{ padding: "9px 8px", color: "var(--ink-1)", fontSize: 11 }}>
+                            {h.wallet.slice(0, 4)}…{h.wallet.slice(-4)}
+                          </td>
+                          <td className="font-mono tabular" style={{ padding: "9px 8px", textAlign: "right" }}>
+                            {fmtAmt}
+                          </td>
+                          <td className="font-mono tabular" style={{ padding: "9px 18px", textAlign: "right", color: "var(--ink-2)" }}>
+                            {pct}%
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
             {/* Similar Creators */}
             <SimilarCreators handle={creator.handle} />
