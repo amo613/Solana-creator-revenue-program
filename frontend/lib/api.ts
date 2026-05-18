@@ -187,10 +187,18 @@ export async function getCreatorByMint(mint: string) {
 
 export async function getCreatorsByMints(mints: string[]) {
   if (mints.length === 0) return {};
-  return fetchAPI<{ creators: Record<string, CreatorByMint> }>(
-    "/api/creators/by-mints",
-    { method: "POST", body: JSON.stringify({ mints }) }
-  ).then((r) => r.creators).catch(() => ({}));
+  const CHUNK = 50;
+  const chunks: string[][] = [];
+  for (let i = 0; i < mints.length; i += CHUNK) chunks.push(mints.slice(i, i + CHUNK));
+  const results = await Promise.all(
+    chunks.map((batch) =>
+      fetchAPI<{ creators: Record<string, CreatorByMint> }>(
+        "/api/creators/by-mints",
+        { method: "POST", body: JSON.stringify({ mints: batch }) }
+      ).then((r) => r.creators).catch(() => ({} as Record<string, CreatorByMint>))
+    )
+  );
+  return Object.assign({}, ...results) as Record<string, CreatorByMint>;
 }
 
 export async function initCreator(data: {
