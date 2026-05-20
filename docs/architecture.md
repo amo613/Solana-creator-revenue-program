@@ -244,7 +244,13 @@ Trading fee (configurable, max 10%)
 
 ---
 
-## Module Documentation Index
+## Documentation Index
+
+### Setup
+
+- [Installation & Configuration Guide](setup.md) — prerequisites, local dev, devnet deploy, production (Railway)
+
+### Module Deep-Dives
 
 - [creator-market-v2 — AMM, IPO & LP](modules/creator-market-v2.md)
 - [token-factory — Share Minting & Creator Profiles](modules/token-factory.md)
@@ -252,3 +258,7 @@ Trading fee (configurable, max 10%)
 - [vesting — Creator Share Lock & Release](modules/vesting.md)
 - [backend — API, Jobs & Services](modules/backend.md)
 - [frontend — Web Application](modules/frontend.md)
+
+### Business & Strategy
+
+- [Business Model & Market Analysis](business-model.md)

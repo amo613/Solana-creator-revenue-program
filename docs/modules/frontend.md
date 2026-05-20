@@ -2,6 +2,135 @@
 
 The frontend is a Next.js 14 application using the App Router. It provides the complete investor and creator-facing UI: browsing creators, executing trades, providing liquidity, claiming dividends, and managing portfolios. All Solana transactions are constructed client-side and signed by the user's wallet before submission.
 
+> For the complete step-by-step installation guide, see [docs/setup.md](../setup.md).
+
+---
+
+## Configuration & Installation
+
+### Prerequisites
+
+- Node.js 20.x LTS
+- A Solana wallet browser extension (Phantom or Backpack) for testing
+- Backend running locally or a deployed backend URL
+
+### Local Setup
+
+```bash
+cd frontend
+
+# 1. Install dependencies
+npm install
+
+# 2. Copy and fill the environment file
+cp .env.local.example .env.local
+
+# 3. Start the dev server
+npm run dev
+# App available at http://localhost:3000
+```
+
+### NPM Scripts
+
+| Script          | Description                                           |
+| --------------- | ----------------------------------------------------- |
+| `npm run dev`   | Start Next.js dev server on port 3000 with hot-reload |
+| `npm run build` | Build the production bundle (runs type checks)        |
+| `npm start`     | Serve the production bundle                           |
+| `npm run lint`  | Run ESLint via `next lint`                            |
+
+### Environment Variables
+
+All frontend env vars use the `NEXT_PUBLIC_` prefix. They are baked into the JavaScript bundle at **build time** — changing them requires a rebuild. Never put secrets in these variables.
+
+| Variable                                | Required | Local Default                   | Description                                                                                                                        |
+| --------------------------------------- | -------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`                   | Yes      | `http://localhost:3001`         | Backend API base URL. All `lib/api.ts` calls prepend this                                                                          |
+| `NEXT_PUBLIC_SOLANA_RPC`                | Yes      | `https://api.devnet.solana.com` | Solana RPC endpoint used for client-side transactions and account reads                                                            |
+| `NEXT_PUBLIC_SOLANA_CLUSTER`            | Yes      | `devnet`                        | Cluster identifier used to build Solscan/block explorer links. One of `devnet` or `mainnet-beta`                                   |
+| `NEXT_PUBLIC_CREATOR_MARKET_PROGRAM_ID` | Yes      | `5vrwM6...`                     | `creator-market-v2` program ID. Must match the deployed program                                                                    |
+| `NEXT_PUBLIC_USDC_MINT`                 | Yes      | `4zMMC9...`                     | USDC mint address. Devnet: `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`. Mainnet: `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` |
+| `NEXT_PUBLIC_PLATFORM_TREASURY_WALLET`  | Yes      | —                               | Platform treasury pubkey — passed as `feeRecipient` in buy/sell transactions. Must match `GlobalConfig.platform_treasury`          |
+| `NEXT_PUBLIC_ADMIN_WALLET`              | Yes      | —                               | Admin wallet pubkey — if the connected wallet matches this value, the admin nav link is shown                                      |
+
+### Production Environment Variables
+
+Production values differ for the cluster and API endpoint:
+
+```env
+NEXT_PUBLIC_API_URL="https://your-backend.railway.app"
+NEXT_PUBLIC_SOLANA_RPC="https://mainnet.helius-rpc.com/?api-key=<key>"
+NEXT_PUBLIC_SOLANA_CLUSTER="mainnet-beta"
+NEXT_PUBLIC_USDC_MINT="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+```
+
+Use a Helius RPC URL in production (`https://mainnet.helius-rpc.com/?api-key=<key>` or `https://devnet.helius-rpc.com/?api-key=<key>`) — the public RPC endpoints are heavily rate-limited and unsuitable for production traffic.
+
+### Production Deployment (Railway)
+
+```bash
+# Install Railway CLI
+npm install -g @railway/cli
+
+# Login and link project
+railway login
+cd frontend && railway link
+
+# Deploy
+railway up
+```
+
+Railway auto-detects Next.js and runs `npm run build` then `npm start`.
+
+Set all `NEXT_PUBLIC_*` variables in the Railway dashboard under **Variables** before the first deploy — they are baked in at build time.
+
+### Content Security Policy
+
+`next.config.js` sets the following CSP headers on all routes:
+
+```
+default-src 'self'
+script-src  'self' 'unsafe-eval' 'unsafe-inline'
+style-src   'self' 'unsafe-inline' https://fonts.googleapis.com
+font-src    'self' https://fonts.googleapis.com https://fonts.gstatic.com
+img-src     'self' data: https:
+connect-src 'self' wss: https:        (production)
+connect-src 'self' ws: wss: http: https:  (development)
+frame-ancestors 'none'
+```
+
+`unsafe-eval` and `unsafe-inline` in `script-src` are required for Solana wallet adapters which use WebAssembly and inline scripts. If you add new third-party scripts, extend `script-src` explicitly rather than widening the entire policy.
+
+### Image Domains
+
+The `next.config.js` allows `next/image` optimization for these remote domains:
+
+```js
+remotePatterns: [
+  { hostname: "pub-5780221d520142f584d4a574ae944e2d.r2.dev" },
+  { hostname: "*.r2.dev" },
+];
+```
+
+If the Cloudflare R2 bucket URL changes, update both the bucket hostname and the `R2_PUBLIC_URL` backend env var and add the new pattern here.
+
+### Webpack Polyfills
+
+`next.config.js` disables Node.js built-in module shims for the browser bundle:
+
+```js
+config.resolve.fallback = { fs: false, net: false, tls: false, crypto: false };
+```
+
+This is required because `@solana/web3.js` imports Node-specific modules at the package level. Setting them to `false` tells Webpack to omit them — the SDK only uses these code paths in Node environments, not in the browser.
+
+### Wallet Setup for Local Testing
+
+1. Install [Phantom](https://phantom.app) or [Backpack](https://backpack.app)
+2. Switch wallet to **Devnet** (Settings → Developer Settings → Change Network)
+3. Fund the wallet: `solana airdrop 2 <pubkey> --url devnet`
+4. Navigate to `http://localhost:3000` and connect
+
 ---
 
 ## Technology Stack

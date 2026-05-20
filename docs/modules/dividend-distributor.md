@@ -6,6 +6,81 @@
 
 The dividend distributor enables quarterly USDC payouts to creator share holders. Rather than iterating over all holders on-chain (impossible at scale), it uses a Merkle-proof claim system: the backend computes each wallet's entitlement off-chain, builds a Merkle tree, publishes only the root on-chain, and holders claim their individual amounts by submitting a proof.
 
+> For full system prerequisites and monorepo setup, see [docs/setup.md](../setup.md).
+
+---
+
+## Configuration & Build
+
+### Build
+
+```bash
+anchor build -p dividend_distributor
+# Or full workspace:
+anchor build
+```
+
+Artefacts:
+
+| Path                                    | Description           |
+| --------------------------------------- | --------------------- |
+| `target/deploy/dividend_distributor.so` | Deployable BPF binary |
+| `target/idl/dividend_distributor.json`  | ABI used by backend   |
+
+### Sync IDL to Backend
+
+```bash
+cp target/idl/dividend_distributor.json backend/src/idl/dividend_distributor.json
+```
+
+### Deploy
+
+```bash
+anchor deploy --provider.cluster devnet --program-name dividend_distributor
+
+# Verify
+solana program show 8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU --url devnet
+```
+
+### Post-Deploy Initialization
+
+```bash
+npx ts-node scripts/initialize-dividend-distributor.ts
+```
+
+Creates the `DividendConfig` singleton PDA. Must be run once per fresh deployment before any distributor can be created.
+
+### Backend Environment Variables
+
+| Variable                               | Value                                                          |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `DIVIDEND_DISTRIBUTOR_PROGRAM_ID`      | `8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU`                 |
+| `USDC_MINT`                            | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` (devnet)        |
+| `PLATFORM_ADMIN_KEYPAIR`               | Admin keypair — funds distributors and calls `new_distributor` |
+| `PINATA_API_KEY` / `PINATA_API_SECRET` | For storing Merkle tree data on IPFS                           |
+
+### Devnet USDC
+
+The devnet USDC mint (`4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`) is a publicly-accessible faucet mint. To mint test USDC to the admin ATA for funding distributors in local/devnet testing:
+
+```bash
+# Create ATA for admin wallet
+spl-token create-account 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU \
+  --url devnet
+
+# Mint tokens (requires mint authority — devnet faucet mint)
+spl-token mint 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU 1000000 \
+  <admin-ata-address> --url devnet
+```
+
+For mainnet, replace `USDC_MINT` with the mainnet USDC address: `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`.
+
+### Running Tests
+
+```bash
+npx ts-mocha -p ./tsconfig.json -t 1000000 tests/dividend-distributor.ts
+```
+
 ---
 
 ## Design Rationale

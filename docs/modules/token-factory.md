@@ -4,6 +4,74 @@
 
 The token factory is the entry point for all creator onboarding. It mints a fixed-supply SPL Token-2022 token representing the creator's brand shares, enforces the canonical supply split across three buckets, and maintains a `CreatorProfile` state machine that controls which operations are permitted at each stage of the creator lifecycle.
 
+> For full system prerequisites and monorepo setup, see [docs/setup.md](../setup.md).
+
+---
+
+## Configuration & Build
+
+### Build
+
+```bash
+# Build only token-factory
+anchor build -p token_factory
+
+# Build full workspace (recommended — creator-market-v2 depends on token-factory via CPI)
+anchor build
+```
+
+Artefacts:
+
+| Path                             | Description           |
+| -------------------------------- | --------------------- |
+| `target/deploy/token_factory.so` | Deployable BPF binary |
+| `target/idl/token_factory.json`  | ABI used by backend   |
+| `target/types/token_factory.ts`  | TypeScript types      |
+
+### Sync IDL to Backend
+
+```bash
+cp target/idl/token_factory.json backend/src/idl/token_factory.json
+```
+
+### Deploy
+
+```bash
+# Devnet
+anchor deploy --provider.cluster devnet --program-name token_factory
+
+# Verify
+solana program show GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6 --url devnet
+```
+
+### Post-Deploy Initialization
+
+After a fresh deployment (not an upgrade), initialize `TokenFactoryConfig`:
+
+```bash
+npx ts-node scripts/initialize-token-factory.ts
+```
+
+This calls `token_factory::initialize_config` with the admin keypair, creating the singleton config PDA. This step is required before any creator can be onboarded.
+
+### Backend Environment Variables
+
+| Variable                   | Value                                                 |
+| -------------------------- | ----------------------------------------------------- |
+| `TOKEN_FACTORY_PROGRAM_ID` | `GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6`        |
+| `PLATFORM_ADMIN_KEYPAIR`   | Admin keypair — must match `TokenFactoryConfig.admin` |
+| `SOLANA_RPC_URL`           | Cluster RPC endpoint                                  |
+
+### Upgrade Notes
+
+`CreatorProfile` accounts are written once at mint time and never structurally modified (only `status` and `ipo_price_lamports` fields change via instructions). Adding new fields at the end of `CreatorProfile` is safe for existing profiles.
+
+### Running Tests
+
+```bash
+npx ts-mocha -p ./tsconfig.json -t 1000000 tests/token-factory.ts
+```
+
 ---
 
 ## Responsibilities

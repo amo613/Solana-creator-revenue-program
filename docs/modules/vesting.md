@@ -4,6 +4,75 @@
 
 The vesting program locks a creator's retained shares (the portion of their 1B shares not offered for public sale) in a time-locked vault. Rather than unlocking on a fixed calendar schedule, shares are released progressively as dividend rounds are funded — each funded quarter unlocks an additional 5% of the total locked amount. This directly ties creator share liquidity to the platform's revenue health: a creator who never generates verified revenue never unlocks their shares.
 
+> For full system prerequisites and monorepo setup, see [docs/setup.md](../setup.md).
+
+---
+
+## Configuration & Build
+
+### Build
+
+```bash
+anchor build -p vesting
+# Or full workspace:
+anchor build
+```
+
+Artefacts:
+
+| Path                       | Description           |
+| -------------------------- | --------------------- |
+| `target/deploy/vesting.so` | Deployable BPF binary |
+| `target/idl/vesting.json`  | ABI used by backend   |
+
+### Sync IDL to Backend
+
+```bash
+cp target/idl/vesting.json backend/src/idl/vesting.json
+```
+
+### Deploy
+
+```bash
+anchor deploy --provider.cluster devnet --program-name vesting
+
+# Verify
+solana program show 97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt --url devnet
+```
+
+### Post-Deploy Initialization
+
+```bash
+npx ts-node scripts/initialize-vesting.ts
+```
+
+Creates the `VestingConfig` singleton PDA. Required once per fresh deployment before `initialize_vesting` can be called for any creator.
+
+### Backend Environment Variables
+
+The vesting program ID is referenced in the backend's `solanaService.ts` — add it to `.env`:
+
+| Variable                 | Value                                            |
+| ------------------------ | ------------------------------------------------ |
+| `VESTING_PROGRAM_ID`     | `97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt`    |
+| `PLATFORM_ADMIN_KEYPAIR` | Admin keypair — signs `release_dividend_tranche` |
+| `SOLANA_RPC_URL`         | Cluster RPC endpoint                             |
+
+### Retry Job Configuration
+
+The `vestingRetryJob` runs via BullMQ. Its retry behaviour is controlled by BullMQ queue options in `jobs/vestingRetryJob.ts`. Default configuration:
+
+```typescript
+// Retries a failed release up to 10 times with exponential backoff
+{ attempts: 10, backoff: { type: 'exponential', delay: 5000 } }
+```
+
+To monitor the vesting retry queue in development, open Prisma Studio alongside the backend and watch the `DividendRound` table for the `vestingReleased` flag.
+
+### Running Tests
+
+No dedicated vesting test file exists yet. Vesting behaviour is covered through the full end-to-end flow in `tests/devnet-e2e.ts`.
+
 ---
 
 ## Design Philosophy

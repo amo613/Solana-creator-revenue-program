@@ -4,6 +4,116 @@
 
 This is the core financial engine of the platform. It manages the full lifecycle of a creator's token market: fixed-price IPO presale, transition to a constant-product AMM, and an LP provisioning system that rewards liquidity providers with a share of every trade.
 
+> For full system prerequisites and monorepo setup, see [docs/setup.md](../setup.md).
+
+---
+
+## Configuration & Build
+
+### Prerequisites
+
+| Tool       | Version        |
+| ---------- | -------------- |
+| Rust       | stable (1.75+) |
+| Anchor CLI | 0.30.1         |
+| Solana CLI | 1.18.x         |
+
+### Build
+
+```bash
+# Build only this program
+anchor build -p creator_market_v2
+
+# Build entire workspace (recommended — resolves cross-program CPI dependencies)
+anchor build
+```
+
+The program has a CPI dependency on `token-factory` (declared in `Cargo.toml`). Always build the full workspace when either program changes to keep the linked CPI interface in sync.
+
+Compiled artefacts:
+
+| Path                                 | Description                   |
+| ------------------------------------ | ----------------------------- |
+| `target/deploy/creator_market_v2.so` | Deployable BPF binary         |
+| `target/idl/creator_market_v2.json`  | ABI used by backend and tests |
+| `target/types/creator_market_v2.ts`  | TypeScript types for the IDL  |
+
+### Sync IDL to Backend
+
+Run this after every program change before restarting the backend:
+
+```bash
+cp target/idl/creator_market_v2.json backend/src/idl/creator_market_v2.json
+```
+
+The backend's `config/solana.ts` loads IDL files from `src/idl/` at startup. A mismatch between the deployed program and the IDL file causes `AccountDiscriminatorMismatch` errors at runtime.
+
+### Deploy to Localnet (for testing)
+
+```bash
+# Start a local validator (in a separate terminal)
+solana-test-validator --reset
+
+# Deploy
+anchor deploy --provider.cluster localnet --program-name creator_market_v2
+
+# Initialize GlobalConfig (one-time per deployment)
+npx ts-node scripts/initialize-global.ts
+```
+
+### Deploy to Devnet
+
+```bash
+solana config set --url devnet
+anchor deploy --provider.cluster devnet --program-name creator_market_v2
+```
+
+After deploying, confirm the program is live:
+
+```bash
+solana program show 5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED --url devnet
+```
+
+### Upgrade an Existing Deployment
+
+```bash
+anchor upgrade target/deploy/creator_market_v2.so \
+  --program-id 5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED \
+  --provider.cluster devnet
+```
+
+The upgrade authority must be the keypair in `~/.config/solana/id.json` (or the path set in `Anchor.toml [provider] wallet`).
+
+> **Important**: Upgrading the program does not affect existing on-chain account data. Layout changes require careful migration — adding fields only at the end of structs is safe (existing accounts read new fields as zero). Removing or reordering fields is a breaking change requiring a new program ID.
+
+### Post-Upgrade Checklist
+
+1. `anchor build -p creator_market_v2`
+2. `cp target/idl/creator_market_v2.json backend/src/idl/`
+3. Redeploy backend service so it loads the new IDL
+4. Verify `GlobalConfig` PDA still deserializes correctly
+
+### Backend Environment Variables
+
+The backend needs these variables to interact with this program:
+
+| Variable                    | Value                                                                  |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `CREATOR_MARKET_PROGRAM_ID` | `5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED`                         |
+| `PLATFORM_TREASURY_WALLET`  | Platform treasury pubkey — must match `GlobalConfig.platform_treasury` |
+| `PLATFORM_ADMIN_KEYPAIR`    | JSON byte array of admin keypair — must match `GlobalConfig.admin`     |
+| `SOLANA_RPC_URL`            | Cluster RPC endpoint                                                   |
+
+### Running Tests
+
+```bash
+# Full test suite (spins up local validator automatically)
+anchor test
+
+# Only the v2 market tests
+npx ts-mocha -p ./tsconfig.json -t 1000000 tests/creator-market-v2.ts
+```
+
 ---
 
 ## Source Layout
