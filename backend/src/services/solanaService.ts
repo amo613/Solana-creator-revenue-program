@@ -775,6 +775,7 @@ export async function launchIpoV2(
  * otherwise the on-chain guard rejects it with LpThresholdLocked.
  * Uses manual TX polling so devnet latency never causes a false timeout.
  */
+// Just an addon because railway fucks everything up their service is down I need to redeloy - they're morons 
 export async function setLpThreshold(
   poolStatePda: string,
   thresholdLamports: bigint
