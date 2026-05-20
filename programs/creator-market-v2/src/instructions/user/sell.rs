@@ -104,6 +104,7 @@ pub fn handler<'info>(
         vault.total_weight_in_pool = 0;
         vault.lp_fee_bps = LP_DEFAULT_FEE_BPS;
         vault.lp_count = 0;
+        vault.lp_threshold_lam = 0; // pre-upgrade pool → default 40 SOL curve
         vault.bump = ctx.bumps.lp_vault_state;
     }
 

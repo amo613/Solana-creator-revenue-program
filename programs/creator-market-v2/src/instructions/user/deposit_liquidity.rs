@@ -88,8 +88,10 @@ pub fn handler(ctx: Context<DepositLiquidity>, sol_amount: u64) -> Result<()> {
     // Snapshot l_value from vault before mutation
     let l_value = ctx.accounts.lp_vault_state.next_l_value;
 
-    // Compute immutable weight for this position
-    let fixed_weight = calc_weight(sol_amount, l_value)?;
+    // Compute immutable weight for this position using the pool's per-pool threshold
+    // (0 → calc_weight falls back to LP_THRESHOLD_DEFAULT_LAM).
+    let threshold_lam = ctx.accounts.lp_vault_state.lp_threshold_lam;
+    let fixed_weight = calc_weight(sol_amount, l_value, threshold_lam)?;
 
     // Checkpoint accumulator at time of deposit
     let reward_checkpoint = ctx.accounts.pool_state.reward_per_weight_acc;

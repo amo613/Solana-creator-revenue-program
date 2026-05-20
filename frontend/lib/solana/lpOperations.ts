@@ -21,8 +21,8 @@ import idl from "../idl/creator_market_v2.json";
 import { CREATOR_MARKET_V2_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "./constants";
 import { confirmTransaction } from "./confirmTx";
 
-export const LP_MIN_DEPOSIT_SOL = 0.1;
-export const LP_MIN_DEPOSIT_LAMPORTS = 100_000_000; // 0.1 SOL in lamports
+export const LP_MIN_DEPOSIT_SOL = 1;
+export const LP_MIN_DEPOSIT_LAMPORTS = 1_000_000_000; // 1 SOL in lamports
 export const LP_LOCK_DAYS = 7;
 
 const PRIORITY_FEE_MICRO_LAMPORTS = 50_000;

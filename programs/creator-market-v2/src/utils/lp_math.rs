@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use crate::constants::{LP_PRECISION, LP_THRESHOLD_LAM, LP_WEIGHT_B_SCALED};
+use crate::constants::{LP_PRECISION, LP_THRESHOLD_DEFAULT_LAM};
 use crate::errors::MarketError;
 
 /// Newton's method integer square root (u128).
@@ -18,33 +18,62 @@ fn isqrt(n: u128) -> u128 {
     x
 }
 
-/// Returns sqrt(p² + B_SCALED) where p = LP_THRESHOLD_LAM − x_lam.
-/// Safe: for realistic x_lam values (≤ total SOL supply ≈ 5.8×10¹⁷ lamports),
-/// p_abs ≤ 5.8×10¹⁷ so p_sq ≤ 3.4×10³⁵ << u128::MAX.
-fn hyperbolic_term(x_lam: u128) -> Result<u128> {
-    let p: i128 = LP_THRESHOLD_LAM
+/// Returns sqrt(p² + B_scaled) where p = threshold_lam − x_lam and
+/// B_scaled = threshold_lam² × 5 / 32.
+///
+/// B_scaled is derived from the active threshold (not a fixed constant) so the
+/// curve shape is invariant for any threshold T:
+///   f(0) = 1.09 + √(32/37) ≈ 2.02   (peak, independent of T)
+///   f(T) = 1.09                       (inflection, independent of T)
+///   f(∞) → 0.09                       (floor, independent of T)
+///
+/// Overflow-safe: for T ≤ 1M SOL (10¹⁵ lamports), T²×5 ≤ 5×10³⁰ << u128::MAX.
+/// For realistic x_lam ≤ total SOL supply (≈ 5.8×10¹⁷), p_sq ≤ 3.4×10³⁵ << u128::MAX.
+fn hyperbolic_term(x_lam: u128, threshold_lam: u64) -> Result<u128> {
+    let t: i128 = threshold_lam as i128;
+    let p: i128 = t
         .checked_sub(x_lam as i128)
         .ok_or(MarketError::MathOverflow)?;
     let p_abs = p.unsigned_abs();
     let p_sq = p_abs
         .checked_mul(p_abs)
         .ok_or(MarketError::MathOverflow)?;
+
+    // B_scaled = T² × 5 / 32 (= B/A² × T² with B=2.5, A=4)
+    let t_u = threshold_lam as u128;
+    let b_scaled = t_u
+        .checked_mul(t_u)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_mul(5)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_div(32)
+        .ok_or(MarketError::DivisionByZero)?;
+
     let inner = p_sq
-        .checked_add(LP_WEIGHT_B_SCALED)
+        .checked_add(b_scaled)
         .ok_or(MarketError::MathOverflow)?;
     Ok(isqrt(inner))
 }
 
-/// Compute LP weight for a deposit of `sol_amount` lamports starting at position `l_value`.
+/// Compute LP weight for a deposit of `sol_amount` lamports starting at position
+/// `l_value`, using the pool's per-pool inflection point `threshold_lam`.
+/// A `threshold_lam` of 0 falls back to `LP_THRESHOLD_DEFAULT_LAM` (40 SOL) so
+/// pre-upgrade pools (zero-padded field) behave exactly as before.
 ///
 /// weight = ∫[l_value → l_value+sol_amount] f(x) dx
-/// f(x) = 1.09 + (40SOL - x) / sqrt((40SOL - x)² + B)
+/// f(x) = 1.09 + (T - x) / sqrt((T - x)² + B_scaled)
 ///
 /// Integer approximation:
 ///   weight = 109×sol/100 − hyperbolic_term(end) + hyperbolic_term(start)
 ///
-/// Always > 0 because f(x) ≥ C = 0.09 for all x.
-pub fn calc_weight(sol_amount: u64, l_value: u64) -> Result<u128> {
+/// Always ≥ 0 because f(x) ≥ C = 0.09 for all x.
+pub fn calc_weight(sol_amount: u64, l_value: u64, threshold_lam: u64) -> Result<u128> {
+    let t = if threshold_lam == 0 {
+        LP_THRESHOLD_DEFAULT_LAM
+    } else {
+        threshold_lam
+    };
+
     let s_lam = l_value as u128;
     let e_lam = s_lam
         .checked_add(sol_amount as u128)
@@ -57,8 +86,8 @@ pub fn calc_weight(sol_amount: u64, l_value: u64) -> Result<u128> {
         .checked_div(100)
         .ok_or(MarketError::DivisionByZero)?;
 
-    let h_s = hyperbolic_term(s_lam)?;
-    let h_e = hyperbolic_term(e_lam)?;
+    let h_s = hyperbolic_term(s_lam, t)?;
+    let h_e = hyperbolic_term(e_lam, t)?;
 
     // weight = term1 + h_s − h_e (always ≥ 0 since f(x) > 0)
     let weight = term1
@@ -89,5 +118,7 @@ pub fn calc_pending_fees(
         .ok_or(MarketError::MathOverflow)?
         .checked_div(LP_PRECISION)
         .ok_or(MarketError::DivisionByZero)?;
-    Ok(pending as u64)
+    // Fail loudly instead of silently truncating u128 → u64 (KNOWN-ISSUE #18).
+    // Unreachable at any realistic lamport scale, but defensive in financial math.
+    u64::try_from(pending).map_err(|_| error!(MarketError::MathOverflow))
 }

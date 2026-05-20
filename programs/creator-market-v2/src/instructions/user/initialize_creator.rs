@@ -150,6 +150,7 @@ pub fn handler(
     lp_vault.total_weight_in_pool = 0;
     lp_vault.lp_fee_bps = LP_DEFAULT_FEE_BPS;
     lp_vault.lp_count = 0;
+    lp_vault.lp_threshold_lam = 0; // 0 = default 40 SOL; set later via set_lp_threshold
     lp_vault.bump = ctx.bumps.lp_vault_state;
 
     msg!(

@@ -17,6 +17,7 @@ import {
 } from "@solana/spl-token";
 import logger from "../config/logger";
 import { getAdminKeypair, getProvider } from "../config/solana";
+import { lpThresholdFromPricePerShare } from "./valuationService";
 
 function getTokenFactoryProgram(provider: AnchorProvider): Program {
   const idl = require("../idl/token_factory.json");
@@ -769,6 +770,49 @@ export async function launchIpoV2(
 }
 
 /**
+ * Set the per-pool LP weight-curve threshold (inflection point) on-chain.
+ * Admin-only instruction. Must run before the first LP deposit (lp_count == 0),
+ * otherwise the on-chain guard rejects it with LpThresholdLocked.
+ * Uses manual TX polling so devnet latency never causes a false timeout.
+ */
+export async function setLpThreshold(
+  poolStatePda: string,
+  thresholdLamports: bigint
+): Promise<string> {
+  const provider = getProvider();
+  const connection = provider.connection;
+  const marketProgram = getCreatorMarketV2Program(provider);
+  const admin = getAdminKeypair();
+  const poolStatePk = new PublicKey(poolStatePda);
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    marketProgram.programId
+  );
+  const [lpVaultStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("lp_vault_v2"), poolStatePk.toBuffer()],
+    marketProgram.programId
+  );
+
+  const ix = await marketProgram.methods
+    .setLpThreshold(new BN(thresholdLamports.toString()))
+    .accounts({
+      admin: admin.publicKey,
+      globalConfig: globalConfigPda,
+      poolState: poolStatePk,
+      lpVaultState: lpVaultStatePda,
+    })
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], "setLpThreshold");
+  logger.info(`[Solana] setLpThreshold TX: ${tx} (threshold=${thresholdLamports} lamports)`);
+  return tx;
+}
+
+/**
  * End presale on V2 pool and activate the own AMM.
  * Called by ipoMonitorJob after presale ends.
  * Uses manual TX polling so devnet latency never causes a false timeout.
@@ -869,6 +913,22 @@ export async function endPresaleAndActivateAmmV2(
     logger.info(`[Solana] releaseReserveVault TX: ${releaseTx}`);
   } catch (err: any) {
     logger.warn(`[Solana] releaseReserveVault skipped: ${err?.message}`);
+  }
+
+  // Set per-pool LP threshold from FDV (10% of price × 1B supply), BEFORE the AMM
+  // goes live so lp_count == 0 is guaranteed (set_lp_threshold rejects otherwise).
+  // Resilient: on failure the pool keeps lp_threshold_lam = 0 → 40 SOL default curve.
+  try {
+    const presalePriceLamports = BigInt(
+      (poolState.presalePriceLamports ?? poolState.presale_price_lamports ?? 0).toString()
+    );
+    const thresholdLamports = lpThresholdFromPricePerShare(presalePriceLamports);
+    const thrTx = await setLpThreshold(poolStatePda, thresholdLamports);
+    logger.info(
+      `[Solana] LP threshold set for ${poolStatePda}: ${thresholdLamports} lamports (TX ${thrTx})`
+    );
+  } catch (err: any) {
+    logger.warn(`[Solana] setLpThreshold skipped: ${err?.message}`);
   }
 
   // activate_amm

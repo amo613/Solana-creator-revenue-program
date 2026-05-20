@@ -20,13 +20,18 @@ pub const TRADING_FEE_LP_SHARE_BPS: u64       = 3500;  // 35% → LP fee pool
 // Invariant: 3500 + 3000 + 3500 = 10000 BPS
 
 // LP system — hyperbolic weight model
-pub const LP_PRECISION: u128           = 1_000_000_000_000;           // 10^12 — fee accumulator precision
-pub const LP_WEIGHT_PRECISION: u128    = 1_000_000_000;               // 10^9  — weight formula scale
-pub const LP_THRESHOLD_LAM: i128       = 40_000_000_000;              // 40 SOL inflection point
-pub const LP_WEIGHT_B_SCALED: u128     = 250_000_000_000_000_000_000; // B×10^18 for integer isqrt
-pub const LP_MIN_DEPOSIT_LAMPORTS: u64 = 100_000_000;                 // 0.1 SOL minimum deposit
-pub const LP_MIN_POOL_SOL_FLOOR: u64   = 1_000_000_000;               // 1 SOL minimum pool depth after withdrawal
-pub const LP_LOCK_SECONDS: i64         = 7 * 24 * 60 * 60;            // 7-day withdrawal lock
-pub const LP_NFT_DECIMALS: u8          = 0;
-pub const LP_NFT_SUPPLY: u64           = 1;
-pub const LP_DEFAULT_FEE_BPS: u16      = 3500;                        // 35% of trading fee → LP pool
+pub const LP_PRECISION: u128            = 1_000_000_000_000;           // 10^12 — fee accumulator precision
+pub const LP_WEIGHT_PRECISION: u128     = 1_000_000_000;               // 10^9  — weight formula scale
+// Per-pool inflection point. Default used when a pool's lp_threshold_lam == 0
+// (pre-upgrade pools, or new pools before set_lp_threshold runs). B_scaled is now
+// derived from the active threshold inside lp_math (B_scaled = T² × 5 / 32), so the
+// curve shape (peak 2.02×, inflection 1.09×, floor 0.09×) is invariant across thresholds.
+pub const LP_THRESHOLD_DEFAULT_LAM: u64 = 40_000_000_000;              // 40 SOL fallback inflection point
+pub const LP_THRESHOLD_MIN_LAM: u64     = 10_000_000_000;              // 10 SOL — lower clamp for set_lp_threshold
+pub const LP_THRESHOLD_MAX_LAM: u64     = 1_000_000_000_000_000;       // 1M SOL — upper clamp for set_lp_threshold
+pub const LP_MIN_DEPOSIT_LAMPORTS: u64  = 1_000_000_000;               // 1 SOL minimum deposit
+pub const LP_MIN_POOL_SOL_FLOOR: u64    = 1_000_000_000;               // 1 SOL minimum pool depth after withdrawal
+pub const LP_LOCK_SECONDS: i64          = 7 * 24 * 60 * 60;            // 7-day withdrawal lock
+pub const LP_NFT_DECIMALS: u8           = 0;
+pub const LP_NFT_SUPPLY: u64            = 1;
+pub const LP_DEFAULT_FEE_BPS: u16       = 3500;                        // 35% of trading fee → LP pool

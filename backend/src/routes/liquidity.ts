@@ -145,7 +145,12 @@ export async function liquidityRoutes(app: FastifyInstance) {
         // lp_fee_bps: u16 @ 80
         // lp_count: u32 @ 82
         // bump: u8 @ 86
+        // lp_threshold_lam: u64 @ 87  (0 = default 40 SOL curve)
         const data = accountInfo.data as Buffer;
+        // 0 sentinel → on-chain calc_weight falls back to the 40 SOL default.
+        const DEFAULT_THRESHOLD_LAM = 40_000_000_000n;
+        const rawThreshold = readU64(data, 87);
+        const effectiveThreshold = rawThreshold === 0n ? DEFAULT_THRESHOLD_LAM : rawThreshold;
         const result = {
           vaultPda: vaultPda.toString(),
           poolState: poolState.toString(),
@@ -155,6 +160,8 @@ export async function liquidityRoutes(app: FastifyInstance) {
           totalWeightInPool: readU128(data, 64).toString(),
           lpFeeBps: data.length >= 82 ? data.readUInt16LE(80) : 3500,
           lpCount: data.length >= 86 ? data.readUInt32LE(82) : 0,
+          lpThresholdLam: effectiveThreshold.toString(),
+          lpThresholdIsDefault: rawThreshold === 0n,
         };
 
         await redis.set(cacheKey, JSON.stringify(result), "EX", 10);

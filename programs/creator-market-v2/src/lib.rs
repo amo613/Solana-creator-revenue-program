@@ -11,6 +11,7 @@ pub mod utils;
 
 pub use instructions::admin::initialize_global::*;
 pub use instructions::admin::update_params::*;
+pub use instructions::admin::set_lp_threshold::*;
 pub use instructions::user::initialize_creator::*;
 pub use instructions::user::buy_presale::*;
 pub use instructions::user::end_presale::*;
@@ -40,6 +41,12 @@ pub mod creator_market_v2 {
         paused: Option<bool>,
     ) -> Result<()> {
         instructions::admin::update_params::handler(ctx, fee_basis_points, paused)
+    }
+
+    /// Admin-only. Sets the per-pool LP weight-curve inflection point (lamports).
+    /// Must be called before the first LP deposit; locked thereafter.
+    pub fn set_lp_threshold(ctx: Context<SetLpThreshold>, threshold_lam: u64) -> Result<()> {
+        instructions::admin::set_lp_threshold::handler(ctx, threshold_lam)
     }
 
     /// Admin-only. Creates PoolState and pool_vault ATA for a new creator.

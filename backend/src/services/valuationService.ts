@@ -186,3 +186,29 @@ export function calculateValuation(
     },
   };
 }
+
+// ── LP weight-curve threshold ──────────────────────────────────────────────
+// The per-pool inflection point of the LP weight curve. Default is 10% of the
+// pool's fully-diluted valuation (FDV), clamped to a sane [10 SOL, 1M SOL] range.
+// Mirrors the on-chain clamp in set_lp_threshold (LP_THRESHOLD_MIN/MAX_LAM).
+export const LP_THRESHOLD_MIN_LAMPORTS = 10_000_000_000n;          // 10 SOL
+export const LP_THRESHOLD_MAX_LAMPORTS = 1_000_000_000_000_000n;   // 1M SOL
+export const LP_THRESHOLD_FDV_PCT = 10n;                           // 10% of FDV
+
+/**
+ * Compute the LP threshold (lamports) from a pool's fully-diluted valuation.
+ * FDV in lamports = pricePerShareLamports × TOTAL_SUPPLY (1,000,000,000 shares).
+ * Returns a value clamped to [10 SOL, 1M SOL]. Safe for price=0 (returns the floor).
+ */
+export function computeLpThresholdLamports(fdvLamports: bigint): bigint {
+  const raw = (fdvLamports * LP_THRESHOLD_FDV_PCT) / 100n; // 10% of FDV
+  if (raw < LP_THRESHOLD_MIN_LAMPORTS) return LP_THRESHOLD_MIN_LAMPORTS;
+  if (raw > LP_THRESHOLD_MAX_LAMPORTS) return LP_THRESHOLD_MAX_LAMPORTS;
+  return raw;
+}
+
+/** Convenience: derive the FDV-based threshold straight from the IPO price per share. */
+export function lpThresholdFromPricePerShare(pricePerShareLamports: bigint): bigint {
+  const TOTAL_SUPPLY = 1_000_000_000n;
+  return computeLpThresholdLamports(pricePerShareLamports * TOTAL_SUPPLY);
+}

@@ -84,7 +84,7 @@ pub enum MarketError {
     #[msg("AMM must be live before providing liquidity")]
     LpAmmNotLive,
 
-    #[msg("Deposit amount is below the minimum (0.1 SOL)")]
+    #[msg("Deposit amount is below the minimum (1 SOL)")]
     LpDepositTooSmall,
 
     #[msg("Position is still locked — 7-day withdrawal lock has not expired")]
@@ -101,4 +101,10 @@ pub enum MarketError {
 
     #[msg("Caller does not hold the LP NFT for this position")]
     LpNotNftOwner,
+
+    #[msg("LP threshold must be 0 (default) or between LP_THRESHOLD_MIN and LP_THRESHOLD_MAX")]
+    LpThresholdOutOfRange,
+
+    #[msg("LP threshold cannot be changed after the first liquidity position exists")]
+    LpThresholdLocked,
 }

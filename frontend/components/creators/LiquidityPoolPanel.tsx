@@ -20,6 +20,8 @@ interface VaultState {
   totalLpFeesEver: string;
   totalWeightInPool: string;
   lpCount: number;
+  lpThresholdLam?: string;        // per-pool inflection point (lamports); falls back to 40 SOL
+  lpThresholdIsDefault?: boolean; // true when pool uses the 40 SOL default
 }
 
 interface LpPosition {
@@ -155,18 +157,28 @@ function SolGauge({ lpPct }: { lpPct: number }) {
 function WeightCurveLuxe({
   nextLValue,
   depositSol,
+  thresholdSol,
 }: {
   nextLValue: string;
   depositSol: number;
+  thresholdSol: number;
 }) {
   const W = 560;
   const H = 110;
-  const maxX = 80;
+  // Inflection point T (peak) sits at the pool's threshold; axis spans 0 → 2T.
+  const T = thresholdSol > 0 ? thresholdSol : 40;
+  const maxX = T * 2;
+  // B_scaled in SOL² units = T² × 5 / 32 (matches the on-chain derivation).
+  const bScaled = (T * T * 5) / 32;
 
   const f = (xSol: number) => {
-    const p = 40 - xSol;
-    return 1.09 + p / Math.sqrt(p * p + 250);
+    const p = T - xSol;
+    return 1.09 + p / Math.sqrt(p * p + bScaled);
   };
+
+  // Compact axis label formatter (e.g. 40, 200, 1.5k).
+  const fmtX = (v: number) =>
+    v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : `${Math.round(v)}`;
 
   const points: string[] = [];
   for (let i = 0; i <= 120; i++) {
@@ -238,8 +250,8 @@ function WeightCurveLuxe({
 
       {/* axis labels */}
       <text x="6" y={H - 2} fontSize="9" fill="rgba(255,255,255,0.32)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>0 SOL</text>
-      <text x={W * 0.5 - 22} y={H - 2} fontSize="9" fill="rgba(210,255,58,0.5)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>40 PEAK</text>
-      <text x={W - 38} y={H - 2} fontSize="9" fill="rgba(255,255,255,0.32)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>80 SOL</text>
+      <text x={W * 0.5 - 22} y={H - 2} fontSize="9" fill="rgba(210,255,58,0.5)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>{fmtX(T)} PEAK</text>
+      <text x={W - 38} y={H - 2} fontSize="9" fill="rgba(255,255,255,0.32)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.08em" }}>{fmtX(maxX)} SOL</text>
 
       {/* multiplier hints */}
       <text x={6} y="12" fontSize="9" fill="rgba(210,255,58,0.6)" fontFamily="ui-monospace, monospace" style={{ letterSpacing: "0.06em" }}>2.02×</text>
@@ -374,9 +386,14 @@ export default function LiquidityPoolPanel({
   const solInput = parseFloat(depositSol) || 0;
   const isValidDeposit = solInput >= LP_MIN_DEPOSIT_SOL;
 
+  // Per-pool inflection point (SOL). Backend returns the effective value already
+  // (40 SOL default when the pool's lp_threshold_lam == 0).
+  const thresholdSol = vault?.lpThresholdLam ? lamportsToSol(vault.lpThresholdLam) : 40;
+  const bScaledEst = (thresholdSol * thresholdSol * 5) / 32;
+
   const estimatedWeight =
     isValidDeposit
-      ? ((solInput * 1.09 + (40 - solInput / 2) / Math.sqrt((40 - solInput / 2) ** 2 + 250)) * 1e9).toFixed(0)
+      ? ((solInput * 1.09 + (thresholdSol - solInput / 2) / Math.sqrt((thresholdSol - solInput / 2) ** 2 + bScaledEst)) * 1e9).toFixed(0)
       : "0";
 
   // Ranking: sort by fixedWeight desc → biggest share first.
@@ -439,10 +456,10 @@ export default function LiquidityPoolPanel({
   const lpPct = realSol > 0 ? lpSol / realSol : 0;
 
   const QUICK_AMOUNTS = [
-    { label: "0.25", value: "0.25" },
-    { label: "0.5",  value: "0.5"  },
-    { label: "0.75", value: "0.75" },
-    { label: "1 SOL", value: "1"   },
+    { label: "2.5",  value: "2.5" },
+    { label: "5",    value: "5"   },
+    { label: "7.5",  value: "7.5" },
+    { label: "10 SOL", value: "10" },
   ] as const;
 
   // ── Position summary numbers for "deposit new" preview ────────────────
@@ -572,7 +589,7 @@ export default function LiquidityPoolPanel({
               </span>
             </div>
             <div className="rounded-lg overflow-hidden" style={{ background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.04)" }}>
-              <WeightCurveLuxe nextLValue={vault?.nextLValue ?? "0"} depositSol={solInput} />
+              <WeightCurveLuxe nextLValue={vault?.nextLValue ?? "0"} depositSol={solInput} thresholdSol={thresholdSol} />
             </div>
             {vault && (
               <div className="flex items-center justify-between mt-2">
@@ -761,7 +778,7 @@ export default function LiquidityPoolPanel({
                   onChange={(e) => setDepositSol(e.target.value)}
                   placeholder="0.00"
                   min={LP_MIN_DEPOSIT_SOL}
-                  step="0.1"
+                  step="0.5"
                   className="flex-1 bg-transparent font-mono text-xl outline-none"
                   style={{ color: "var(--ink-0, #f2f4f7)", letterSpacing: "-0.02em" }}
                 />

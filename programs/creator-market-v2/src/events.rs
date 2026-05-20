@@ -67,3 +67,10 @@ pub struct LpWithdrawEvent {
     pub fees_auto_claimed: u64,
     pub timestamp: i64,
 }
+
+#[event]
+pub struct LpThresholdSetEvent {
+    pub pool_state: Pubkey,
+    pub threshold_lam: u64,
+    pub timestamp: i64,
+}

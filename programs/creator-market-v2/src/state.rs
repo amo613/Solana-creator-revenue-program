@@ -93,10 +93,15 @@ pub struct LpVaultState {
     pub lp_fee_bps: u16,              // 2
     pub lp_count: u32,                // 4
     pub bump: u8,                     // 1
-    pub _padding: [u8; 41],           // 41
+    // Per-pool inflection point for the weight curve (lamports).
+    // 0 = sentinel → calc_weight falls back to LP_THRESHOLD_DEFAULT_LAM (40 SOL).
+    // Placed in the former padding region so pre-existing zero-padded accounts
+    // deserialize with lp_threshold_lam=0 → identical behavior to before.
+    pub lp_threshold_lam: u64,        // 8  — was first 8 bytes of old _padding
+    pub _padding: [u8; 33],           // 33 — was 41, now 41-8
 }
 // Seeds: [LP_VAULT_SEED, pool_state.key()]
-// Space: 8 + 32+8+8+8+16+2+4+1+41 = 128
+// Space: 8 + 32+8+8+8+16+2+4+1+8+33 = 128 (unchanged — no realloc)
 
 impl LpVaultState {
     pub const LEN: usize = 8   // discriminator
@@ -108,7 +113,8 @@ impl LpVaultState {
         + 2   // lp_fee_bps
         + 4   // lp_count
         + 1   // bump
-        + 41; // padding
+        + 8   // lp_threshold_lam
+        + 33; // padding (total = 128, same as before)
 }
 
 #[account]

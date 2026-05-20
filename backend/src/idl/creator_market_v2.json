@@ -1128,6 +1128,114 @@
       ]
     },
     {
+      "name": "set_lp_threshold",
+      "docs": [
+        "Admin-only. Sets the per-pool LP weight-curve inflection point (lamports).",
+        "Must be called before the first LP deposit; locked thereafter."
+      ],
+      "discriminator": [
+        11,
+        93,
+        162,
+        3,
+        61,
+        23,
+        225,
+        127
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "lp_vault_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  112,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "threshold_lam",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "update_params",
       "discriminator": [
         108,
@@ -1440,6 +1548,19 @@
       ]
     },
     {
+      "name": "LpThresholdSetEvent",
+      "discriminator": [
+        72,
+        186,
+        40,
+        13,
+        187,
+        247,
+        89,
+        169
+      ]
+    },
+    {
       "name": "LpWithdrawEvent",
       "discriminator": [
         30,
@@ -1631,7 +1752,7 @@
     {
       "code": 6027,
       "name": "LpDepositTooSmall",
-      "msg": "Deposit amount is below the minimum (0.1 SOL)"
+      "msg": "Deposit amount is below the minimum (1 SOL)"
     },
     {
       "code": 6028,
@@ -1657,6 +1778,16 @@
       "code": 6032,
       "name": "LpNotNftOwner",
       "msg": "Caller does not hold the LP NFT for this position"
+    },
+    {
+      "code": 6033,
+      "name": "LpThresholdOutOfRange",
+      "msg": "LP threshold must be 0 (default) or between LP_THRESHOLD_MIN and LP_THRESHOLD_MAX"
+    },
+    {
+      "code": 6034,
+      "name": "LpThresholdLocked",
+      "msg": "LP threshold cannot be changed after the first liquidity position exists"
     }
   ],
   "types": [
@@ -1929,6 +2060,26 @@
       }
     },
     {
+      "name": "LpThresholdSetEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool_state",
+            "type": "pubkey"
+          },
+          {
+            "name": "threshold_lam",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "LpVaultState",
       "type": {
         "kind": "struct",
@@ -1966,11 +2117,15 @@
             "type": "u8"
           },
           {
+            "name": "lp_threshold_lam",
+            "type": "u64"
+          },
+          {
             "name": "_padding",
             "type": {
               "array": [
                 "u8",
-                41
+                33
               ]
             }
           }
