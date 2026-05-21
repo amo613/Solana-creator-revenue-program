@@ -26,6 +26,11 @@ export async function leaderboardRoutes(app: FastifyInstance) {
         category: true,
         tokenMint: true,
         valuationUsd: true,
+        retentionTier: true,
+        dividendStreak: true,
+        consecutiveDefaults: true,
+        lastDefaultAt: true,
+        feeAutoRouteEnabled: true,
       },
     });
 
@@ -94,6 +99,12 @@ export async function leaderboardRoutes(app: FastifyInstance) {
         tradeCount: vol?.trades ?? 0,
         holders: mint ? (holderCountByMint.get(mint) ?? 0) : 0,
         dividendsPaidUsdc: dividendsByCreatorId.get(c.id)?.toString() ?? "0",
+        // Trust signals (New-Distribution)
+        retentionTier: c.retentionTier,
+        dividendStreak: c.dividendStreak,
+        consecutiveDefaults: c.consecutiveDefaults,
+        lastDefaultAt: c.lastDefaultAt ? c.lastDefaultAt.toISOString() : null,
+        feeAutoRouteEnabled: c.feeAutoRouteEnabled,
       };
     });
 

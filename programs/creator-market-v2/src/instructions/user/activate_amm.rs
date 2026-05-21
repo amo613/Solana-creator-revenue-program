@@ -66,8 +66,12 @@ pub fn handler(ctx: Context<ActivateAmm>) -> Result<()> {
     let rent_exempt_min = rent.minimum_balance(pool_data_len);
     let pool_lamports = ctx.accounts.pool_state.to_account_info().lamports();
 
+    // Retained IPO escrow physically sits in pool_state too — it must NOT count as AMM liquidity.
+    let retained_ipo = ctx.accounts.pool_state.retained_ipo_lamports;
     let sol_liquidity = pool_lamports
         .checked_sub(rent_exempt_min)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_sub(retained_ipo)
         .ok_or(MarketError::MathOverflow)?;
 
     // Snapshot presale price before mutable borrow of pool_state.

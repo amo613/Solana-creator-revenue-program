@@ -298,13 +298,16 @@ export async function calculateAndSetPrice(creatorId: string) {
   );
 }
 
-export async function launchIpo(creatorId: string, durationSeconds?: number) {
+export async function launchIpo(
+  creatorId: string,
+  opts?: { durationSeconds?: number; retentionTier?: "high" | "none" }
+) {
+  const body: Record<string, unknown> = {};
+  if (opts?.durationSeconds != null) body.durationSeconds = opts.durationSeconds;
+  if (opts?.retentionTier) body.retentionTier = opts.retentionTier;
   return fetchAPI<{ success: boolean; creator: Creator; poolStatePda?: string }>(
     `/api/creators/${creatorId}/launch-ipo`,
-    {
-      method: "POST",
-      body: JSON.stringify(durationSeconds != null ? { durationSeconds } : {}),
-    }
+    { method: "POST", body: JSON.stringify(body) }
   );
 }
 

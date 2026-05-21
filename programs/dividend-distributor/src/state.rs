@@ -35,6 +35,9 @@ pub struct DividendDistributor {
     pub payout_pct: u8,
     pub is_funded: bool,
     pub bump: u8,
+    /// 0 = creator-funded USDC (default), 1 = default-funded SOL (wSOL).
+    /// Existing accounts read 0 from zero-padding → unchanged behaviour.
+    pub funding_source: u8,
 }
 
 impl DividendDistributor {
@@ -57,7 +60,8 @@ impl DividendDistributor {
         + 1   // payout_pct
         + 1   // is_funded
         + 1   // bump
-        + 64; // padding
+        + 1   // funding_source
+        + 63; // padding (was 64; total unchanged → no realloc for existing accounts)
 }
 
 #[account]

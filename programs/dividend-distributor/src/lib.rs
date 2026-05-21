@@ -13,6 +13,8 @@ pub use instructions::new_distributor::*;
 pub use instructions::fund_distributor::*;
 pub use instructions::claim::*;
 pub use instructions::reclaim_expired::*;
+pub use instructions::repurpose_to_default::*;
+pub use instructions::mark_funded::*;
 
 #[program]
 pub mod dividend_distributor {
@@ -22,6 +24,7 @@ pub mod dividend_distributor {
         instructions::initialize_config::handler(ctx)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new_distributor(
         ctx: Context<NewDistributor>,
         root: [u8; 32],
@@ -33,6 +36,7 @@ pub mod dividend_distributor {
         period_end: i64,
         verified_revenue_usdc: u64,
         payout_pct: u8,
+        funding_source: u8,
     ) -> Result<()> {
         instructions::new_distributor::handler(
             ctx,
@@ -45,11 +49,28 @@ pub mod dividend_distributor {
             period_end,
             verified_revenue_usdc,
             payout_pct,
+            funding_source,
         )
     }
 
     pub fn fund_distributor(ctx: Context<FundDistributor>) -> Result<()> {
         instructions::fund_distributor::handler(ctx)
+    }
+
+    /// Repurpose an unfunded creator-USDC distributor into a default-funded wSOL one
+    /// (same canonical PDA). See instructions/repurpose_to_default.rs.
+    pub fn repurpose_to_default(
+        ctx: Context<RepurposeToDefault>,
+        new_root: [u8; 32],
+        new_max: u64,
+        new_max_nodes: u64,
+    ) -> Result<()> {
+        instructions::repurpose_to_default::handler(ctx, new_root, new_max, new_max_nodes)
+    }
+
+    /// Open the claim window for a default (wSOL) distributor once its vault is funded.
+    pub fn mark_funded(ctx: Context<MarkFunded>) -> Result<()> {
+        instructions::mark_funded::handler(ctx)
     }
 
     pub fn claim(

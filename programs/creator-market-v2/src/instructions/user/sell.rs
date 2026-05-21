@@ -116,6 +116,7 @@ pub fn handler<'info>(
     let mint_key = ctx.accounts.pool_state.mint;
     let pool_bump = ctx.accounts.pool_state.bump;
     let old_creator_rev = ctx.accounts.pool_state.creator_revenue_accumulated;
+    let old_fee_escrow = ctx.accounts.pool_state.creator_fee_escrow_lamports;
     let old_lp_fees = ctx.accounts.pool_state.lp_fees_claimable;
     let old_acc = ctx.accounts.pool_state.reward_per_weight_acc;
     let fee_bps = ctx.accounts.global_config.fee_basis_points;
@@ -168,7 +169,8 @@ pub fn handler<'info>(
         TOKEN_DECIMAL,
     )?;
 
-    // SOL out: pool_state PDA → user and fee recipients (lp_fee stays in pool)
+    // SOL out: pool_state PDA → user and platform. A1: creator_fee stays in the pool (escrow),
+    // lp_fee stays in the pool. Only the user payout and the platform fee leave.
     let pool_seeds: &[&[&[u8]]] = &[&[POOL_STATE_SEED, mint_key.as_ref(), &[pool_bump]]];
 
     sol_transfer_with_signer(
@@ -184,13 +186,6 @@ pub fn handler<'info>(
         &ctx.accounts.system_program.to_account_info(),
         pool_seeds,
         platform_fee,
-    )?;
-    sol_transfer_with_signer(
-        &ctx.accounts.pool_state.to_account_info(),
-        &ctx.accounts.creator_wallet,
-        &ctx.accounts.system_program.to_account_info(),
-        pool_seeds,
-        creator_fee,
     )?;
 
     // LP accumulator update — uses LP_PRECISION=10^12 for maximum fee precision
@@ -224,6 +219,11 @@ pub fn handler<'info>(
         }
     };
     pool.creator_revenue_accumulated = old_creator_rev
+        .checked_add(creator_fee)
+        .ok_or(MarketError::MathOverflow)?;
+    // A1: creator fee accrues in-pool (real_sol_reserves math is intentionally unchanged —
+    // creator_fee was never part of reserves; it now sits in the escrow bucket instead of leaving).
+    pool.creator_fee_escrow_lamports = old_fee_escrow
         .checked_add(creator_fee)
         .ok_or(MarketError::MathOverflow)?;
     pool.lp_fees_claimable = new_lp_fees;

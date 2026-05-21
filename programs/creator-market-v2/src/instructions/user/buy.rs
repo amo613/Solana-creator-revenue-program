@@ -118,6 +118,7 @@ pub fn handler<'info>(
     let mint_key = ctx.accounts.pool_state.mint;
     let pool_bump = ctx.accounts.pool_state.bump;
     let old_creator_rev = ctx.accounts.pool_state.creator_revenue_accumulated;
+    let old_fee_escrow = ctx.accounts.pool_state.creator_fee_escrow_lamports;
     let old_lp_fees = ctx.accounts.pool_state.lp_fees_claimable;
     let old_acc = ctx.accounts.pool_state.reward_per_weight_acc;
     let fee_bps = ctx.accounts.global_config.fee_basis_points;
@@ -151,24 +152,24 @@ pub fn handler<'info>(
         .checked_sub(creator_fee)
         .ok_or(MarketError::MathOverflow)?;
 
-    // SOL in: user → pool_state PDA (net + lp_fee stays in pool) and fee recipients
+    // SOL in: user → pool_state PDA (net + lp_fee + creator_fee). A1: the creator's 30% fee is
+    // NO LONGER paid to creator_wallet — it stays in the pool (tracked by creator_fee_escrow_lamports)
+    // and is released on dividend payment or swept to holders on default. Only the platform fee leaves.
     sol_transfer_from_user(
         &ctx.accounts.user,
         &ctx.accounts.pool_state.to_account_info(),
         &ctx.accounts.system_program.to_account_info(),
-        sol_after_fee.checked_add(lp_fee).ok_or(MarketError::MathOverflow)?,
+        sol_after_fee
+            .checked_add(lp_fee)
+            .ok_or(MarketError::MathOverflow)?
+            .checked_add(creator_fee)
+            .ok_or(MarketError::MathOverflow)?,
     )?;
     sol_transfer_from_user(
         &ctx.accounts.user,
         &ctx.accounts.fee_recipient,
         &ctx.accounts.system_program.to_account_info(),
         platform_fee,
-    )?;
-    sol_transfer_from_user(
-        &ctx.accounts.user,
-        &ctx.accounts.creator_wallet,
-        &ctx.accounts.system_program.to_account_info(),
-        creator_fee,
     )?;
 
     // Tokens out: pool_vault → user (signed by pool_state PDA)
@@ -212,6 +213,10 @@ pub fn handler<'info>(
         .ok_or(MarketError::MathOverflow)?;
     pool.real_token_reserves = r_tok.checked_sub(tokens_out).ok_or(MarketError::MathOverflow)?;
     pool.creator_revenue_accumulated = old_creator_rev
+        .checked_add(creator_fee)
+        .ok_or(MarketError::MathOverflow)?;
+    // A1: the creator fee now accrues in-pool as a real, releasable/sweepable balance.
+    pool.creator_fee_escrow_lamports = old_fee_escrow
         .checked_add(creator_fee)
         .ok_or(MarketError::MathOverflow)?;
     pool.lp_fees_claimable = new_lp_fees;

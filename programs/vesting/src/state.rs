@@ -3,6 +3,7 @@ use anchor_lang::prelude::*;
 pub const VESTING_CONFIG_SEED: &[u8] = b"vesting_config";
 pub const VESTING_ACCOUNT_SEED: &[u8] = b"vesting";
 pub const VESTING_RELEASE_SEED: &[u8] = b"vesting_release";
+pub const VESTING_BURN_SEED: &[u8] = b"vesting_burn";
 
 /// Global config for the vesting program. Initialized once by admin.
 #[account]
@@ -35,6 +36,9 @@ pub struct VestingAccount {
     /// BPS of total_locked_amount released per funded dividend round (default: 500 = 5%).
     pub tranche_bps: u16,
     pub bump: u8,
+    /// Cumulative tokens BURNED on default (released + burned never exceeds total_locked).
+    /// Existing accounts read 0 from zero-padding → unchanged.
+    pub burned_amount: u64,
 }
 
 impl VestingAccount {
@@ -46,7 +50,8 @@ impl VestingAccount {
         + 8   // released_amount
         + 2   // tranche_bps
         + 1   // bump
-        + 41; // padding
+        + 8   // burned_amount
+        + 33; // padding (was 41; total unchanged → no realloc)
 }
 
 /// Created once per funded dividend round to provide replay protection.
@@ -73,6 +78,28 @@ impl VestingRelease {
         + 1   // round
         + 2   // year
         + 8   // released_at
+        + 8   // amount
+        + 1   // bump
+        + 12; // padding
+}
+
+/// Created once per burned round (default path) for replay protection. Mirrors VestingRelease.
+#[account]
+pub struct VestingBurn {
+    pub vesting_account: Pubkey,
+    pub round: u8,
+    pub year: u16,
+    pub burned_at: i64,
+    pub amount: u64,
+    pub bump: u8,
+}
+
+impl VestingBurn {
+    pub const LEN: usize = 8  // discriminator
+        + 32  // vesting_account
+        + 1   // round
+        + 2   // year
+        + 8   // burned_at
         + 8   // amount
         + 1   // bump
         + 12; // padding

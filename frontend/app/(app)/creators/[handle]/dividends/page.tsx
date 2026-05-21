@@ -11,6 +11,8 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountInstruction,
+  createCloseAccountInstruction,
+  NATIVE_MINT,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
 import { useCreator, useDividends } from "@/lib/hooks";
@@ -108,18 +110,26 @@ export default function DividendsPage({
 
       const ix = new TransactionInstruction({ keys, programId, data });
 
-      const toAccount = getAssociatedTokenAddressSync(USDC_MINT, publicKey, false, TOKEN_PROGRAM_ID);
-      const createAtaIxs: TransactionInstruction[] = [];
-      if (toAccount) {
-        const info = await connection.getAccountInfo(toAccount);
-        if (!info) {
-          createAtaIxs.push(
-            createAssociatedTokenAccountInstruction(publicKey, toAccount, publicKey, USDC_MINT, TOKEN_PROGRAM_ID)
-          );
-        }
+      // Default (creator-didn't-pay) rounds pay out in wSOL; normal rounds in USDC.
+      const isSolRound = round.currency === "SOL";
+      const payoutMint = isSolRound ? NATIVE_MINT : USDC_MINT;
+
+      const toAccount = getAssociatedTokenAddressSync(payoutMint, publicKey, false, TOKEN_PROGRAM_ID);
+      const preIxs: TransactionInstruction[] = [];
+      const info = await connection.getAccountInfo(toAccount);
+      if (!info) {
+        preIxs.push(
+          createAssociatedTokenAccountInstruction(publicKey, toAccount, publicKey, payoutMint, TOKEN_PROGRAM_ID)
+        );
       }
 
-      const tx = new Transaction().add(...createAtaIxs, ix);
+      const postIxs: TransactionInstruction[] = [];
+      // Unwrap: closing the wSOL ATA returns the claimed wrapped SOL as native SOL.
+      if (isSolRound) {
+        postIxs.push(createCloseAccountInstruction(toAccount, publicKey, publicKey));
+      }
+
+      const tx = new Transaction().add(...preIxs, ix, ...postIxs);
       const sig = await wallet.sendTransaction(tx, connection, {
         skipPreflight: false,
         preflightCommitment: "confirmed",
@@ -132,7 +142,15 @@ export default function DividendsPage({
       setProofData((prev) => ({ ...prev, [roundId]: { ...(prev[roundId] || {}), claimed: true } }));
       mutateDividends?.();
       const claimAmt = proofData[roundId]?.amount;
-      triggerEffect("dividend", claimAmt ? `🎉 ${formatUSDC(claimAmt)} USDC claimed!` : "🎉 Dividend claimed!", sig);
+      triggerEffect(
+        "dividend",
+        isSolRound
+          ? "🎉 Dividend claimed in SOL!"
+          : claimAmt
+            ? `🎉 ${formatUSDC(claimAmt)} USDC claimed!`
+            : "🎉 Dividend claimed!",
+        sig
+      );
     } catch (err: any) {
       const msg = err?.message ?? String(err);
       setActionError(`Claim failed: ${msg}`);
@@ -271,9 +289,10 @@ export default function DividendsPage({
     ? fundedRounds.reduce((s: number, r: any) => s + (r.payoutPct ?? 0), 0) / fundedRounds.length
     : null;
 
-  // Filter rounds for tab
+  // Filter rounds for tab. DEFAULTED rounds are funded in wSOL and claimable like FUNDED ones.
+  const isClaimableStatus = (s: string) => s === "FUNDED" || s === "DEFAULTED";
   const filteredRounds = rounds.filter((r: any) => {
-    if (filterTab === "claimable") return r.status === "FUNDED" && !proofData[r.id]?.claimed;
+    if (filterTab === "claimable") return isClaimableStatus(r.status) && !proofData[r.id]?.claimed;
     if (filterTab === "claimed") return r.status === "CLAIM_EXPIRED" || proofData[r.id]?.claimed === true;
     return true;
   });
@@ -470,12 +489,12 @@ export default function DividendsPage({
               }
             >
               {t.label}
-              {t.id === "claimable" && rounds.filter((r: any) => r.status === "FUNDED").length > 0 && (
+              {t.id === "claimable" && rounds.filter((r: any) => isClaimableStatus(r.status)).length > 0 && (
                 <span
                   className="ml-1.5 px-1 py-0.5 rounded text-[8px]"
                   style={{ background: filterTab === t.id ? "rgba(7,8,10,0.3)" : "rgba(210,255,58,0.15)", color: filterTab === t.id ? "#07080a" : "var(--lime)" }}
                 >
-                  {rounds.filter((r: any) => r.status === "FUNDED").length}
+                  {rounds.filter((r: any) => isClaimableStatus(r.status)).length}
                 </span>
               )}
             </button>
@@ -571,11 +590,14 @@ export default function DividendsPage({
                     {round.status === "FUNDED" && (
                       <span className="text-xs font-bold" style={{ color: "var(--up)" }}>✓ Funded — holders can claim</span>
                     )}
+                    {round.status === "DEFAULTED" && (
+                      <span className="text-xs font-bold" style={{ color: "#fbbf24" }}>⚠ Creator did not pay — dividend paid in SOL instead of USDC</span>
+                    )}
                   </div>
                 )}
 
                 {/* Investor claim section */}
-                {publicKey && !isCreator && round.status === "FUNDED" && (
+                {publicKey && !isCreator && isClaimableStatus(round.status) && (
                   <div className="px-5 py-3.5 border-t" style={{ borderColor: "var(--line-1)", background: "rgba(210,255,58,0.02)" }}>
                     {!proofData[round.id] ? (
                       <button
@@ -592,7 +614,9 @@ export default function DividendsPage({
                         <div>
                           <span className="text-[10px] font-bold uppercase tracking-widest mr-2" style={{ color: "var(--ink-3)" }}>Your claim</span>
                           <span className="text-base font-black font-mono" style={{ color: "var(--lime)" }}>
-                            {formatUSDC(proofData[round.id].amount)}
+                            {round.currency === "SOL"
+                              ? `${(Number(proofData[round.id].amount) / 1e9).toFixed(4)} SOL`
+                              : formatUSDC(proofData[round.id].amount)}
                           </span>
                         </div>
                         {proofData[round.id].claimed ? (
@@ -609,7 +633,7 @@ export default function DividendsPage({
                             className="px-4 py-2 rounded-lg text-xs font-bold transition-all disabled:opacity-40"
                             style={{ background: "var(--lime)", color: "#07080a" }}
                           >
-                            {claiming === round.id ? "Claiming…" : "Claim USDC"}
+                            {claiming === round.id ? "Claiming…" : round.currency === "SOL" ? "Claim SOL" : "Claim USDC"}
                           </button>
                         )}
                       </div>

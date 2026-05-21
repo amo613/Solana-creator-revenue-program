@@ -302,15 +302,21 @@ export async function createDividendDistributor(params: {
   totalPayoutUsdc: bigint;
   maxNumNodes: number;
   merkleRootHex: string;
+  /** Payout mint. Defaults to USDC. Pass wSOL for default (creator-didn't-pay) rounds. */
+  mint?: string;
+  /** 0 = creator-USDC (default), 1 = default-SOL/wSOL. */
+  fundingSource?: number;
 }): Promise<{ distributorPda: string; tx: string }> {
   const provider = getProvider();
+  const connection = provider.connection;
   const program = getDividendDistributorProgram(provider);
   const admin = getAdminKeypair();
 
   const creatorMintPk = new PublicKey(params.creatorMint);
   const creatorWalletPk = new PublicKey(params.creatorWallet);
 
-  const usdcMintPk = getUsdcMint();
+  const payoutMintPk = params.mint ? new PublicKey(params.mint) : getUsdcMint();
+  const fundingSource = params.fundingSource ?? 0;
 
   const yearBuf = Buffer.alloc(2);
   yearBuf.writeUInt16LE(params.year);
@@ -333,17 +339,50 @@ export async function createDividendDistributor(params: {
   const periodStartSec = Math.floor(params.periodStart.getTime() / 1000);
   const periodEndSec = Math.floor(params.periodEnd.getTime() / 1000);
 
-  // Check if the PDA already exists on-chain (from a previous failed attempt)
-  const existingAccount = await provider.connection.getAccountInfo(distributorPda);
+  const existingAccount = await connection.getAccountInfo(distributorPda);
 
   let txSig: string;
   if (existingAccount) {
-    logger.info(
-      `[Solana] Distributor PDA ${distributorPda.toBase58()} already exists on-chain, reusing it`
-    );
-    txSig = "reused-existing-pda";
+    // Finding-1: a distributor already exists at the canonical PDA. Branch on its state
+    // instead of silently reusing it (which would leave a USDC mint on a default round).
+    const acct = await (program.account as any).dividendDistributor.fetch(distributorPda);
+    const alreadyFunded = (acct.isFunded ?? acct.is_funded ?? false) as boolean;
+    const existingSource = Number(acct.fundingSource ?? acct.funding_source ?? 0);
+
+    if (alreadyFunded) {
+      throw new Error(
+        `Distributor for round ${params.round}/${params.year} is already funded — cannot (re)create`
+      );
+    }
+
+    if (fundingSource === 1 && existingSource === 0) {
+      // Unfunded USDC distributor (round was /prepared) → repurpose it to a wSOL default distributor.
+      const ix = await (program.methods as any)
+        .repurposeToDefault(
+          Array.from(merkleRootBuf),
+          new BN(params.totalPayoutUsdc.toString()),
+          new BN(params.maxNumNodes)
+        )
+        .accounts({
+          admin: admin.publicKey,
+          config: getDdConfigPda(program.programId),
+          distributor: distributorPda,
+          newMint: payoutMintPk,
+        })
+        .instruction();
+      const txObj = new Transaction();
+      txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+      txObj.add(ix);
+      txSig = await sendAndConfirmPolling(connection, txObj, [admin], "repurposeToDefault");
+      logger.info(`[Solana] repurpose_to_default TX: ${txSig}`);
+    } else {
+      logger.info(
+        `[Solana] Distributor PDA ${distributorPda.toBase58()} already exists (source=${existingSource}), reusing`
+      );
+      txSig = "reused-existing-pda";
+    }
   } else {
-    txSig = await program.methods
+    const ix = await (program.methods as any)
       .newDistributor(
         Array.from(merkleRootBuf),
         new BN(params.totalPayoutUsdc.toString()),
@@ -353,49 +392,53 @@ export async function createDividendDistributor(params: {
         new BN(periodStartSec),
         new BN(periodEndSec),
         new BN(params.verifiedRevenueUsdc.toString()),
-        params.payoutPct
+        params.payoutPct,
+        fundingSource
       )
       .accounts({
         admin: admin.publicKey,
         config: getDdConfigPda(program.programId),
         creatorWallet: creatorWalletPk,
         creatorMint: creatorMintPk,
-        usdcMint: usdcMintPk,
+        usdcMint: payoutMintPk,
         distributor: distributorPda,
         systemProgram: SystemProgram.programId,
       })
-      .rpc();
-
+      .instruction();
+    const txObj = new Transaction();
+    txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+    txObj.add(ix);
+    txSig = await sendAndConfirmPolling(connection, txObj, [admin], "newDistributor");
     logger.info(`[Solana] new_distributor TX: ${txSig}`);
   }
 
-  // Ensure the USDC vault ATA exists (idempotent — skip if already created)
-  const vaultUsdcAta = getAssociatedTokenAddressSync(
-    usdcMintPk,
+  // Ensure the payout-mint vault ATA (USDC or wSOL — both on the regular SPL Token program).
+  const vaultAta = getAssociatedTokenAddressSync(
+    payoutMintPk,
     distributorPda,
     true,
     TOKEN_PROGRAM_ID
   );
 
-  const vaultAccount = await provider.connection.getAccountInfo(vaultUsdcAta);
+  const vaultAccount = await connection.getAccountInfo(vaultAta);
   if (!vaultAccount) {
     const vaultIx = createAssociatedTokenAccountInstruction(
       admin.publicKey,
-      vaultUsdcAta,
+      vaultAta,
       distributorPda,
-      usdcMintPk,
+      payoutMintPk,
       TOKEN_PROGRAM_ID
     );
-    const tx = new Transaction().add(vaultIx);
-    await provider.sendAndConfirm(tx);
+    const txObj = new Transaction();
+    txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+    txObj.add(vaultIx);
+    await sendAndConfirmPolling(connection, txObj, [admin], "createDistributorVaultAta");
     logger.info("[Solana] Created vault ATA for distributor");
   } else {
     logger.info("[Solana] Vault ATA already exists, skipping creation");
   }
 
-  logger.info(
-    `[Solana] Distributor ready: PDA ${distributorPda.toBase58()}`
-  );
+  logger.info(`[Solana] Distributor ready: PDA ${distributorPda.toBase58()}`);
 
   return {
     distributorPda: distributorPda.toBase58(),
@@ -408,6 +451,8 @@ export async function buildClaimInstruction(params: {
   claimant: string;
   amount: bigint;
   proofHex: string[];
+  /** Payout mint. Defaults to USDC; pass wSOL for default (SOL) rounds. */
+  mint?: string;
 }): Promise<{
   programId: string;
   keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[];
@@ -418,7 +463,8 @@ export async function buildClaimInstruction(params: {
 
   const distributorPk = new PublicKey(params.distributorPda);
   const claimantPk = new PublicKey(params.claimant);
-  const usdcMintPk = getUsdcMint();
+  // For default (SOL) rounds the payout mint is wSOL; otherwise USDC.
+  const usdcMintPk = params.mint ? new PublicKey(params.mint) : getUsdcMint();
 
   const vaultUsdcAta = getAssociatedTokenAddressSync(
     usdcMintPk,
@@ -532,19 +578,22 @@ export async function releaseVestingTranche(params: {
   year: number;
 }): Promise<string> {
   const provider = getProvider();
+  const connection = provider.connection;
   const program = getVestingProgram(provider);
-  const payer = provider.wallet.publicKey;
+  const admin = getAdminKeypair();
 
   const creatorPk = new PublicKey(params.creatorWallet);
   const mintPk = new PublicKey(params.creatorMint);
   const vestingAccountPk = new PublicKey(params.vestingAccountPda);
+
+  const yearLE = (() => { const b = Buffer.alloc(2); b.writeUInt16LE(params.year); return b; })();
 
   const [vestingReleasePda] = PublicKey.findProgramAddressSync(
     [
       Buffer.from("vesting_release"),
       vestingAccountPk.toBuffer(),
       Buffer.from([params.round]),
-      (() => { const b = Buffer.alloc(2); b.writeUInt16LE(params.year); return b; })(),
+      yearLE,
     ],
     program.programId
   );
@@ -552,6 +601,14 @@ export async function releaseVestingTranche(params: {
   const [vestingConfigPda] = PublicKey.findProgramAddressSync(
     [Buffer.from("vesting_config")],
     program.programId
+  );
+
+  // A4 gate: the vesting program now requires the dividend distributor for (mint, round, year)
+  // and only releases when it is funded by the creator in USDC (is_funded && funding_source == 0).
+  const ddProgramId = getDividendDistributorProgram(provider).programId;
+  const [distributorPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("dividend_distributor"), mintPk.toBuffer(), Buffer.from([params.round]), yearLE],
+    ddProgramId
   );
 
   const vault = getAssociatedTokenAddressSync(
@@ -568,10 +625,78 @@ export async function releaseVestingTranche(params: {
     TOKEN_2022_PROGRAM_ID
   );
 
-  const tx = await (program.methods as any)
+  const ix = await (program.methods as any)
     .releaseDividendTranche(params.round, params.year)
     .accounts({
-      admin: payer,
+      admin: admin.publicKey,
+      vestingConfig: vestingConfigPda,
+      vestingAccount: vestingAccountPk,
+      distributor: distributorPda,
+      vestingRelease: vestingReleasePda,
+      vault,
+      creatorTokenAccount,
+      mint: mintPk,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], "releaseVestingTranche");
+
+  logger.info(
+    "[Vesting] Released tranche for creator %s round=%d year=%d tx=%s",
+    params.creatorWallet,
+    params.round,
+    params.year,
+    tx
+  );
+
+  return tx;
+}
+
+/**
+ * Release a vesting tranche as a MILESTONE reward — NOT dividend-gated (no distributor account).
+ * Mirrors releaseVestingTranche but calls vesting.release_milestone_tranche. Milestones use
+ * year=0 as a dedicated namespace so they never collide with dividend rounds.
+ */
+export async function releaseMilestoneTranche(params: {
+  creatorWallet: string;
+  creatorMint: string;
+  vestingAccountPda: string;
+  round: number;
+  year: number;
+}): Promise<string> {
+  const provider = getProvider();
+  const connection = provider.connection;
+  const program = getVestingProgram(provider);
+  const admin = getAdminKeypair();
+
+  const creatorPk = new PublicKey(params.creatorWallet);
+  const mintPk = new PublicKey(params.creatorMint);
+  const vestingAccountPk = new PublicKey(params.vestingAccountPda);
+
+  const yearLE = (() => { const b = Buffer.alloc(2); b.writeUInt16LE(params.year); return b; })();
+
+  const [vestingReleasePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_release"), vestingAccountPk.toBuffer(), Buffer.from([params.round]), yearLE],
+    program.programId
+  );
+
+  const [vestingConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_config")],
+    program.programId
+  );
+
+  const vault = getAssociatedTokenAddressSync(mintPk, vestingAccountPk, true, TOKEN_2022_PROGRAM_ID);
+  const creatorTokenAccount = getAssociatedTokenAddressSync(mintPk, creatorPk, false, TOKEN_2022_PROGRAM_ID);
+
+  const ix = await (program.methods as any)
+    .releaseMilestoneTranche(params.round, params.year)
+    .accounts({
+      admin: admin.publicKey,
       vestingConfig: vestingConfigPda,
       vestingAccount: vestingAccountPk,
       vestingRelease: vestingReleasePda,
@@ -581,10 +706,15 @@ export async function releaseVestingTranche(params: {
       tokenProgram: TOKEN_2022_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     })
-    .rpc({ commitment: "confirmed" });
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], "releaseMilestoneTranche");
 
   logger.info(
-    "[Vesting] Released tranche for creator %s round=%d year=%d tx=%s",
+    "[Vesting] Released MILESTONE tranche for creator %s round=%d year=%d tx=%s",
     params.creatorWallet,
     params.round,
     params.year,
@@ -820,7 +950,8 @@ export async function setLpThreshold(
  */
 export async function endPresaleAndActivateAmmV2(
   creatorWalletAddress: string,
-  poolStatePda: string
+  poolStatePda: string,
+  retainedLamports: bigint = 0n
 ): Promise<{ endTx: string; activateTx: string }> {
   const provider = getProvider();
   const connection = provider.connection;
@@ -845,6 +976,7 @@ export async function endPresaleAndActivateAmmV2(
   const poolState = await (marketProgram.account as any).poolState.fetch(poolStatePk) as any;
   const mintPk = new PublicKey((poolState.mint as any).toBase58 ? (poolState.mint as any).toBase58() : poolState.mint);
   const alreadyComplete = poolState.presaleComplete ?? poolState.presale_complete ?? false;
+  const alreadyLive = poolState.ammLive ?? poolState.amm_live ?? false;
 
   // end_presale — skip if already done (e.g. TX landed but confirmation timed out previously)
   let endTx: string;
@@ -853,7 +985,7 @@ export async function endPresaleAndActivateAmmV2(
     endTx = "already_complete";
   } else {
     const endIx = await marketProgram.methods
-      .endPresale()
+      .endPresale(new BN(retainedLamports.toString()))
       .accounts({
         caller: admin.publicKey,
         globalConfig: globalConfigPda,
@@ -932,20 +1064,29 @@ export async function endPresaleAndActivateAmmV2(
     logger.warn(`[Solana] setLpThreshold skipped: ${err?.message}`);
   }
 
-  // activate_amm
-  const activateIx = await marketProgram.methods
-    .activateAmm()
-    .accounts({
-      caller: admin.publicKey,
-      poolState: poolStatePk,
-      poolVault,
-    })
-    .instruction();
-  const activateTxObj = new Transaction();
-  activateTxObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
-  activateTxObj.add(activateIx);
-  const activateTx = await sendAndConfirmPolling(connection, activateTxObj, [admin], "activateAmmV2");
-  logger.info(`[Solana] activateAmmV2 TX: ${activateTx}`);
+  // activate_amm — skip if already live. On a slow-devnet re-run the prior tick's TX may have
+  // landed on-chain (amm_live = true) even though its confirmation timed out; without this skip
+  // the re-run throws AmmAlreadyLive, the caller never reaches the DB update (status = LISTED +
+  // retainedIpoTotalLamports), and the creator gets stuck IPO_ACTIVE with retention unpersisted.
+  let activateTx: string;
+  if (alreadyLive) {
+    logger.info(`[Solana] activateAmmV2 already live for ${poolStatePda}, skipping`);
+    activateTx = "already_live";
+  } else {
+    const activateIx = await marketProgram.methods
+      .activateAmm()
+      .accounts({
+        caller: admin.publicKey,
+        poolState: poolStatePk,
+        poolVault,
+      })
+      .instruction();
+    const activateTxObj = new Transaction();
+    activateTxObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+    activateTxObj.add(activateIx);
+    activateTx = await sendAndConfirmPolling(connection, activateTxObj, [admin], "activateAmmV2");
+    logger.info(`[Solana] activateAmmV2 TX: ${activateTx}`);
+  }
 
   return { endTx, activateTx };
 }
@@ -1028,5 +1169,213 @@ export async function initializeGlobalV2(
     .rpc({ commitment: "confirmed" });
 
   logger.info(`[Solana] initializeGlobalV2 TX: ${tx}`);
+  return tx;
+}
+
+// ─── Dividend-enforcement (New-Distribution) ─────────────────────────────────
+
+export const WSOL_MINT = new PublicKey("So11111111111111111111111111111111111111112");
+
+function ddDistributorPda(
+  creatorMint: PublicKey,
+  round: number,
+  year: number,
+  ddProgramId: PublicKey
+): PublicKey {
+  const yearLE = Buffer.alloc(2);
+  yearLE.writeUInt16LE(year);
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("dividend_distributor"), creatorMint.toBuffer(), Buffer.from([round]), yearLE],
+    ddProgramId
+  );
+  return pda;
+}
+
+/**
+ * A2 + A4: on a paid USDC dividend round, release the creator's fee escrow (+ one IPO retention
+ * tranche) from pool_state to their wallet. creator-market-v2.release_creator_funds.
+ */
+export async function releaseCreatorFunds(params: {
+  creatorWallet: string;
+  creatorMint: string;
+  round: number;
+  year: number;
+  trancheLamports: bigint;
+}): Promise<string> {
+  const provider = getProvider();
+  const connection = provider.connection;
+  const marketProgram = getCreatorMarketV2Program(provider);
+  const admin = getAdminKeypair();
+
+  const mintPk = new PublicKey(params.creatorMint);
+  const creatorWalletPk = new PublicKey(params.creatorWallet);
+  const yearLE = Buffer.alloc(2);
+  yearLE.writeUInt16LE(params.year);
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    marketProgram.programId
+  );
+  const [poolStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool_state_v2"), mintPk.toBuffer()],
+    marketProgram.programId
+  );
+  const [releaseRecordPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("creator_release_v2"), mintPk.toBuffer(), Buffer.from([params.round]), yearLE],
+    marketProgram.programId
+  );
+  const ddProgramId = getDividendDistributorProgram(provider).programId;
+  const distributorPda = ddDistributorPda(mintPk, params.round, params.year, ddProgramId);
+
+  const ix = await (marketProgram.methods as any)
+    .releaseCreatorFunds(params.round, params.year, new BN(params.trancheLamports.toString()))
+    .accounts({
+      caller: admin.publicKey,
+      globalConfig: globalConfigPda,
+      poolState: poolStatePda,
+      creatorWallet: creatorWalletPk,
+      distributor: distributorPda,
+      releaseRecord: releaseRecordPda,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], "releaseCreatorFunds");
+  logger.info("[Solana] releaseCreatorFunds TX: %s (round=%d year=%d)", tx, params.round, params.year);
+  return tx;
+}
+
+/** Default path: sweep fee escrow (+ IPO tranche) into the default wSOL distributor vault. */
+export async function sweepDefaultToDistributor(params: {
+  creatorMint: string;
+  round: number;
+  year: number;
+  trancheLamports: bigint;
+}): Promise<string> {
+  const provider = getProvider();
+  const connection = provider.connection;
+  const marketProgram = getCreatorMarketV2Program(provider);
+  const admin = getAdminKeypair();
+
+  const mintPk = new PublicKey(params.creatorMint);
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    marketProgram.programId
+  );
+  const [poolStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool_state_v2"), mintPk.toBuffer()],
+    marketProgram.programId
+  );
+  const ddProgramId = getDividendDistributorProgram(provider).programId;
+  const distributorPda = ddDistributorPda(mintPk, params.round, params.year, ddProgramId);
+  const vaultWsolAta = getAssociatedTokenAddressSync(WSOL_MINT, distributorPda, true, TOKEN_PROGRAM_ID);
+
+  const ix = await (marketProgram.methods as any)
+    .sweepDefaultToDistributor(params.round, params.year, new BN(params.trancheLamports.toString()))
+    .accounts({
+      caller: admin.publicKey,
+      globalConfig: globalConfigPda,
+      poolState: poolStatePda,
+      distributor: distributorPda,
+      vaultWsolAta,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], "sweepDefaultToDistributor");
+  logger.info("[Solana] sweepDefaultToDistributor TX: %s", tx);
+  return tx;
+}
+
+/** Open the claim window on a default (wSOL) distributor. dividend_distributor.mark_funded. */
+export async function markDistributorFunded(params: {
+  creatorMint: string;
+  round: number;
+  year: number;
+}): Promise<string> {
+  const provider = getProvider();
+  const connection = provider.connection;
+  const program = getDividendDistributorProgram(provider);
+  const admin = getAdminKeypair();
+
+  const mintPk = new PublicKey(params.creatorMint);
+  const distributorPda = ddDistributorPda(mintPk, params.round, params.year, program.programId);
+  const vaultWsolAta = getAssociatedTokenAddressSync(WSOL_MINT, distributorPda, true, TOKEN_PROGRAM_ID);
+
+  const ix = await (program.methods as any)
+    .markFunded()
+    .accounts({
+      caller: admin.publicKey,
+      distributor: distributorPda,
+      vault: vaultWsolAta,
+    })
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], "markDistributorFunded");
+  logger.info("[Solana] markDistributorFunded TX: %s", tx);
+  return tx;
+}
+
+/** Burn a vesting tranche on default. full=true burns ALL remaining (A5, after 3 defaults). */
+export async function burnVestingTranche(params: {
+  creatorMint: string;
+  vestingAccountPda: string;
+  round: number;
+  year: number;
+  full?: boolean;
+}): Promise<string> {
+  const provider = getProvider();
+  const connection = provider.connection;
+  const program = getVestingProgram(provider);
+  const admin = getAdminKeypair();
+
+  const mintPk = new PublicKey(params.creatorMint);
+  const vestingAccountPk = new PublicKey(params.vestingAccountPda);
+  const yearLE = Buffer.alloc(2);
+  yearLE.writeUInt16LE(params.year);
+
+  const [vestingConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_config")],
+    program.programId
+  );
+  const [vestingBurnPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vesting_burn"), vestingAccountPk.toBuffer(), Buffer.from([params.round]), yearLE],
+    program.programId
+  );
+  const ddProgramId = getDividendDistributorProgram(provider).programId;
+  const distributorPda = ddDistributorPda(mintPk, params.round, params.year, ddProgramId);
+  const vault = getAssociatedTokenAddressSync(mintPk, vestingAccountPk, true, TOKEN_2022_PROGRAM_ID);
+
+  const method = params.full ? "burnRemaining" : "burnTranche";
+  const ix = await (program.methods as any)
+    [method](params.round, params.year)
+    .accounts({
+      admin: admin.publicKey,
+      vestingConfig: vestingConfigPda,
+      vestingAccount: vestingAccountPk,
+      distributor: distributorPda,
+      vestingBurn: vestingBurnPda,
+      vault,
+      mint: mintPk,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+
+  const txObj = new Transaction();
+  txObj.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }));
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(connection, txObj, [admin], method);
+  logger.info("[Vesting] %s TX: %s (round=%d year=%d)", method, tx, params.round, params.year);
   return tx;
 }

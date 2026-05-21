@@ -21,3 +21,4 @@ anchor-lang = { version = "0.30.1", features = ["init-if-needed"] }
 anchor-spl = { version = "0.30.1", features = ["token_2022", "token_2022_extensions", "associated_token"] }
 spl-token-2022 = { version = "3", features = ["no-entrypoint"] }
 token-factory = { path = "../token-factory", features = ["cpi"] }
+dividend-distributor = { path = "../dividend-distributor", features = ["cpi"] }

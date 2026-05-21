@@ -5,9 +5,11 @@ pub mod instructions;
 pub mod state;
 
 use instructions::{
+    burn::*,
     initialize_vesting::*,
     initialize_vesting_config::*,
     release_dividend_tranche::*,
+    release_milestone_tranche::*,
 };
 
 declare_id!("97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt");
@@ -42,5 +44,26 @@ pub mod vesting {
         year: u16,
     ) -> Result<()> {
         instructions::release_dividend_tranche::handler(ctx, round, year)
+    }
+
+    /// Release a vesting tranche as a milestone reward (NOT dividend-gated). See
+    /// instructions/release_milestone_tranche.rs.
+    pub fn release_milestone_tranche(
+        ctx: Context<ReleaseMilestoneTranche>,
+        round: u8,
+        year: u16,
+    ) -> Result<()> {
+        instructions::release_milestone_tranche::handler(ctx, round, year)
+    }
+
+    /// Burn one vesting tranche (default path, incremental). Requires that NO funded
+    /// creator-USDC dividend exists for (round, year). Replay-protected per round.
+    pub fn burn_tranche(ctx: Context<BurnVesting>, round: u8, year: u16) -> Result<()> {
+        instructions::burn::burn_tranche_handler(ctx, round, year)
+    }
+
+    /// Burn ALL remaining locked tokens (A5 escalation, e.g. 3rd consecutive default).
+    pub fn burn_remaining(ctx: Context<BurnVesting>, round: u8, year: u16) -> Result<()> {
+        instructions::burn::burn_remaining_handler(ctx, round, year)
     }
 }

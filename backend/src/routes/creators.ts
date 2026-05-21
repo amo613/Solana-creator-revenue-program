@@ -1118,14 +1118,14 @@ export async function creatorRoutes(app: FastifyInstance) {
 
   app.post<{
     Params: { id: string };
-    Body: { durationSeconds?: number };
+    Body: { durationSeconds?: number; retentionTier?: string };
   }>(
     "/:id/launch-ipo",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const { id } = request.params;
-      const { durationSeconds } = request.body || {};
+      const { durationSeconds, retentionTier } = request.body || {};
 
       const creator = await prisma.creator.findUnique({ where: { id } });
       if (!creator) return reply.code(404).send({ error: "Creator not found" });
@@ -1134,6 +1134,10 @@ export async function creatorRoutes(app: FastifyInstance) {
       if (creator.status !== "VERIFIED_READY_FOR_IPO") {
         return reply.code(400).send({ error: "Price not calculated / not ready for IPO" });
       }
+
+      // The creator chooses their own trust tier at launch: "high" keeps 50% of IPO proceeds
+      // in escrow (released 25%/quarter as they pay dividends); "none" pays out 100% now.
+      const tier = retentionTier === "high" ? "high" : "none";
 
       const now = Math.floor(Date.now() / 1000);
       const startTs = now;
@@ -1150,6 +1154,7 @@ export async function creatorRoutes(app: FastifyInstance) {
             ipoEndAt: new Date(endTs * 1000),
             poolStatePda: result.poolStatePda,
             marketProgramVersion: "v2",
+            retentionTier: tier,
           },
         });
 

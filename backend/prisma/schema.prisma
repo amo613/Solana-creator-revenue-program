@@ -87,6 +87,15 @@ model Creator {
   lpSplitDone                 Boolean               @default(false)
   vestingAccountPda           String?
   vestingReleaseFailed        Boolean               @default(false)
+  // Dividend-enforcement (New-Distribution)
+  retentionTier               String                @default("none")
+  retainedIpoTotalLamports    BigInt                @default(0)
+  feeAutoRouteEnabled         Boolean               @default(true)
+  dividendStreak              Int                   @default(0)
+  consecutiveDefaults         Int                   @default(0)
+  lastDefaultAt               DateTime?
+  creatorFundsReleaseFailed   Boolean               @default(false)
+  trustScore                  Int?
   discordLink                 String?
   telegramLink                String?
   communityMinShares          BigInt?
@@ -218,6 +227,8 @@ model DividendRound {
   merkleTreeIpfsCid   String?
   distributorPda      String?
   status              DividendStatus  @default(PENDING)
+  currency            String          @default("USDC")
+  isDefault           Boolean         @default(false)
   snapshotAt          DateTime?
   fundedAt            DateTime?
   claimStartAt        DateTime?
@@ -355,6 +366,7 @@ enum DividendStatus {
   VERIFIED
   FUNDED
   CLAIM_EXPIRED
+  DEFAULTED
 }
 
 enum MilestoneMetric {

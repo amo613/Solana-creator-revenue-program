@@ -216,19 +216,33 @@ async function checkAndEndIposOnce(): Promise<void> {
       // ── V2 path: end_presale + activate_amm (own AMM, no Raydium) ────────
       if (isV2) {
         try {
+          // IPO-Retain: high-trust creators keep 50% of their 95% share (= 47.5% of raised)
+          // in escrow, released 25%/quarter on dividends or swept on default. "none" → 0.
+          const presaleSolRaised = asBigInt(
+            (poolState as any).presaleSolRaised ?? (poolState as any).presale_sol_raised
+          );
+          const isHighTrust = (creator as any).retentionTier === "high";
+          const retainedLamports = isHighTrust ? (presaleSolRaised * 4750n) / 10000n : 0n;
+
           const { endTx, activateTx } = await endPresaleAndActivateAmmV2(
             creator.walletAddress,
-            creator.poolStatePda
+            creator.poolStatePda,
+            retainedLamports
           );
           logger.info(
-            "[IpoMonitor] V2 AMM activated for creator %s endTx=%s activateTx=%s",
+            "[IpoMonitor] V2 AMM activated for creator %s endTx=%s activateTx=%s retained=%s",
             creator.id,
             endTx,
-            activateTx
+            activateTx,
+            retainedLamports.toString()
           );
           await prisma.creator.update({
             where: { id: creator.id },
-            data: { status: "LISTED", ammLiveAt: new Date() },
+            data: {
+              status: "LISTED",
+              ammLiveAt: new Date(),
+              retainedIpoTotalLamports: retainedLamports,
+            },
           });
           logger.info("[IpoMonitor] V2 creator %s → LISTED", creator.id);
         } catch (err: any) {

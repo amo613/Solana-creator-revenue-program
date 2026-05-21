@@ -11,6 +11,7 @@ import { ensureWebhook, ensureLpWebhook } from "./services/heliusWebhookService"
 import { startPreLaunchJob } from "./jobs/preLaunchJob";
 import { startBadgeJob } from "./jobs/badgeJob";
 import { startVestingRetryJob } from "./jobs/vestingRetryJob";
+import { startDividendDefaultJob } from "./jobs/dividendDefaultJob";
 import { startBundleRefreshJob } from "./jobs/bundleRefreshJob";
 import { startSolPriceWs } from "./utils/solPrice";
 import "./jobs/metricsJob";
@@ -79,6 +80,9 @@ async function main() {
       startBundleRefreshJob();
       startVestingRetryJob().catch((err) => {
         app.log.error("Failed to start vesting retry job:", err);
+      });
+      startDividendDefaultJob().catch((err) => {
+        app.log.error("Failed to start dividend default job:", err);
       });
     });
     setImmediate(() => {

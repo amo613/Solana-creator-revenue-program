@@ -107,4 +107,14 @@ pub enum MarketError {
 
     #[msg("LP threshold cannot be changed after the first liquidity position exists")]
     LpThresholdLocked,
+
+    // Dividend-enforcement errors
+    #[msg("No funded creator-USDC dividend exists for this round — cannot release creator funds")]
+    DividendNotFunded,
+
+    #[msg("Nothing to release / sweep — escrow and retained are empty")]
+    NothingToRelease,
+
+    #[msg("Distributor is not a default (SOL) distributor")]
+    NotDefaultDistributor,
 }

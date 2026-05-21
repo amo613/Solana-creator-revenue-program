@@ -8,12 +8,15 @@ use crate::utils::transfer::sol_transfer_with_signer;
 
 #[derive(Accounts)]
 pub struct EndPresale<'info> {
-    /// Permissionless — anyone can call after presale ends or sells out
+    /// Admin-gated: end_presale now takes a trusted `retained_lamports` arg (IPO retention),
+    /// so it must be the platform admin (the only real caller, ipoMonitorJob). The stuck-IPO
+    /// fallback is the monitor's 30s retry loop.
     pub caller: Signer<'info>,
 
     #[account(
         seeds = [GLOBAL_SEED],
         bump = global_config.bump,
+        constraint = global_config.admin == caller.key() @ MarketError::NotAuthorized,
     )]
     pub global_config: Account<'info, GlobalConfig>,
 
@@ -45,7 +48,7 @@ pub struct EndPresale<'info> {
 /// NOTE: The 2.5% AMM seed SOL is NOT transferred anywhere — it stays as lamports in
 /// pool_state PDA. activate_amm reads pool_state.lamports() - rent_exempt_min as the
 /// initial real_sol_reserves.
-pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
+pub fn handler(ctx: Context<EndPresale>, retained_lamports: u64) -> Result<()> {
     let clock = Clock::get()?;
 
     let presale_complete = ctx.accounts.pool_state.presale_complete;
@@ -96,6 +99,14 @@ pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
             .checked_sub(platform_share)
             .ok_or(MarketError::MathOverflow)?;
 
+        // IPO-Retain: high-trust creators keep `retained_lamports` of their 95% in escrow
+        // (released 25%/quarter on dividend payment, or swept to holders on default). The
+        // backend passes retained_lamports = creator_share * 50% for high-trust, 0 for low-trust.
+        require!(retained_lamports <= creator_share, MarketError::InvalidAllocation);
+        let creator_payout = creator_share
+            .checked_sub(retained_lamports)
+            .ok_or(MarketError::MathOverflow)?;
+
         let pool_seeds: &[&[&[u8]]] = &[&[POOL_STATE_SEED, mint_key.as_ref(), &[pool_bump]]];
 
         sol_transfer_with_signer(
@@ -111,15 +122,20 @@ pub fn handler(ctx: Context<EndPresale>) -> Result<()> {
             &ctx.accounts.creator_wallet.to_account_info(),
             &ctx.accounts.system_program.to_account_info(),
             pool_seeds,
-            creator_share,
+            creator_payout,
         )?;
-        // amm_sol_liquidity stays in pool_state — no transfer needed
+        // amm_sol_liquidity AND retained_lamports stay in pool_state — no transfer needed.
+        // activate_amm subtracts retained_ipo_lamports so it is NOT counted as AMM liquidity.
     }
 
     let unsold = presale_total.checked_sub(presale_sold).ok_or(MarketError::MathOverflow)?;
 
     let pool = &mut ctx.accounts.pool_state;
     pool.presale_complete = true;
+
+    // Record retained IPO escrow (0 if nothing was raised). activate_amm subtracts this so it
+    // is not swept into AMM reserves; release/sweep instructions draw it down later.
+    pool.retained_ipo_lamports = if total_raised > 0 { retained_lamports } else { 0 };
 
     // Store unsold token count — activate_amm will set this as real_token_reserves
     // (activate_amm reads the live token balance instead, this is informational)

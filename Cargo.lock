@@ -781,6 +781,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "anchor-spl",
+ "dividend-distributor",
  "spl-token-2022",
  "token-factory",
 ]
@@ -2529,6 +2530,7 @@ version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "anchor-spl",
+ "dividend-distributor",
  "spl-token-2022",
 ]
 

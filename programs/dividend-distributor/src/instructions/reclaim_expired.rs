@@ -13,6 +13,9 @@ pub struct ReclaimExpired<'info> {
     #[account(
         mut,
         constraint = distributor.creator_wallet == creator.key() @ DividendError::Unauthorized,
+        // Default-funded (SOL) distributors must NOT be reclaimable by the creator —
+        // their unclaimed remainder forfeits and stays locked. (New-Distribution Finding A.)
+        constraint = distributor.funding_source == 0 @ DividendError::Unauthorized,
         close = creator,
     )]
     pub distributor: Account<'info, DividendDistributor>,

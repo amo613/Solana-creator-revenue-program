@@ -4,7 +4,7 @@ import prisma from "../config/database";
 import redis from "../config/redis";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection, programIds } from "../config/solana";
-import { buildClaimInstruction, buildFundDistributorInstruction, releaseVestingTranche } from "../services/solanaService";
+import { buildClaimInstruction, buildFundDistributorInstruction, releaseVestingTranche, releaseCreatorFunds, WSOL_MINT } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 
@@ -247,6 +247,8 @@ export async function dividendRoutes(app: FastifyInstance) {
           payoutPct: true,
           totalPayoutUsdc: true,
           status: true,
+          currency: true,
+          isDefault: true,
           snapshotAt: true,
           fundedAt: true,
           claimStartAt: true,
@@ -392,7 +394,9 @@ export async function dividendRoutes(app: FastifyInstance) {
       if (!round) {
         return reply.code(404).send({ error: "Round not found" });
       }
-      if (round.status !== "FUNDED") {
+      // DEFAULTED rounds are funded in wSOL (creator didn't pay) and are claimable
+      // exactly like FUNDED ones — the frontend treats both as claimable.
+      if (round.status !== "FUNDED" && round.status !== "DEFAULTED") {
         return reply
           .code(400)
           .send({ error: "Dividend round is not funded or not claimable" });
@@ -431,6 +435,8 @@ export async function dividendRoutes(app: FastifyInstance) {
           claimant: wallet,
           amount,
           proofHex,
+          // Default (creator-didn't-pay) rounds pay out in wSOL, not USDC.
+          mint: round.currency === "SOL" ? WSOL_MINT.toBase58() : undefined,
         });
         return { instruction: ix };
       } catch (err: any) {
@@ -557,6 +563,34 @@ export async function dividendRoutes(app: FastifyInstance) {
             data: { vestingReleaseFailed: true },
           });
         }
+
+        // A2: release the creator's accrued fee escrow + one IPO-retention tranche on a paid round.
+        try {
+          const trancheLamports = (updated.creator.retainedIpoTotalLamports ?? 0n) / 4n;
+          await releaseCreatorFunds({
+            creatorWallet: updated.creator.walletAddress,
+            creatorMint: updated.creator.tokenMint,
+            round: updated.quarter,
+            year: updated.year,
+            trancheLamports,
+          });
+        } catch (releaseErr: any) {
+          logger.error({ err: releaseErr }, "[Dividends] releaseCreatorFunds failed for creator %s round Q%d %d", updated.creator.id, updated.quarter, updated.year);
+          await prisma.creator.update({
+            where: { id: updated.creator.id },
+            data: { creatorFundsReleaseFailed: true },
+          });
+        }
+      }
+
+      // Trust signal: a paid round bumps the dividend streak and resets the default counter.
+      if (updated) {
+        await prisma.creator
+          .update({
+            where: { id: updated.creator.id },
+            data: { dividendStreak: { increment: 1 }, consecutiveDefaults: 0 },
+          })
+          .catch(() => {});
       }
 
       // Broadcast to live activity feed

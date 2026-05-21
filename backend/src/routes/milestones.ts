@@ -4,7 +4,7 @@ import { TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/sp
 import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection } from "../config/solana";
-import { releaseVestingTranche } from "../services/solanaService";
+import { releaseMilestoneTranche } from "../services/solanaService";
 
 const TOTAL_SUPPLY = 1_000_000_000n;
 // Use the correct Raydium CPMM program ID for the active cluster.
@@ -396,7 +396,7 @@ export async function adminCompleteMilestone(
     const round = completedCount + 1; // will be 1 for first, 2 for second, etc.
     const year = 0;
     try {
-      const vestingTx = await releaseVestingTranche({
+      const vestingTx = await releaseMilestoneTranche({
         creatorWallet: creator.walletAddress,
         creatorMint: creator.tokenMint,
         vestingAccountPda: creator.vestingAccountPda,

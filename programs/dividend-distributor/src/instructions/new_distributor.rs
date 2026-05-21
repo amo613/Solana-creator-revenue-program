@@ -56,6 +56,7 @@ pub fn handler(
     period_end: i64,
     verified_revenue_usdc: u64,
     payout_pct: u8,
+    funding_source: u8,
 ) -> Result<()> {
     let distributor = &mut ctx.accounts.distributor;
 
@@ -78,6 +79,7 @@ pub fn handler(
     distributor.payout_pct = payout_pct;
     distributor.is_funded = false;
     distributor.bump = ctx.bumps.distributor;
+    distributor.funding_source = funding_source;
 
     msg!(
         "Dividend distributor created for Q{}/{} — {} USDC total payout",

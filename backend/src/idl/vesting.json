@@ -8,6 +8,247 @@
   },
   "instructions": [
     {
+      "name": "burn_remaining",
+      "docs": [
+        "Burn ALL remaining locked tokens (A5 escalation, e.g. 3rd consecutive default)."
+      ],
+      "discriminator": [
+        202,
+        195,
+        177,
+        54,
+        158,
+        243,
+        223,
+        253
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vesting_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vesting_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.creator",
+                "account": "VestingAccount"
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.mint",
+                "account": "VestingAccount"
+              }
+            ]
+          }
+        },
+        {
+          "name": "distributor",
+          "docs": [
+            "Anti-wrongful-seizure: the (round, year) distributor must NOT be a funded creator-USDC",
+            "dividend. Owner checked by Anchor; seeds pin it to this mint/round/year. Burning is",
+            "forbidden when the creator actually paid (is_funded && funding_source == 0)."
+          ]
+        },
+        {
+          "name": "vesting_burn",
+          "docs": [
+            "Replay protection per (round, year) — init fails if this round was already burned."
+          ],
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "round",
+          "type": "u8"
+        },
+        {
+          "name": "year",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "burn_tranche",
+      "docs": [
+        "Burn one vesting tranche (default path, incremental). Requires that NO funded",
+        "creator-USDC dividend exists for (round, year). Replay-protected per round."
+      ],
+      "discriminator": [
+        79,
+        66,
+        17,
+        38,
+        229,
+        134,
+        18,
+        169
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vesting_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vesting_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.creator",
+                "account": "VestingAccount"
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.mint",
+                "account": "VestingAccount"
+              }
+            ]
+          }
+        },
+        {
+          "name": "distributor",
+          "docs": [
+            "Anti-wrongful-seizure: the (round, year) distributor must NOT be a funded creator-USDC",
+            "dividend. Owner checked by Anchor; seeds pin it to this mint/round/year. Burning is",
+            "forbidden when the creator actually paid (is_funded && funding_source == 0)."
+          ]
+        },
+        {
+          "name": "vesting_burn",
+          "docs": [
+            "Replay protection per (round, year) — init fails if this round was already burned."
+          ],
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "round",
+          "type": "u8"
+        },
+        {
+          "name": "year",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "initialize_vesting",
       "docs": [
         "Initialize a vesting account for a creator and lock their retained_shares in the vault.",
@@ -243,9 +484,134 @@
           }
         },
         {
+          "name": "distributor",
+          "docs": [
+            "A4 gate: the dividend distributor for this (mint, round, year). Owner is checked by",
+            "Anchor (Account<DividendDistributor> ⇒ owner == dividend_distributor::ID), and the seeds",
+            "pin it to exactly this creator's mint + round + year. The tranche only releases if the",
+            "creator actually funded a USDC dividend (is_funded && funding_source == 0)."
+          ]
+        },
+        {
           "name": "vesting_release",
           "docs": [
             "Replay protection: init will fail if this PDA already exists for (vesting_account, round, year)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "creator_token_account",
+          "writable": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "round",
+          "type": "u8"
+        },
+        {
+          "name": "year",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "release_milestone_tranche",
+      "docs": [
+        "Release a vesting tranche as a milestone reward (NOT dividend-gated). See",
+        "instructions/release_milestone_tranche.rs."
+      ],
+      "discriminator": [
+        143,
+        160,
+        201,
+        171,
+        205,
+        148,
+        76,
+        95
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vesting_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vesting_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  101,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.creator",
+                "account": "VestingAccount"
+              },
+              {
+                "kind": "account",
+                "path": "vesting_account.mint",
+                "account": "VestingAccount"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vesting_release",
+          "docs": [
+            "Replay protection: init fails if this PDA already exists for (vesting_account, round, year)."
           ],
           "writable": true
         },
@@ -283,6 +649,19 @@
   ],
   "accounts": [
     {
+      "name": "DividendDistributor",
+      "discriminator": [
+        72,
+        13,
+        95,
+        29,
+        111,
+        203,
+        130,
+        112
+      ]
+    },
+    {
       "name": "VestingAccount",
       "discriminator": [
         102,
@@ -293,6 +672,19 @@
         188,
         228,
         216
+      ]
+    },
+    {
+      "name": "VestingBurn",
+      "discriminator": [
+        52,
+        15,
+        71,
+        243,
+        1,
+        43,
+        68,
+        200
       ]
     },
     {
@@ -357,9 +749,117 @@
       "code": 6006,
       "name": "InvalidTrancheBps",
       "msg": "Tranche BPS must be between 1 and 10000"
+    },
+    {
+      "code": 6007,
+      "name": "DividendNotFunded",
+      "msg": "No funded creator-USDC dividend exists for this round — tranche cannot release"
+    },
+    {
+      "code": 6008,
+      "name": "DividendWasFunded",
+      "msg": "A funded creator-USDC dividend exists for this round — cannot burn (creator paid)"
+    },
+    {
+      "code": 6009,
+      "name": "NothingToBurn",
+      "msg": "Nothing left to burn"
     }
   ],
   "types": [
+    {
+      "name": "DividendDistributor",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "merkle_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_total_claim",
+            "type": "u64"
+          },
+          {
+            "name": "max_num_nodes",
+            "type": "u64"
+          },
+          {
+            "name": "total_amount_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "num_nodes_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "creator_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "claim_start",
+            "type": "i64"
+          },
+          {
+            "name": "claim_end",
+            "type": "i64"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "year",
+            "type": "u16"
+          },
+          {
+            "name": "period_start",
+            "type": "i64"
+          },
+          {
+            "name": "period_end",
+            "type": "i64"
+          },
+          {
+            "name": "verified_revenue_usdc",
+            "type": "u64"
+          },
+          {
+            "name": "payout_pct",
+            "type": "u8"
+          },
+          {
+            "name": "is_funded",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "funding_source",
+            "docs": [
+              "0 = creator-funded USDC (default), 1 = default-funded SOL (wSOL).",
+              "Existing accounts read 0 from zero-padding → unchanged behaviour."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
     {
       "name": "VestingAccount",
       "docs": [
@@ -409,6 +909,49 @@
               "BPS of total_locked_amount released per funded dividend round (default: 500 = 5%)."
             ],
             "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "burned_amount",
+            "docs": [
+              "Cumulative tokens BURNED on default (released + burned never exceeds total_locked).",
+              "Existing accounts read 0 from zero-padding → unchanged."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VestingBurn",
+      "docs": [
+        "Created once per burned round (default path) for replay protection. Mirrors VestingRelease."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vesting_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "round",
+            "type": "u8"
+          },
+          {
+            "name": "year",
+            "type": "u16"
+          },
+          {
+            "name": "burned_at",
+            "type": "i64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
           },
           {
             "name": "bump",

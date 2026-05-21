@@ -1,6 +1,9 @@
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 
+use dividend_distributor::constants::DISTRIBUTOR_SEED;
+use dividend_distributor::state::DividendDistributor;
+
 use crate::errors::VestingError;
 use crate::state::{
     VestingAccount, VestingConfig, VestingRelease,
@@ -26,6 +29,19 @@ pub struct ReleaseDividendTranche<'info> {
         bump = vesting_account.bump,
     )]
     pub vesting_account: Account<'info, VestingAccount>,
+
+    /// A4 gate: the dividend distributor for this (mint, round, year). Owner is checked by
+    /// Anchor (Account<DividendDistributor> ⇒ owner == dividend_distributor::ID), and the seeds
+    /// pin it to exactly this creator's mint + round + year. The tranche only releases if the
+    /// creator actually funded a USDC dividend (is_funded && funding_source == 0).
+    #[account(
+        seeds = [DISTRIBUTOR_SEED, vesting_account.mint.as_ref(), &[round], &year.to_le_bytes()],
+        bump = distributor.bump,
+        seeds::program = dividend_distributor::ID,
+        constraint = distributor.is_funded @ VestingError::DividendNotFunded,
+        constraint = distributor.funding_source == 0 @ VestingError::DividendNotFunded,
+    )]
+    pub distributor: Account<'info, DividendDistributor>,
 
     /// Replay protection: init will fail if this PDA already exists for (vesting_account, round, year).
     #[account(
@@ -76,6 +92,8 @@ pub fn handler(
     let remaining = account
         .total_locked_amount
         .checked_sub(account.released_amount)
+        .ok_or(VestingError::MathOverflow)?
+        .checked_sub(account.burned_amount)
         .ok_or(VestingError::MathOverflow)?;
 
     require!(remaining > 0, VestingError::AllTokensReleased);

@@ -37,4 +37,10 @@ pub enum DividendError {
 
     #[msg("An overflow or underflow occurred during calculation")]
     MathOverflow,
+
+    #[msg("Distributor funding_source does not match the one this instruction expects")]
+    WrongFundingSource,
+
+    #[msg("Vault balance is below max_total_claim — cannot mark funded")]
+    VaultUnderfunded,
 }

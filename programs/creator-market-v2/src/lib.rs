@@ -22,6 +22,8 @@ pub use instructions::user::get_spot_price::*;
 pub use instructions::user::deposit_liquidity::*;
 pub use instructions::user::claim_lp_fees::*;
 pub use instructions::user::withdraw_liquidity::*;
+pub use instructions::user::release_creator_funds::*;
+pub use instructions::user::sweep_default_to_distributor::*;
 
 #[program]
 pub mod creator_market_v2 {
@@ -65,10 +67,10 @@ pub mod creator_market_v2 {
         instructions::user::buy_presale::handler(ctx, tokens_to_buy)
     }
 
-    /// Permissionless. Distributes presale SOL (95%/2.5%/2.5%-stays).
-    /// Must be called before activate_amm.
-    pub fn end_presale(ctx: Context<EndPresale>) -> Result<()> {
-        instructions::user::end_presale::handler(ctx)
+    /// Admin-gated. Distributes presale SOL (95%/2.5%/2.5%-stays), keeping `retained_lamports`
+    /// of the creator's 95% in escrow for IPO-retention. Must be called before activate_amm.
+    pub fn end_presale(ctx: Context<EndPresale>, retained_lamports: u64) -> Result<()> {
+        instructions::user::end_presale::handler(ctx, retained_lamports)
     }
 
     /// Permissionless. Reads pool_vault token balance + pool_state SOL liquidity,
@@ -115,5 +117,27 @@ pub mod creator_market_v2 {
     /// Requires the 7-day lock to have expired.
     pub fn withdraw_liquidity(ctx: Context<WithdrawLiquidity>) -> Result<()> {
         instructions::user::withdraw_liquidity::handler(ctx)
+    }
+
+    /// A2 + A4: on a paid dividend round, release the creator's fee escrow + one IPO-retention
+    /// tranche to their wallet. Gated on a funded creator-USDC distributor.
+    pub fn release_creator_funds(
+        ctx: Context<ReleaseCreatorFunds>,
+        round: u8,
+        year: u16,
+        tranche_lamports: u64,
+    ) -> Result<()> {
+        instructions::user::release_creator_funds::handler(ctx, round, year, tranche_lamports)
+    }
+
+    /// Default path: sweep the creator's fee escrow (+ one IPO tranche) into the default wSOL
+    /// distributor vault and sync_native. Idempotent (top-up to max_total_claim).
+    pub fn sweep_default_to_distributor(
+        ctx: Context<SweepDefaultToDistributor>,
+        round: u8,
+        year: u16,
+        tranche_lamports: u64,
+    ) -> Result<()> {
+        instructions::user::sweep_default_to_distributor::handler(ctx, round, year, tranche_lamports)
     }
 }

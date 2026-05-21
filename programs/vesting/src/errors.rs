@@ -16,4 +16,10 @@ pub enum VestingError {
     VaultEmpty,
     #[msg("Tranche BPS must be between 1 and 10000")]
     InvalidTrancheBps,
+    #[msg("No funded creator-USDC dividend exists for this round — tranche cannot release")]
+    DividendNotFunded,
+    #[msg("A funded creator-USDC dividend exists for this round — cannot burn (creator paid)")]
+    DividendWasFunded,
+    #[msg("Nothing left to burn")]
+    NothingToBurn,
 }

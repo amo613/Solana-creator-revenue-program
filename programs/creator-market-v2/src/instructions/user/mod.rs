@@ -8,3 +8,5 @@ pub mod get_spot_price;
 pub mod deposit_liquidity;
 pub mod claim_lp_fees;
 pub mod withdraw_liquidity;
+pub mod release_creator_funds;
+pub mod sweep_default_to_distributor;

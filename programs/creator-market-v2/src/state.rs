@@ -56,6 +56,12 @@ pub struct PoolState {
     // here, so old accounts deserialize with reward_per_weight_acc=0 / lp_fees_claimable=0.
     pub reward_per_weight_acc: u128,  // 16
     pub lp_fees_claimable: u64,       // 8  — SOL in pool earmarked for LP claims
+
+    // Dividend-enforcement escrow (New-Distribution A1 + IPO-Retain). Appended at the very
+    // end, consuming the former 16-byte padding. Existing accounts read both as 0 → no escrow,
+    // no retention = unchanged behaviour. NO realloc (LEN stays 243).
+    pub creator_fee_escrow_lamports: u64, // 8 — creator's 30% trade fee, held instead of paid out
+    pub retained_ipo_lamports: u64,       // 8 — retained IPO SOL still in escrow (remaining)
 }
 
 impl PoolState {
@@ -80,7 +86,34 @@ impl PoolState {
         + 1   // bump
         + 16  // reward_per_weight_acc
         + 8   // lp_fees_claimable
-        + 16; // padding (total = 267, same as pre-fix so no realloc needed)
+        + 8   // creator_fee_escrow_lamports
+        + 8   // retained_ipo_lamports
+        + 0;  // padding (was 16; consumed by the two escrow fields — LEN unchanged, no realloc)
+}
+
+/// Replay marker created once per (mint, round, year) when the creator's funds are released
+/// on a paid dividend round. `init` fails on a second release for the same round.
+#[account]
+pub struct CreatorReleaseRecord {
+    pub pool_state: Pubkey,   // 32
+    pub round: u8,            // 1
+    pub year: u16,            // 2
+    pub released_at: i64,     // 8
+    pub fee_amount: u64,      // 8  — fee escrow released
+    pub retained_amount: u64, // 8  — IPO retention tranche released
+    pub bump: u8,             // 1
+}
+
+impl CreatorReleaseRecord {
+    pub const LEN: usize = 8   // discriminator
+        + 32  // pool_state
+        + 1   // round
+        + 2   // year
+        + 8   // released_at
+        + 8   // fee_amount
+        + 8   // retained_amount
+        + 1   // bump
+        + 8;  // padding
 }
 
 #[account]

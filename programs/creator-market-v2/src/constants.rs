@@ -3,6 +3,8 @@ pub const POOL_STATE_SEED: &[u8] = b"pool_state_v2";
 pub const POOL_VAULT_SEED: &[u8] = b"pool_vault_v2";
 pub const LP_VAULT_SEED: &[u8] = b"lp_vault_v2";
 pub const LP_NFT_POSITION_SEED: &[u8] = b"lp_pos_v2";
+/// Replay marker for release_creator_funds, per (mint, round, year).
+pub const CREATOR_RELEASE_SEED: &[u8] = b"creator_release_v2";
 
 pub const INITIAL_VIRTUAL_TOKEN_RESERVES: u64 = 1_073_000_000;
 pub const TOKEN_DECIMAL: u8 = 0;

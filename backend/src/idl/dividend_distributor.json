@@ -182,6 +182,39 @@
       "args": []
     },
     {
+      "name": "mark_funded",
+      "docs": [
+        "Open the claim window for a default (wSOL) distributor once its vault is funded."
+      ],
+      "discriminator": [
+        154,
+        25,
+        134,
+        61,
+        200,
+        184,
+        29,
+        56
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "The distributor's payout vault (ATA of the distributor PDA for distributor.mint = wSOL)."
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "new_distributor",
       "discriminator": [
         32,
@@ -282,6 +315,10 @@
         {
           "name": "payout_pct",
           "type": "u8"
+        },
+        {
+          "name": "funding_source",
+          "type": "u8"
         }
       ]
     },
@@ -321,6 +358,80 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "repurpose_to_default",
+      "docs": [
+        "Repurpose an unfunded creator-USDC distributor into a default-funded wSOL one",
+        "(same canonical PDA). See instructions/repurpose_to_default.rs."
+      ],
+      "discriminator": [
+        80,
+        255,
+        242,
+        99,
+        200,
+        57,
+        90,
+        43
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  100,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "distributor",
+          "writable": true
+        },
+        {
+          "name": "new_mint",
+          "docs": [
+            "New payout mint (wSOL) — the distributor switches from USDC to this."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "new_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "new_max",
+          "type": "u64"
+        },
+        {
+          "name": "new_max_nodes",
+          "type": "u64"
+        }
+      ]
     }
   ],
   "accounts": [
@@ -424,6 +535,16 @@
       "code": 6011,
       "name": "MathOverflow",
       "msg": "An overflow or underflow occurred during calculation"
+    },
+    {
+      "code": 6012,
+      "name": "WrongFundingSource",
+      "msg": "Distributor funding_source does not match the one this instruction expects"
+    },
+    {
+      "code": 6013,
+      "name": "VaultUnderfunded",
+      "msg": "Vault balance is below max_total_claim — cannot mark funded"
     }
   ],
   "types": [
@@ -551,6 +672,14 @@
           },
           {
             "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "funding_source",
+            "docs": [
+              "0 = creator-funded USDC (default), 1 = default-funded SOL (wSOL).",
+              "Existing accounts read 0 from zero-padding → unchanged behaviour."
+            ],
             "type": "u8"
           }
         ]

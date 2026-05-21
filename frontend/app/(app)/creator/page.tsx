@@ -72,6 +72,7 @@ export default function CreatorDashboardPage() {
   const { data: creator, loading: creatorLoading, error: creatorError, refetch } = useCreatorMe();
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [retentionTier, setRetentionTier] = useState<"none" | "high">("none");
 
   const [showPreLaunchForm, setShowPreLaunchForm] = useState(false);
   const [preLaunchDate, setPreLaunchDate] = useState("");
@@ -148,7 +149,7 @@ export default function CreatorDashboardPage() {
   const handleLaunchIpo = async () => {
     if (!creator) return;
     setActionLoading("launch-ipo"); setActionError(null);
-    try { await api.launchIpo(creator.id); await refetch(); }
+    try { await api.launchIpo(creator.id, { retentionTier }); await refetch(); }
     catch (e) { setActionError(e instanceof Error ? e.message : "Launch IPO failed"); }
     finally { setActionLoading(null); }
   };
@@ -336,6 +337,48 @@ export default function CreatorDashboardPage() {
                   <p className="text-neon-green/80 font-semibold text-sm">Launch IPO Now</p>
                 </div>
                 <p className="text-white/30 text-xs">Start the IPO immediately. Investors can buy shares at the fixed price.</p>
+
+                {/* Trust tier — the creator's own choice about their IPO proceeds. */}
+                <div className="space-y-2">
+                  <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wider">
+                    How do you want your IPO proceeds?
+                  </p>
+                  {([
+                    {
+                      id: "none" as const,
+                      title: "Take 100% now",
+                      desc: "Standard. All your share of the raise is paid out immediately.",
+                    },
+                    {
+                      id: "high" as const,
+                      title: "Keep 50% in escrow → High-Trust 🛡",
+                      desc: "Half is released 25% per quarter as you pay dividends (forfeited to your holders if you don't). Earns a High-Trust badge and better listing.",
+                    },
+                  ]).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setRetentionTier(opt.id)}
+                      className="w-full text-left rounded-lg p-3 transition-all"
+                      style={{
+                        background: retentionTier === opt.id ? "rgba(0,255,136,0.08)" : "rgba(255,255,255,0.02)",
+                        border:
+                          retentionTier === opt.id
+                            ? "1px solid rgba(0,255,136,0.4)"
+                            : "1px solid rgba(255,255,255,0.08)",
+                      }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span style={{ color: retentionTier === opt.id ? "#00ff88" : "rgba(255,255,255,0.3)" }}>
+                          {retentionTier === opt.id ? "●" : "○"}
+                        </span>
+                        <span className="text-white/90 text-sm font-semibold">{opt.title}</span>
+                      </div>
+                      <p className="text-white/35 text-[11px] mt-1 ml-5">{opt.desc}</p>
+                    </button>
+                  ))}
+                </div>
+
                 <button onClick={handleLaunchIpo} disabled={actionLoading !== null} className="btn-primary w-full">
                   {actionLoading === "launch-ipo" ? "Launching…" : "Start IPO Now"}
                 </button>
