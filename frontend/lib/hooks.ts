@@ -811,9 +811,11 @@ export function useLeaderboard(tab: "creators" | "investors", period: string) {
 
 interface CreatorEarnings {
   presaleSolRaised: number;
-  ipoEarnedSol: number;
-  tradingFeesEarned: number;
-  totalEarnedSol: number;
+  ipoReceivedSol: number;        // IPO SOL actually in the wallet (share − still-retained)
+  feeEscrowSol: number;          // trade fees accrued on-chain, released on a paid dividend / swept on default
+  retainedRemainingSol: number;  // high-trust IPO SOL still held, releases 25% per paid quarter
+  tradingFeesLifetime: number;   // lifetime fee counter (informational)
+  totalValueSol: number;         // received + escrow + retained
 }
 
 export function useCreatorEarnings(creatorExists: boolean) {

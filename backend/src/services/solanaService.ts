@@ -375,11 +375,18 @@ export async function createDividendDistributor(params: {
       txObj.add(ix);
       txSig = await sendAndConfirmPolling(connection, txObj, [admin], "repurposeToDefault");
       logger.info(`[Solana] repurpose_to_default TX: ${txSig}`);
-    } else {
+    } else if (fundingSource === existingSource) {
+      // Same kind re-run (idempotent retry) → reuse the existing PDA.
       logger.info(
         `[Solana] Distributor PDA ${distributorPda.toBase58()} already exists (source=${existingSource}), reusing`
       );
       txSig = "reused-existing-pda";
+    } else {
+      // Mismatch we don't handle (e.g. USDC requested but a wSOL default distributor exists from a
+      // half-completed default). Never silently reuse a mismatched-currency distributor.
+      throw new Error(
+        `Distributor for round ${params.round}/${params.year} exists with funding_source=${existingSource} but ${fundingSource} was requested — refusing to reuse a mismatched-currency distributor`
+      );
     }
   } else {
     const ix = await (program.methods as any)
@@ -1100,7 +1107,12 @@ export async function endPresaleAndActivateAmmV2(
  */
 export async function getPoolStateEarnings(
   mintAddress: string
-): Promise<{ presaleSolRaised: number; tradingFeesEarned: number }> {
+): Promise<{
+  presaleSolRaised: number;
+  tradingFeesEarned: number;
+  feeEscrowSol: number;
+  retainedRemainingSol: number;
+}> {
   const provider = getProvider();
   const mintPk = new PublicKey(mintAddress);
 
@@ -1114,13 +1126,20 @@ export async function getPoolStateEarnings(
     const poolState = await (v2Program.account as any).poolState.fetch(poolStatePda);
     return {
       presaleSolRaised: Number(poolState.presaleSolRaised) / 1e9,
+      // Lifetime counter (informational) — NOT what the creator holds anymore.
       tradingFeesEarned: Number(poolState.creatorRevenueAccumulated) / 1e9,
+      // A1: trade fees now accrue in escrow instead of paying out; retained_ipo is the
+      // high-trust IPO SOL still held. Both are released to the creator on a paid dividend.
+      feeEscrowSol:
+        Number(poolState.creatorFeeEscrowLamports ?? poolState.creator_fee_escrow_lamports ?? 0) / 1e9,
+      retainedRemainingSol:
+        Number(poolState.retainedIpoLamports ?? poolState.retained_ipo_lamports ?? 0) / 1e9,
     };
   } catch {
     // Not a V2 creator — fall through to V1
   }
 
-  // V1 fallback — trading fees were never collectible via Raydium, always 0
+  // V1 fallback — Raydium fees never worked; no escrow/retention on V1 either
   try {
     const v1Program = getCreatorMarketProgram(provider);
     const [poolStatePda] = PublicKey.findProgramAddressSync(
@@ -1130,11 +1149,13 @@ export async function getPoolStateEarnings(
     const poolState = await (v1Program.account as any).poolState.fetch(poolStatePda);
     return {
       presaleSolRaised: Number(poolState.presaleSolRaised) / 1e9,
-      tradingFeesEarned: 0, // Raydium fees never worked — always 0
+      tradingFeesEarned: 0,
+      feeEscrowSol: 0,
+      retainedRemainingSol: 0,
     };
   } catch {
     // Account doesn't exist yet (pre-IPO)
-    return { presaleSolRaised: 0, tradingFeesEarned: 0 };
+    return { presaleSolRaised: 0, tradingFeesEarned: 0, feeEscrowSol: 0, retainedRemainingSol: 0 };
   }
 }
 

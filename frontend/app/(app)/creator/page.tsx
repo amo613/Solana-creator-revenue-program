@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp, useSolPrice } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
+import TrustBadges, { type TrustSignals } from "@/components/TrustBadges";
 import * as api from "@/lib/api";
 
 const STATUS_STEPS: Record<string, number> = {
@@ -99,9 +100,10 @@ export default function CreatorDashboardPage() {
   const creatorExists = !!creator && (creator.status === "IPO_ACTIVE" || creator.status === "LISTED");
   const { data: earnings, loading: earningsLoading } = useCreatorEarnings(creatorExists);
   const solUsdPrice = useSolPrice();
-  const animatedIpo = useCountUp(earnings?.ipoEarnedSol ?? null, 800);
-  const animatedTrading = useCountUp(earnings?.tradingFeesEarned ?? null, 800);
-  const animatedTotal = useCountUp(earnings?.totalEarnedSol ?? null, 900);
+  const animatedIpo = useCountUp(earnings?.ipoReceivedSol ?? null, 800);
+  const animatedFees = useCountUp(earnings?.feeEscrowSol ?? null, 800);
+  const animatedRetained = useCountUp(earnings?.retainedRemainingSol ?? null, 800);
+  const animatedTotal = useCountUp(earnings?.totalValueSol ?? null, 900);
   const [msTitle, setMsTitle] = useState("");
   const [msDesc, setMsDesc] = useState("");
   const [msMetric, setMsMetric] = useState("SUBSCRIBERS");
@@ -274,6 +276,9 @@ export default function CreatorDashboardPage() {
               <StatusBadge status={creator.status} />
             </div>
             <span className="text-white/35 text-sm font-mono">@{creator.handle}</span>
+            <div className="mt-1.5">
+              <TrustBadges signals={creator as unknown as TrustSignals} size="sm" max={4} />
+            </div>
           </div>
           <Link
             href={`/creators/${encodeURIComponent(creator.handle ?? "")}`}
@@ -490,11 +495,11 @@ export default function CreatorDashboardPage() {
 
             {/* 3 stat cards */}
             <div className="grid grid-cols-3 gap-3 mb-4">
-              {/* IPO Proceeds */}
+              {/* IPO Proceeds — what actually reached the wallet (share − still-retained) */}
               <div
                 className="rounded-xl p-3.5 relative overflow-hidden group cursor-default"
                 style={{ background: "rgba(210,255,58,0.04)", border: "1px solid rgba(210,255,58,0.15)" }}
-                title="You received 95% of all IPO presale proceeds. Platform kept 2.5%, and 2.5% seeded your Raydium pool."
+                title="What actually reached your wallet from the IPO presale. High-trust creators keep part retained on-chain — it releases 25% per quarter as you pay dividends."
               >
                 <p className="text-[10px] font-bold uppercase tracking-widest mb-1" style={{ color: "rgba(210,255,58,0.5)" }}>IPO Proceeds</p>
                 <p className="text-lg font-bold font-mono text-white">
@@ -504,39 +509,43 @@ export default function CreatorDashboardPage() {
                 {solUsdPrice && animatedIpo !== null && (
                   <p className="text-[10px] text-white/30 mt-0.5">~${(animatedIpo * solUsdPrice).toFixed(0)} USD</p>
                 )}
-                {earnings && earnings.totalEarnedSol > 0 && (
+                {earnings && earnings.retainedRemainingSol > 0 ? (
+                  <p className="text-[10px] text-neon-cyan/40 mt-1">+{earnings.retainedRemainingSol.toFixed(2)} SOL retained</p>
+                ) : earnings && earnings.totalValueSol > 0 ? (
                   <p className="text-[10px] text-neon-cyan/40 mt-1">
-                    {((earnings.ipoEarnedSol / earnings.totalEarnedSol) * 100).toFixed(1)}% of total
+                    {((earnings.ipoReceivedSol / earnings.totalValueSol) * 100).toFixed(1)}% of total
                   </p>
-                )}
+                ) : null}
               </div>
 
-              {/* Trading Fees */}
+              {/* Trading Fees — accrued in escrow, released on a paid dividend (A1) */}
               <div
                 className="rounded-xl p-3.5 relative overflow-hidden group cursor-default"
-                style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)" }}
-                title="50% of all Raydium pool trading fees flow to you automatically as your token trades."
+                style={{ background: "rgba(139,92,246,0.05)", border: "1px solid rgba(139,92,246,0.18)" }}
+                title="Your 30% share of trading fees accrues on-chain in escrow. Released to you when you pay your quarterly dividend — paid out to your holders if you miss the deadline."
               >
-                <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Trading Fees</p>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-white/40">Trading Fees</p>
+                  <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-px rounded" style={{ background: "rgba(139,92,246,0.18)", color: "#c4b5fd" }}>accrued</span>
+                </div>
                 <p className="text-lg font-bold font-mono text-white">
                   {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
-                    : animatedTrading !== null ? `${animatedTrading.toFixed(4)} SOL` : "— SOL"}
+                    : animatedFees !== null ? `${animatedFees.toFixed(4)} SOL` : "— SOL"}
                 </p>
-                {solUsdPrice && animatedTrading !== null && (
-                  <p className="text-[10px] text-white/30 mt-0.5">~${(animatedTrading * solUsdPrice).toFixed(0)} USD</p>
+                {solUsdPrice && animatedFees !== null && (
+                  <p className="text-[10px] text-white/30 mt-0.5">~${(animatedFees * solUsdPrice).toFixed(0)} USD</p>
                 )}
-                {earnings && earnings.tradingFeesEarned === 0 && (
-                  <p className="text-[10px] text-white/20 mt-1">Accumulates as token trades</p>
-                )}
+                <p className="text-[10px] mt-1" style={{ color: "rgba(196,181,253,0.65)" }}>↻ Yours on dividend payout</p>
               </div>
 
-              {/* Total */}
+              {/* Total value — received + accrued + retained */}
               <div
                 className="rounded-xl p-3.5 relative overflow-hidden"
                 style={{ background: "rgba(12,12,24,0.8)", boxShadow: "0 0 0 1px rgba(210,255,58,0.2), 0 0 20px rgba(210,255,58,0.04)" }}
+                title="Everything attributable to you: IPO proceeds received + accrued trading fees + retained IPO still held."
               >
                 <div className="absolute -top-3 -right-3 w-12 h-12 rounded-full blur-xl pointer-events-none" style={{ background: "rgba(210,255,58,0.08)" }} />
-                <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Total Earned</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Total Value</p>
                 <p className="text-xl font-bold font-mono text-white">
                   {earningsLoading ? <span className="animate-pulse text-white/20">···</span>
                     : animatedTotal !== null ? `${animatedTotal.toFixed(4)} SOL` : "— SOL"}
@@ -544,28 +553,32 @@ export default function CreatorDashboardPage() {
                 {solUsdPrice && animatedTotal !== null && (
                   <p className="text-[10px] text-white/30 mt-0.5">~${(animatedTotal * solUsdPrice).toFixed(0)} USD</p>
                 )}
-                <p className="text-[10px] text-white/20 mt-1">↑ lifetime</p>
+                <p className="text-[10px] text-white/20 mt-1">received + accrued + retained</p>
               </div>
             </div>
 
-            {/* Split bar */}
-            {earnings && earnings.totalEarnedSol > 0 && (
+            {/* Split bar — received vs accrued-fees vs retained */}
+            {earnings && earnings.totalValueSol > 0 && (
               <div className="space-y-1.5">
-                <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.05)" }}>
-                  <div
-                    className="h-full rounded-full transition-all duration-700 ease-out"
-                    style={{
-                      width: `${(earnings.ipoEarnedSol / earnings.totalEarnedSol) * 100}%`,
-                      background: "linear-gradient(90deg, #d2ff3a, rgba(210,255,58,0.5))",
-                    }}
-                  />
+                <div className="w-full h-1.5 rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.05)" }}>
+                  <div className="h-full transition-all duration-700 ease-out" style={{ width: `${(earnings.ipoReceivedSol / earnings.totalValueSol) * 100}%`, background: "#d2ff3a" }} />
+                  <div className="h-full transition-all duration-700 ease-out" style={{ width: `${(earnings.feeEscrowSol / earnings.totalValueSol) * 100}%`, background: "#8b5cf6" }} />
+                  <div className="h-full transition-all duration-700 ease-out" style={{ width: `${(earnings.retainedRemainingSol / earnings.totalValueSol) * 100}%`, background: "rgba(96,165,250,0.6)" }} />
                 </div>
-                <div className="flex items-center gap-4 text-[10px] text-white/30">
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#d2ff3a" }} />IPO</span>
-                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "rgba(210,255,58,0.4)" }} />Trading Fees</span>
+                <div className="flex items-center gap-3 text-[10px] text-white/30 flex-wrap">
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#d2ff3a" }} />IPO received</span>
+                  <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "#8b5cf6" }} />Fees (accrued)</span>
+                  {earnings.retainedRemainingSol > 0 && (
+                    <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full inline-block" style={{ background: "rgba(96,165,250,0.6)" }} />Retained</span>
+                  )}
                 </div>
               </div>
             )}
+
+            {/* New-model hint: pay → unlock; default → forfeit to holders + token burn */}
+            <div className="mt-3 rounded-lg px-3 py-2 text-[11px] leading-relaxed" style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.15)", color: "rgba(255,255,255,0.55)" }}>
+              <span style={{ color: "#c4b5fd" }}>↻ Pay your quarterly dividend</span> to release your accrued fees{earnings && earnings.retainedRemainingSol > 0 ? " and the next retained tranche" : ""} to your wallet. Miss the deadline (10 days after quarter-end) and they go to your holders instead — plus 5% of your locked tokens are burned.
+            </div>
           </div>
         </div>
       )}

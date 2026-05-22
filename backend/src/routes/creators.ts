@@ -1392,23 +1392,31 @@ export async function creatorRoutes(app: FastifyInstance) {
       if (!creator.tokenMint) {
         return {
           presaleSolRaised: 0,
-          ipoEarnedSol: 0,
-          tradingFeesEarned: 0,
-          totalEarnedSol: 0,
+          ipoReceivedSol: 0,
+          feeEscrowSol: 0,
+          retainedRemainingSol: 0,
+          tradingFeesLifetime: 0,
+          totalValueSol: 0,
         };
       }
 
-      // Both IPO proceeds and trading fees come from on-chain pool state.
-      // V2: tradingFeesEarned is real (0.5% per trade, accumulated on-chain).
-      const { presaleSolRaised, tradingFeesEarned } = await getPoolStateEarnings(creator.tokenMint);
-      const ipoEarnedSol = presaleSolRaised * 0.95;
-      const totalEarnedSol = ipoEarnedSol + tradingFeesEarned;
+      const { presaleSolRaised, tradingFeesEarned, feeEscrowSol, retainedRemainingSol } =
+        await getPoolStateEarnings(creator.tokenMint);
+
+      // Creator's gross IPO share is 95% of raised. For high-trust creators part of it is still
+      // retained on-chain (releases 25%/quarter as dividends are paid), so what actually reached
+      // the wallet = share − whatever is still retained. Low-trust: retained is 0 → full 95%.
+      const creatorShareSol = presaleSolRaised * 0.95;
+      const ipoReceivedSol = Math.max(0, creatorShareSol - retainedRemainingSol);
+      const totalValueSol = ipoReceivedSol + feeEscrowSol + retainedRemainingSol;
 
       return {
         presaleSolRaised,
-        ipoEarnedSol,
-        tradingFeesEarned,
-        totalEarnedSol,
+        ipoReceivedSol,
+        feeEscrowSol,
+        retainedRemainingSol,
+        tradingFeesLifetime: tradingFeesEarned,
+        totalValueSol,
       };
     }
   );

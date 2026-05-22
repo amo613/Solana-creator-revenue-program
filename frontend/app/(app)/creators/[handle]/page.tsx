@@ -38,6 +38,7 @@ import SimilarCreators from "@/components/creators/SimilarCreators";
 import LiquidityPoolPanel from "@/components/creators/LiquidityPoolPanel";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
 import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
+import TrustBadges, { type TrustSignals } from "@/components/TrustBadges";
 
 type Tab = "overview" | "trades" | "holders" | "dividends" | "milestones" | "social" | "about";
 
@@ -512,6 +513,7 @@ export default function CreatorTradingPage({
                     totalUsdc={creator.totalVerifiedRevenueUsdc as string | undefined}
                     size="md"
                   />
+                  <TrustBadges signals={creator as unknown as TrustSignals} size="sm" max={4} />
                 </div>
 
                 <div

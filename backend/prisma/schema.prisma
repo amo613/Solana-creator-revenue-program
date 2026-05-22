@@ -229,6 +229,7 @@ model DividendRound {
   status              DividendStatus  @default(PENDING)
   currency            String          @default("USDC")
   isDefault           Boolean         @default(false)
+  burnFailed          Boolean         @default(false)
   snapshotAt          DateTime?
   fundedAt            DateTime?
   claimStartAt        DateTime?

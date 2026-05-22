@@ -152,6 +152,9 @@ async function processOneDefault(roundId: string): Promise<void> {
   // 2. Burn the vesting tranche — only when a distributor exists. The on-chain
   // burn reads the distributor to confirm the round wasn't paid in USDC, so it
   // can't run without one. No distributor = nothing was swept = nothing to burn.
+  // On failure we flag the round so retryFailedBurns() keeps trying — a default
+  // must not "complete" without the burn penalty actually landing.
+  let burnFailed = false;
   if (distributorPda) {
     try {
       await burnVestingTranche({
@@ -162,7 +165,8 @@ async function processOneDefault(roundId: string): Promise<void> {
         full: fullBurn,
       });
     } catch (burnErr) {
-      logger.error({ err: burnErr, creatorId: creator.id }, "[DividendDefault] burn failed");
+      burnFailed = true;
+      logger.error({ err: burnErr, creatorId: creator.id }, "[DividendDefault] burn failed — flagged for retry");
     }
   }
 
@@ -173,6 +177,7 @@ async function processOneDefault(roundId: string): Promise<void> {
       status: "DEFAULTED",
       currency: "SOL",
       isDefault: true,
+      burnFailed,
       totalPayoutUsdc: totalPayout,
       ...(distributorPda
         ? {
@@ -201,6 +206,44 @@ async function processOneDefault(roundId: string): Promise<void> {
   );
 }
 
+/**
+ * Retries the vesting burn for any defaulted round whose burn failed earlier. Enforcement must
+ * land eventually — a transient RPC failure on the burn TX must not let a defaulter keep tokens.
+ */
+async function retryFailedBurns(): Promise<void> {
+  const rounds = await prisma.dividendRound.findMany({
+    where: { isDefault: true, burnFailed: true },
+    include: { creator: true },
+  });
+  if (rounds.length === 0) return;
+  logger.info("[DividendDefault] Retrying burn for %d round(s)", rounds.length);
+  for (const round of rounds) {
+    const creator = round.creator;
+    if (!creator.tokenMint || !creator.vestingAccountPda) continue;
+    try {
+      const fullBurn = (creator.consecutiveDefaults ?? 0) >= FULL_BURN_AFTER_DEFAULTS;
+      await burnVestingTranche({
+        creatorMint: creator.tokenMint,
+        vestingAccountPda: creator.vestingAccountPda,
+        round: round.quarter,
+        year: round.year,
+        full: fullBurn,
+      });
+      await prisma.dividendRound.update({ where: { id: round.id }, data: { burnFailed: false } });
+      logger.info("[DividendDefault] Burn retry succeeded for %s Q%d %d", creator.handle, round.quarter, round.year);
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      // If the burn already landed (its on-chain replay guard rejects a second one), it's done.
+      if (/already in use|AccountAlreadyInitialized|already burned/i.test(msg)) {
+        await prisma.dividendRound.update({ where: { id: round.id }, data: { burnFailed: false } });
+        logger.info("[DividendDefault] Burn already applied for %s Q%d %d — clearing flag", creator.handle, round.quarter, round.year);
+      } else {
+        logger.error({ err, roundId: round.id }, "[DividendDefault] burn retry still failing");
+      }
+    }
+  }
+}
+
 export const dividendDefaultWorker = new Worker(
   QUEUE_NAME,
   async () => {
@@ -218,15 +261,18 @@ export const dividendDefaultWorker = new Worker(
       },
       select: { id: true },
     });
-    if (rounds.length === 0) return;
-    logger.info("[DividendDefault] Processing %d overdue round(s)", rounds.length);
-    for (const r of rounds) {
-      try {
-        await processOneDefault(r.id);
-      } catch (err) {
-        logger.error({ err, roundId: r.id }, "[DividendDefault] failed to process round");
+    if (rounds.length > 0) {
+      logger.info("[DividendDefault] Processing %d overdue round(s)", rounds.length);
+      for (const r of rounds) {
+        try {
+          await processOneDefault(r.id);
+        } catch (err) {
+          logger.error({ err, roundId: r.id }, "[DividendDefault] failed to process round");
+        }
       }
     }
+    // Retry burns that failed on a prior default (enforcement must land eventually).
+    await retryFailedBurns();
   },
   { connection: redisConnectionOpts, concurrency: 1 }
 );
