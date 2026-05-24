@@ -307,10 +307,21 @@ export function startBundleRefreshJob() {
   const INTERVAL_MS = 24 * 60 * 60 * 1000; // daily
 
   async function tick() {
-    try {
-      await runBundleRefreshJob();
-    } catch (err) {
-      logger.error({ err }, "[BundleRefreshJob] Unhandled error");
+    const MAX_ATTEMPTS = 3;
+    const RETRY_DELAY_MS = 10_000;
+
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      try {
+        await runBundleRefreshJob();
+        return;
+      } catch (err) {
+        if (attempt < MAX_ATTEMPTS) {
+          logger.warn({ err, attempt }, `[BundleRefreshJob] Attempt ${attempt} failed, retrying in ${RETRY_DELAY_MS / 1000}s`);
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+        } else {
+          logger.error({ err }, "[BundleRefreshJob] All attempts failed");
+        }
+      }
     }
   }
 

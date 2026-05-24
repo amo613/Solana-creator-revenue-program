@@ -590,8 +590,83 @@ export function usePriceAlerts() {
   return { alerts, loading, notifications, dismissNotification, createAlert, deleteAlert, refetch };
 }
 
+// Portfolio prices: ONE batched request for all holdings (backend is DB-only, no RPC).
+// On-demand only — fetches on mount and whenever refreshKey changes (refresh button /
+// tab focus). No background polling. Replaces the old per-mint fan-out.
+export interface PortfolioMarket {
+  priceSolByMint: Record<string, number>;
+  changePctByMint: Record<string, number>;
+  loading: boolean;
+  updatedAt: number | null;
+}
+
+export function usePortfolioMarket(mints: string[], refreshKey = 0): PortfolioMarket {
+  const key = useMemo(() => [...mints].sort().join(","), [mints]);
+  const [priceSolByMint, setPriceSolByMint] = useState<Record<string, number>>({});
+  const [changePctByMint, setChangePctByMint] = useState<Record<string, number>>({});
+  const [loading, setLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    const list = key.split(",").filter(Boolean);
+    if (list.length === 0) { setPriceSolByMint({}); setChangePctByMint({}); return; }
+    let cancelled = false;
+    setLoading(true);
+    api.getBatchPrices(list)
+      .then(({ prices }) => {
+        if (cancelled) return;
+        const psol: Record<string, number> = {};
+        const chg: Record<string, number> = {};
+        for (const [mint, p] of Object.entries(prices)) {
+          psol[mint] = Number(p.pricePerToken) / 1e9;
+          chg[mint] = p.changePct24h;
+        }
+        setPriceSolByMint(psol);
+        setChangePctByMint(chg);
+        setUpdatedAt(Date.now());
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [key, refreshKey]);
+
+  return { priceSolByMint, changePctByMint, loading, updatedAt };
+}
+
+// Portfolio value-over-time for the selected range — ONE request to the server-side
+// reconstruction endpoint (DB-only, cached). Re-fetches on holdings/range/refreshKey change.
+export function usePortfolioValueSeries(
+  holdings: { mint: string; shares: number }[],
+  range: string,
+  refreshKey = 0
+) {
+  const key = useMemo(
+    () => holdings.filter((h) => h.shares > 0).map((h) => `${h.mint}:${h.shares}`).sort().join(","),
+    [holdings]
+  );
+  const [points, setPoints] = useState<api.ValueSeriesPoint[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const list = key.split(",").filter(Boolean).map((s) => {
+      const i = s.lastIndexOf(":");
+      return { mint: s.slice(0, i), shares: Number(s.slice(i + 1)) };
+    });
+    if (list.length === 0) { setPoints([]); return; }
+    let cancelled = false;
+    setLoading(true);
+    api.getPortfolioValueSeries(list, range)
+      .then((res) => { if (!cancelled) setPoints(res.points ?? []); })
+      .catch(() => { if (!cancelled) setPoints([]); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [key, range, refreshKey]);
+
+  return { points, loading };
+}
+
 // Portfolio Stats
-export function usePortfolioStats(wallet: string | null) {
+export function usePortfolioStats(wallet: string | null, refreshKey = 0) {
   const [data, setData] = useState<api.PortfolioStatsData | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -602,7 +677,7 @@ export function usePortfolioStats(wallet: string | null) {
       .then(setData)
       .catch(() => setData(null))
       .finally(() => setLoading(false));
-  }, [wallet]);
+  }, [wallet, refreshKey]);
 
   return { data, loading };
 }
@@ -766,7 +841,7 @@ export function useSearch(query: string) {
   return { results, loading };
 }
 
-export function useDividendCalendar(wallet: string) {
+export function useDividendCalendar(wallet: string, refreshKey = 0) {
   const [rounds, setRounds] = useState<api.CalendarRound[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -779,7 +854,7 @@ export function useDividendCalendar(wallet: string) {
       .catch(() => { if (!cancelled) setRounds([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [wallet]);
+  }, [wallet, refreshKey]);
 
   return { rounds, loading };
 }

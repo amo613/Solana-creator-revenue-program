@@ -119,6 +119,11 @@ export interface CreatorSummary {
   volume7dLamports?: string | null;
   marketProgramVersion?: string | null;
   category?: string | null;
+  retentionTier?: string | null;
+  dividendStreak?: number | null;
+  consecutiveDefaults?: number | null;
+  lastDefaultAt?: string | null;
+  feeAutoRouteEnabled?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -337,10 +342,17 @@ export async function subscribePreLaunch(handle: string, email: string) {
   );
 }
 
-export async function schedulePreLaunch(creatorId: string, preLaunchAt: string, tagline?: string) {
+export async function schedulePreLaunch(
+  creatorId: string,
+  preLaunchAt: string,
+  tagline?: string,
+  retentionTier?: "high" | "none"
+) {
+  const body: Record<string, unknown> = { preLaunchAt, tagline };
+  if (retentionTier) body.retentionTier = retentionTier;
   return fetchAPI<{ success: boolean; creator: Creator }>(
     `/api/creators/${creatorId}/schedule-pre-launch`,
-    { method: "POST", body: JSON.stringify({ preLaunchAt, tagline }) }
+    { method: "POST", body: JSON.stringify(body) }
   );
 }
 
@@ -397,6 +409,35 @@ export async function getHolders(mint: string) {
 
 export async function getStats(mint: string) {
   return fetchAPI<any>(`/api/trading/${mint}/stats`);
+}
+
+// Batch price lookup — one request for many mints (DB-only on the backend, no RPC).
+export interface BatchPrice {
+  pricePerToken: string;
+  changePct24h: number;
+}
+export async function getBatchPrices(mints: string[]) {
+  if (mints.length === 0) return { prices: {} as Record<string, BatchPrice> };
+  return fetchAPI<{ prices: Record<string, BatchPrice> }>("/api/trading/prices", {
+    method: "POST",
+    body: JSON.stringify({ mints }),
+  });
+}
+
+// Portfolio value-over-time, reconstructed server-side from trade prices (SOL units).
+export interface ValueSeriesPoint {
+  time: number; // unix seconds
+  value: number; // SOL
+}
+export async function getPortfolioValueSeries(
+  holdings: { mint: string; shares: number }[],
+  range: string
+) {
+  if (holdings.length === 0) return { points: [] as ValueSeriesPoint[], unit: "SOL" };
+  return fetchAPI<{ points: ValueSeriesPoint[]; unit: string }>(
+    "/api/trading/portfolio/value-series",
+    { method: "POST", body: JSON.stringify({ holdings, range }) }
+  );
 }
 
 // Category Indices

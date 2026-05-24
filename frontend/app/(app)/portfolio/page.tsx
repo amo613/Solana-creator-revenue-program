@@ -1,20 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
-import { shortenAddress, formatSOL } from "@/lib/format";
-import { getCreatorsByMints, getBadges, getPublicProfile } from "@/lib/api";
-import { solscanTokenUrl } from "@/lib/explorer";
+import { shortenAddress } from "@/lib/format";
+import { getCreatorsByMints, getBadges, getPublicProfile, type CreatorByMint, type PublicProfileTrade } from "@/lib/api";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
 import InsiderScore from "@/components/InsiderScore";
-import { useWatchlist, usePriceAlerts, usePortfolioStats, useCountUp, useDividendCalendar } from "@/lib/hooks";
-import StatusBadge from "@/components/StatusBadge";
-import DividendCalendar from "@/components/DividendCalendar";
+import {
+  useWatchlist,
+  usePriceAlerts,
+  usePortfolioStats,
+  useDividendCalendar,
+  usePortfolioMarket,
+  useSolPrice,
+} from "@/lib/hooks";
 import { claimLpFees, withdrawLiquidity } from "@/lib/solana/lpOperations";
+import { enrichPositions, lamportsToSol } from "@/lib/portfolio";
+import PortfolioHero from "@/components/portfolio/PortfolioHero";
+import HoldingsTable from "@/components/portfolio/HoldingsTable";
+import DividendsPanel from "@/components/portfolio/DividendsPanel";
+import WatchlistCards from "@/components/portfolio/WatchlistCards";
+import ActivityList from "@/components/portfolio/ActivityList";
 
 interface TokenHolding {
   mint: string;
@@ -28,13 +38,6 @@ function walletGradient(wallet: string): string {
   const h1 = [...wallet.slice(0, 4)].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
   const h2 = (h1 + 60) % 360;
   return `linear-gradient(135deg, hsl(${h1},70%,50%), hsl(${h2},60%,35%))`;
-}
-
-function AnimatedShares({ balance }: { balance: string }) {
-  const target = parseFloat(balance) || 0;
-  const animated = useCountUp(target, 700);
-  const display = animated !== null ? Math.round(animated) : target;
-  return <>{display.toLocaleString()}</>;
 }
 
 interface LpPortfolioPosition {
@@ -181,6 +184,25 @@ function LpPositionsTable({ positions, onRefresh }: { positions: LpPortfolioPosi
   );
 }
 
+type Tab = "holdings" | "activity" | "liquidity" | "dividends" | "alerts" | "watchlist";
+
+/** Live "updated Xs ago" label — isolated so only it re-renders (no network). */
+function UpdatedAgo({ since }: { since: number | null }) {
+  const [, force] = useState(0);
+  useEffect(() => {
+    if (since == null) return;
+    const id = setInterval(() => force((n) => n + 1), 5000);
+    return () => clearInterval(id);
+  }, [since]);
+  if (since == null) return <>—</>;
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  if (s < 5) return <>just now</>;
+  if (s < 60) return <>{s}s ago</>;
+  const m = Math.floor(s / 60);
+  if (m < 60) return <>{m}m ago</>;
+  return <>{Math.floor(m / 60)}h ago</>;
+}
+
 export default function PortfolioPage() {
   const { publicKey, connected } = useWallet();
   const { connection } = useConnection();
@@ -190,11 +212,32 @@ export default function PortfolioPage() {
   const [badges, setBadges] = useState<BadgeData[]>([]);
   const [badgesLoading, setBadgesLoading] = useState(false);
   const [showAllBadges, setShowAllBadges] = useState(false);
-  const [activeTab, setActiveTab] = useState<"holdings" | "calendar">("holdings");
+  const [activeTab, setActiveTab] = useState<Tab>("holdings");
   const [creatorProfile, setCreatorProfile] = useState<{ avatarUrl: string | null; displayName: string } | null>(null);
+  const [recentTrades, setRecentTrades] = useState<PublicProfileTrade[]>([]);
+  const [creatorMap, setCreatorMap] = useState<Record<string, CreatorByMint | undefined>>({});
 
   const [lpPositions, setLpPositions] = useState<LpPortfolioPosition[]>([]);
   const [lpLoading, setLpLoading] = useState(false);
+
+  // Manual / focus refresh — bumping refreshKey re-runs every data fetch. No polling.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const lastRefreshRef = useRef(Date.now());
+  const refresh = useCallback(() => {
+    lastRefreshRef.current = Date.now();
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  // Auto-refresh when the user returns to the tab (debounced to once per 10s).
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastRefreshRef.current > 10_000) {
+        refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
 
   useEffect(() => {
     if (!publicKey || !connected) {
@@ -224,6 +267,7 @@ export default function PortfolioPage() {
           .filter((t) => t.balance !== "0" && parseFloat(t.balance) > 0);
 
         const creatorsByMint = await getCreatorsByMints(tokens.map((t) => t.mint));
+        setCreatorMap((prev) => ({ ...prev, ...creatorsByMint }));
         setHoldings(tokens.map((t) => ({ ...t, creator: creatorsByMint[t.mint] ?? undefined })));
       })
       .catch((e) => {
@@ -233,8 +277,21 @@ export default function PortfolioPage() {
       .finally(() => setLoading(false));
 
     getPublicProfile(wallet)
-      .then((p) => setCreatorProfile(p.creator))
-      .catch(() => setCreatorProfile(null));
+      .then(async (p) => {
+        setCreatorProfile(p.creator);
+        setRecentTrades(p.recentTrades ?? []);
+        // Resolve creators for trade mints we don't already know about
+        const tradeMints = [...new Set((p.recentTrades ?? []).map((t) => t.creatorMint))];
+        if (tradeMints.length > 0) {
+          getCreatorsByMints(tradeMints)
+            .then((m) => setCreatorMap((prev) => ({ ...prev, ...m })))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        setCreatorProfile(null);
+        setRecentTrades([]);
+      });
 
     setBadgesLoading(true);
     getBadges(wallet)
@@ -249,24 +306,68 @@ export default function PortfolioPage() {
       })
       .catch(() => setBadges([]))
       .finally(() => setBadgesLoading(false));
-  }, [publicKey, connected, connection]);
+  }, [publicKey, connected, connection, refreshKey]);
 
-  useEffect(() => {
-    if (!publicKey || !connected) { setLpPositions([]); return; }
+  const fetchLp = useCallback(() => {
+    if (!publicKey) return;
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
     setLpLoading(true);
     fetch(`${apiBase}/api/liquidity/positions?wallet=${publicKey.toBase58()}`, { credentials: "include" })
-      .then((r) => r.ok ? r.json() : null)
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => setLpPositions(data?.positions ?? []))
       .catch(() => setLpPositions([]))
       .finally(() => setLpLoading(false));
-  }, [publicKey, connected]);
+  }, [publicKey]);
+
+  useEffect(() => {
+    if (!publicKey || !connected) { setLpPositions([]); return; }
+    fetchLp();
+  }, [publicKey, connected, fetchLp, refreshKey]);
 
   const walletStr = publicKey?.toBase58() ?? "";
   const { watchlist, toggle: toggleWatch } = useWatchlist();
   const { alerts, deleteAlert } = usePriceAlerts();
-  const { data: portfolioStats } = usePortfolioStats(connected ? walletStr : null);
-  const { rounds: calendarRounds, loading: calendarLoading } = useDividendCalendar(connected ? walletStr : "");
+  const { data: portfolioStats } = usePortfolioStats(connected ? walletStr : null, refreshKey);
+  const { rounds: calendarRounds, loading: calendarLoading } = useDividendCalendar(connected ? walletStr : "", refreshKey);
+  const solUsd = useSolPrice();
+
+  const mints = useMemo(() => holdings.map((h) => h.mint), [holdings]);
+  const { priceSolByMint, loading: marketLoading, updatedAt } = usePortfolioMarket(mints, refreshKey);
+
+  // ── Derived portfolio numbers ───────────────────────────────────────────────
+  const { positions, totalValueSol, totalCostBasisSol } = useMemo(
+    () => enrichPositions(holdings, portfolioStats?.perMint, priceSolByMint),
+    [holdings, portfolioStats?.perMint, priceSolByMint]
+  );
+
+  const holdingsForSeries = useMemo(
+    () =>
+      holdings
+        .map((h) => ({ mint: h.mint, shares: parseFloat(h.balance) || 0 }))
+        .filter((h) => h.shares > 0),
+    [holdings]
+  );
+
+  const totalShares = useMemo(() => holdings.reduce((s, h) => s + (parseFloat(h.balance) || 0), 0), [holdings]);
+
+  const totalValueUsd = solUsd != null ? totalValueSol * solUsd : null;
+  const costBasisUsd = solUsd != null && totalCostBasisSol > 0 ? totalCostBasisSol * solUsd : null;
+  const unrealizedPnlUsd =
+    totalValueUsd != null && costBasisUsd != null ? totalValueUsd - costBasisUsd : null;
+  const totalPnlPct =
+    unrealizedPnlUsd != null && costBasisUsd && costBasisUsd > 0 ? unrealizedPnlUsd / costBasisUsd : null;
+  const totalDividendsUsd = Number(portfolioStats?.summary?.totalDividendsUsdcClaimed ?? 0) / 1_000_000;
+
+  const realizedPnlUsd = useMemo(() => {
+    if (!portfolioStats?.perMint || solUsd == null) return null;
+    const sol = Object.values(portfolioStats.perMint).reduce(
+      (s, m) => s + lamportsToSol(m.realizedPnlLamports),
+      0
+    );
+    return sol * solUsd;
+  }, [portfolioStats?.perMint, solUsd]);
+
+  const heroLoading = loading;
 
   // ── Not connected ──────────────────────────────────────────────────────────
   if (!connected) {
@@ -286,13 +387,21 @@ export default function PortfolioPage() {
     );
   }
 
+  const tabs: { id: Tab; label: string; count: number }[] = [
+    { id: "holdings", label: "Holdings", count: positions.length },
+    { id: "activity", label: "Activity", count: recentTrades.length },
+    { id: "liquidity", label: "Liquidity", count: lpPositions.length },
+    { id: "dividends", label: "Dividends", count: calendarRounds.length },
+    { id: "alerts", label: "Alerts", count: alerts.length },
+    { id: "watchlist", label: "Watchlist", count: watchlist.length },
+  ];
+
   return (
     <div className="min-h-screen" style={{ background: "var(--bg-0)" }}>
-      {/* Header */}
+      {/* ── Header (unchanged) ────────────────────────────────────────────── */}
       <div className="grid-bg border-b" style={{ borderColor: "var(--line-1)" }}>
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative z-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative z-10">
           <div className="flex items-center gap-4">
-            {/* Avatar */}
             {creatorProfile?.avatarUrl ? (
               <Image
                 src={creatorProfile.avatarUrl}
@@ -304,7 +413,7 @@ export default function PortfolioPage() {
               />
             ) : (
               <div
-                className="w-13 h-13 rounded-full flex-shrink-0"
+                className="rounded-full flex-shrink-0"
                 style={{ width: 52, height: 52, background: walletGradient(walletStr), border: "2px solid rgba(210,255,58,0.2)" }}
               />
             )}
@@ -342,21 +451,59 @@ export default function PortfolioPage() {
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
-        {/* Stats bar */}
+        {/* ── Refresh bar ─────────────────────────────────────────────────── */}
+        <div className="flex items-center justify-end gap-3 -mb-2">
+          <span className="text-[10px] font-mono uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>
+            Updated <UpdatedAgo since={updatedAt} />
+          </span>
+          <button
+            onClick={refresh}
+            disabled={marketLoading}
+            title="Refresh portfolio"
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all disabled:opacity-60"
+            style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)", color: "var(--ink-1)" }}
+          >
+            <svg
+              className={marketLoading ? "animate-spin" : ""}
+              width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+            >
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+            Refresh
+          </button>
+        </div>
+
+        {/* ── Hero ────────────────────────────────────────────────────────── */}
+        <PortfolioHero
+          totalValueUsd={totalValueUsd}
+          costBasisUsd={costBasisUsd}
+          unrealizedPnlUsd={unrealizedPnlUsd}
+          totalPnlPct={totalPnlPct}
+          totalDividendsUsd={totalDividendsUsd}
+          holdings={holdingsForSeries}
+          solUsd={solUsd}
+          positions={positions}
+          loading={heroLoading}
+          refreshKey={refreshKey}
+        />
+
+        {/* ── Secondary stats ─────────────────────────────────────────────── */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: "Positions", value: loading ? "—" : String(holdings.length), color: "var(--lime)" },
+            { label: "Positions", value: loading ? "—" : String(holdings.length), color: "var(--ink-0)" },
             {
               label: "Win Rate",
               value: portfolioStats?.summary?.winRate != null ? `${Math.round(portfolioStats.summary.winRate)}%` : "—",
               color: "var(--up)",
             },
             {
-              label: "Total Dividends",
-              value: portfolioStats ? `$${(Number(portfolioStats.summary?.totalDividendsUsdcClaimed ?? 0) / 1_000_000).toFixed(2)}` : "—",
-              color: "#fbbf24",
+              label: "Realized PnL",
+              value: realizedPnlUsd == null ? "—" : `${realizedPnlUsd >= 0 ? "+" : "−"}$${Math.round(Math.abs(realizedPnlUsd)).toLocaleString()}`,
+              color: realizedPnlUsd == null ? "var(--ink-1)" : realizedPnlUsd >= 0 ? "var(--up)" : "var(--down)",
             },
             {
               label: "Total Trades",
@@ -364,438 +511,218 @@ export default function PortfolioPage() {
               color: "var(--ink-1)",
             },
           ].map(({ label, value, color }) => (
-            <div
-              key={label}
-              className="rounded-xl px-4 py-3.5"
-              style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}
-            >
+            <div key={label} className="rounded-xl px-4 py-3.5" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
               <div className="text-[9px] font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--ink-3)" }}>{label}</div>
-              <div className="text-xl font-black font-mono leading-none" style={{ color }}>{value}</div>
+              <div className="text-xl font-black font-mono leading-none tabular-nums" style={{ color }}>{value}</div>
             </div>
           ))}
         </div>
 
-        {/* Badges */}
-        <div className="rounded-xl p-5" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
-          <div className="flex items-center gap-2 mb-4">
-            <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Badges</span>
-            {badges.length > 0 && (
-              <button
-                onClick={() => setShowAllBadges((v) => !v)}
-                className="ml-auto text-[10px] font-bold uppercase tracking-widest transition-opacity opacity-60 hover:opacity-100"
-                style={{ color: "var(--lime)" }}
-              >
-                {showAllBadges ? "Hide" : `Show all ${badges.length}`}
-              </button>
-            )}
-          </div>
-          {badgesLoading ? (
-            <div className="flex gap-4">
-              {[...Array(4)].map((_, i) => (
-                <div key={i} className="w-[72px] h-[88px] rounded-xl animate-pulse" style={{ background: "var(--bg-2)" }} />
-              ))}
-            </div>
-          ) : showAllBadges ? (
-            <BadgeGrid earnedBadges={badges} />
-          ) : (
-            <BadgeGrid earnedBadges={badges} compact />
-          )}
-        </div>
+        {/* ── Investor score + badges ─────────────────────────────────────── */}
+        <div className="grid lg:grid-cols-[1.15fr_1fr] gap-4 items-start">
+          <InsiderScore badges={badges} />
 
-        {/* Insider Score */}
-        <InsiderScore badges={badges} />
-
-        {/* Tab buttons */}
-        <div className="flex items-center gap-1 p-1 rounded-xl w-fit" style={{ background: "var(--bg-2)", border: "1px solid var(--line-1)" }}>
-          {(["holdings", "calendar"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className="px-5 py-2 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-all"
-              style={activeTab === tab
-                ? { background: "var(--lime)", color: "#07080a" }
-                : { color: "var(--ink-2)" }
-              }
-            >
-              {tab === "holdings" ? "Holdings" : "Dividend Calendar"}
-            </button>
-          ))}
-        </div>
-
-        {/* Dividend Calendar tab */}
-        {activeTab === "calendar" && (
-          <DividendCalendar rounds={calendarRounds} loading={calendarLoading} />
-        )}
-
-        {/* Holdings tab */}
-        {activeTab === "holdings" && (
-          <div className="rounded-2xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
-            <div className="flex items-center gap-2 px-5 py-4 border-b" style={{ borderColor: "var(--line-1)" }}>
-              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Holdings</span>
-              <span className="ml-auto text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>
-                {loading ? "…" : `${holdings.length} position${holdings.length !== 1 ? "s" : ""}`}
-              </span>
-            </div>
-
-            {loading ? (
-              <div>
-                {[...Array(3)].map((_, i) => (
-                  <div key={i} className="flex items-center gap-4 px-5 py-4 border-t" style={{ borderColor: "var(--line-1)" }}>
-                    <div className="w-9 h-9 rounded-full animate-pulse flex-shrink-0" style={{ background: "var(--bg-3)" }} />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3 rounded animate-pulse w-32" style={{ background: "var(--bg-3)" }} />
-                      <div className="h-2.5 rounded animate-pulse w-20" style={{ background: "var(--bg-3)" }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : loadError ? (
-              <div className="px-5 py-10 text-center">
-                <p className="text-sm mb-4" style={{ color: "#f87171" }}>Error: {loadError}</p>
+          <div className="rounded-2xl p-5 h-full" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
+            <div className="flex items-center gap-2 mb-4">
+              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Badges</span>
+              {badges.length > 0 && (
                 <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="text-xs font-bold px-4 py-2 rounded-xl transition-all"
-                  style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", color: "#f87171" }}
-                >
-                  Reload
-                </button>
-              </div>
-            ) : holdings.length === 0 ? (
-              <div className="px-5 py-14 text-center">
-                <p className="text-sm mb-3" style={{ color: "var(--ink-2)" }}>No shares found</p>
-                <Link
-                  href="/ipo"
-                  className="text-[11px] font-bold transition-opacity opacity-60 hover:opacity-100"
+                  onClick={() => setShowAllBadges((v) => !v)}
+                  className="ml-auto text-[10px] font-bold uppercase tracking-widest transition-opacity opacity-60 hover:opacity-100"
                   style={{ color: "var(--lime)" }}
                 >
-                  Browse IPOs →
-                </Link>
+                  {showAllBadges ? "Hide" : `Show all ${badges.length}`}
+                </button>
+              )}
+            </div>
+            {badgesLoading ? (
+              <div className="flex gap-4">
+                {[...Array(4)].map((_, i) => (
+                  <div key={i} className="w-[72px] h-[88px] rounded-xl animate-pulse" style={{ background: "var(--bg-2)" }} />
+                ))}
               </div>
             ) : (
-              <div>
-                {holdings.map((token) => {
-                  const stats = portfolioStats?.perMint?.[token.mint];
-                  return (
-                    <div
-                      key={token.mint}
-                      className="flex flex-col sm:flex-row sm:items-center gap-4 px-5 py-4 border-t transition-colors"
-                      style={{ borderColor: "var(--line-1)" }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-2)")}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                    >
-                      {/* Left: avatar + name */}
-                      <div className="flex items-center gap-3 flex-1 min-w-0">
-                        <div
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black flex-shrink-0 overflow-hidden"
-                          style={{ background: walletGradient(token.mint), border: "1px solid var(--line-1)" }}
-                        >
-                          {token.creator?.avatarUrl ? (
-                            <Image
-                              src={token.creator.avatarUrl}
-                              alt={token.creator.displayName ?? "Creator"}
-                              width={36} height={36}
-                              className="w-full h-full object-cover"
-                              unoptimized
-                            />
-                          ) : (
-                            <span style={{ color: "var(--lime)", fontSize: 13, fontWeight: 700 }}>
-                              {token.creator?.displayName?.[0]?.toUpperCase() ?? "?"}
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          {token.creator ? (
-                            <>
-                              <Link
-                                href={`/creators/${encodeURIComponent(token.creator.handle)}`}
-                                className="text-sm font-bold text-white block truncate hover:opacity-80 transition-opacity"
-                              >
-                                {token.creator.displayName}
-                              </Link>
-                              <div className="text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>@{token.creator.handle}</div>
-                            </>
-                          ) : (
-                            <>
-                              <a
-                                href={solscanTokenUrl(token.mint)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-mono text-sm hover:opacity-80 transition-opacity"
-                                style={{ color: "var(--ink-1)" }}
-                              >
-                                {shortenAddress(token.mint, 6)}
-                              </a>
-                              <div className="text-[10px]" style={{ color: "var(--ink-3)" }}>Unknown Token</div>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right: stats + actions */}
-                      <div className="flex items-center gap-5 sm:gap-6 flex-shrink-0">
-                        <div className="text-right">
-                          <div className="text-sm font-bold font-mono tabular-nums text-white">
-                            <AnimatedShares balance={token.balance} />
-                          </div>
-                          <div className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>shares</div>
-                        </div>
-
-                        {stats && (
-                          <div className="text-right hidden sm:block">
-                            <div className="text-sm font-mono tabular-nums" style={{ color: "var(--ink-1)" }}>
-                              {formatSOL(Number(stats.avgBuyPriceLamports))}
-                            </div>
-                            <div className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>avg buy</div>
-                          </div>
-                        )}
-
-                        {stats && (
-                          <div className="text-right hidden sm:block">
-                            <div className="text-sm font-mono tabular-nums" style={{ color: "#fbbf24" }}>
-                              ${(Number(stats.totalDividendsUsdcClaimed) / 1_000_000).toFixed(2)}
-                            </div>
-                            <div className="text-[9px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-3)" }}>dividends</div>
-                          </div>
-                        )}
-
-                        {token.creator && (
-                          <div className="flex items-center gap-2 flex-shrink-0">
-                            <Link
-                              href={`/creators/${encodeURIComponent(token.creator.handle)}`}
-                              className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all"
-                              style={{ background: "var(--bg-2)", border: "1px solid var(--line-2)", color: "var(--ink-1)" }}
-                            >
-                              View
-                            </Link>
-                            {(token.creator.status === "IPO_ACTIVE" || token.creator.status === "LISTED") && (
-                              <Link
-                                href={token.creator.status === "IPO_ACTIVE"
-                                  ? `/ipo/${encodeURIComponent(token.creator.handle)}`
-                                  : `/creators/${encodeURIComponent(token.creator.handle)}`}
-                                className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all"
-                                style={{ background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.2)", color: "var(--lime)" }}
-                              >
-                                {token.creator.status === "IPO_ACTIVE" ? "Buy more" : "Trade"}
-                              </Link>
-                            )}
-                            <Link
-                              href={`/creators/${encodeURIComponent(token.creator.handle)}/dividends`}
-                              className="text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all"
-                              style={{ background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.18)", color: "#fbbf24" }}
-                            >
-                              Dividends
-                            </Link>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <BadgeGrid earnedBadges={badges} compact={!showAllBadges} />
             )}
           </div>
+        </div>
+
+        {/* ── Tabs ────────────────────────────────────────────────────────── */}
+        <div className="flex items-center gap-1 overflow-x-auto border-b" style={{ borderColor: "var(--line-1)" }}>
+          {tabs.map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setActiveTab(t.id)}
+                className="relative px-4 py-3 text-[13px] font-bold whitespace-nowrap transition-colors"
+                style={{ color: active ? "var(--ink-0)" : "var(--ink-2)" }}
+              >
+                {t.label}
+                <span className="ml-1.5 text-[10px] font-mono" style={{ color: active ? "var(--lime)" : "var(--ink-3)" }}>
+                  [{t.count}]
+                </span>
+                {active && (
+                  <span className="absolute left-0 right-0 bottom-0 h-0.5 rounded-full" style={{ background: "var(--lime)" }} />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ── Tab content ─────────────────────────────────────────────────── */}
+        {activeTab === "holdings" && (
+          loadError ? (
+            <div className="rounded-2xl px-5 py-10 text-center" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
+              <p className="text-sm mb-4" style={{ color: "#f87171" }}>Error: {loadError}</p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="text-xs font-bold px-4 py-2 rounded-xl transition-all"
+                style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", color: "#f87171" }}
+              >
+                Reload
+              </button>
+            </div>
+          ) : (
+            <HoldingsTable
+              positions={positions}
+              solUsd={solUsd}
+              totalValueUsd={totalValueUsd}
+              totalPnlUsd={unrealizedPnlUsd}
+              totalPnlPct={totalPnlPct}
+              totalShares={totalShares}
+              loading={loading}
+            />
+          )
         )}
 
-        {/* Watchlist */}
-        <div className="rounded-xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
-          <div className="flex items-center gap-2 px-5 py-3.5 border-b" style={{ borderColor: "var(--line-1)" }}>
-            <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Watchlist</span>
-            <span className="ml-auto text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>
-              {watchlist.length} creator{watchlist.length !== 1 ? "s" : ""}
-            </span>
-          </div>
+        {activeTab === "activity" && (
+          <ActivityList trades={recentTrades} creatorByMint={creatorMap} />
+        )}
 
-          {watchlist.length === 0 ? (
-            <div className="px-5 py-8 text-center">
+        {activeTab === "dividends" && (
+          <DividendsPanel
+            positions={positions}
+            totalDividendsUsd={totalDividendsUsd}
+            rounds={calendarRounds}
+            loading={calendarLoading}
+          />
+        )}
+
+        {activeTab === "watchlist" && (
+          watchlist.length === 0 ? (
+            <div className="rounded-2xl px-5 py-14 text-center" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
               <p className="text-sm mb-3" style={{ color: "var(--ink-2)" }}>No creators on your watchlist yet</p>
               <Link href="/creators" className="text-[11px] font-bold transition-opacity opacity-60 hover:opacity-100" style={{ color: "var(--lime)" }}>
                 Browse creators →
               </Link>
             </div>
           ) : (
-            <div>
-              {watchlist.map((c) => (
-                <div
-                  key={c.handle}
-                  className="flex items-center gap-3 px-5 py-3 border-t transition-colors group"
-                  style={{ borderColor: "var(--line-1)" }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-2)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                >
+            <WatchlistCards watchlist={watchlist} onRemove={toggleWatch} refreshKey={refreshKey} />
+          )
+        )}
+
+        {activeTab === "alerts" && (
+          <div className="rounded-2xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
+            <div className="flex items-center gap-2 px-5 py-4 border-b" style={{ borderColor: "var(--line-1)" }}>
+              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Active Price Alerts</span>
+              <span className="ml-auto text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>{alerts.length} active</span>
+            </div>
+
+            {alerts.length === 0 ? (
+              <div className="px-5 py-12 text-center">
+                <p className="text-sm" style={{ color: "var(--ink-2)" }}>No active price alerts</p>
+                <p className="text-[11px] mt-1" style={{ color: "var(--ink-3)" }}>Set alerts from any creator&apos;s profile page</p>
+              </div>
+            ) : (
+              <div>
+                {alerts.map((alert) => (
                   <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 overflow-hidden"
-                    style={{ background: "var(--bg-3)", border: "1px solid var(--line-1)" }}
+                    key={alert.id}
+                    className="flex items-center gap-3 px-5 py-3.5 border-t transition-colors group"
+                    style={{ borderColor: "var(--line-1)" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-2)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                   >
-                    {c.avatarUrl ? (
-                      <Image src={c.avatarUrl} alt={c.displayName} width={32} height={32} className="w-full h-full object-cover" unoptimized />
-                    ) : (
-                      <span style={{ color: "var(--lime)" }}>{c.displayName?.[0]?.toUpperCase() ?? "?"}</span>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <Link
-                      href={`/creators/${encodeURIComponent(c.handle)}`}
-                      className="text-sm font-semibold text-white truncate block hover:opacity-80 transition-opacity"
-                    >
-                      {c.displayName}
-                    </Link>
-                    <span className="text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>@{c.handle}</span>
-                  </div>
-                  <StatusBadge status={c.status} />
-                  {c.offeredPct != null && (
-                    <span className="text-[10px] font-mono hidden sm:block" style={{ color: "var(--ink-3)" }}>{c.offeredPct}%</span>
-                  )}
-                  <button
-                    onClick={() => toggleWatch(c.handle)}
-                    title="Remove from watchlist"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity"
-                    style={{ color: "var(--ink-2)" }}
-                    onMouseEnter={(e) => (e.currentTarget.style.color = "#f87171")}
-                    onMouseLeave={(e) => (e.currentTarget.style.color = "var(--ink-2)")}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                    </svg>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Price Alerts */}
-        <div className="rounded-xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
-          <div className="flex items-center gap-2 px-5 py-3.5 border-b" style={{ borderColor: "var(--line-1)" }}>
-            <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Active Price Alerts</span>
-            <span className="ml-auto text-[10px] font-mono" style={{ color: "var(--ink-3)" }}>{alerts.length} active</span>
-          </div>
-
-          {alerts.length === 0 ? (
-            <div className="px-5 py-8 text-center">
-              <p className="text-sm" style={{ color: "var(--ink-2)" }}>No active price alerts</p>
-              <p className="text-[11px] mt-1" style={{ color: "var(--ink-3)" }}>Set alerts from any creator&apos;s profile page</p>
-            </div>
-          ) : (
-            <div>
-              {alerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className="flex items-center gap-3 px-5 py-3 border-t transition-colors group"
-                  style={{ borderColor: "var(--line-1)" }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-2)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <Link
-                        href={`/creators/${encodeURIComponent(alert.creatorHandle)}`}
-                        className="text-sm font-semibold text-white hover:opacity-80 transition-opacity"
-                      >
-                        @{alert.creatorHandle}
-                      </Link>
-                      <span
-                        className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
-                        style={alert.direction === "ABOVE"
-                          ? { background: "rgba(61,220,151,0.1)", border: "1px solid rgba(61,220,151,0.25)", color: "var(--up)" }
-                          : { background: "rgba(255,90,106,0.1)", border: "1px solid rgba(255,90,106,0.25)", color: "var(--down)" }
-                        }
-                      >
-                        {alert.direction === "ABOVE" ? "▲" : "▼"} {alert.direction}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <Link href={`/creators/${encodeURIComponent(alert.creatorHandle)}`} className="text-sm font-semibold text-white hover:opacity-80 transition-opacity">
+                          @{alert.creatorHandle}
+                        </Link>
+                        <span
+                          className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                          style={alert.direction === "ABOVE"
+                            ? { background: "rgba(61,220,151,0.1)", border: "1px solid rgba(61,220,151,0.25)", color: "var(--up)" }
+                            : { background: "rgba(255,90,106,0.1)", border: "1px solid rgba(255,90,106,0.25)", color: "var(--down)" }
+                          }
+                        >
+                          {alert.direction === "ABOVE" ? "▲" : "▼"} {alert.direction}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono" style={{ color: "var(--ink-2)" }}>
+                        {(Number(alert.targetPrice) / 1e9).toFixed(8)} SOL
                       </span>
                     </div>
-                    <span className="text-[11px] font-mono" style={{ color: "var(--ink-2)" }}>
-                      {(Number(alert.targetPrice) / 1e9).toFixed(8)} SOL
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => deleteAlert(alert.id)}
-                    title="Delete alert"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity"
-                    style={{ color: "var(--ink-2)" }}
-                    onMouseEnter={(e) => (e.currentTarget.style.color = "#f87171")}
-                    onMouseLeave={(e) => (e.currentTarget.style.color = "var(--ink-2)")}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                    </svg>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ── Active LP Positions ──────────────────────────────────── */}
-        <div className="rounded-2xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid rgba(255,255,255,0.07)" }}>
-          <div
-            className="flex items-center justify-between px-5 py-3.5"
-            style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
-          >
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full" style={{ background: "var(--lime)" }} />
-              <span className="font-mono text-[11px] uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>
-                Active LP Positions
-              </span>
-            </div>
-            <span className="font-mono text-[11px]" style={{ color: "var(--ink-3)" }}>
-              {lpPositions.length} position{lpPositions.length !== 1 ? "s" : ""}
-            </span>
-          </div>
-
-          {lpLoading ? (
-            <div className="py-10 text-center font-mono text-sm" style={{ color: "var(--ink-3)" }}>Loading…</div>
-          ) : lpPositions.length === 0 ? (
-            <div className="py-10 text-center">
-              <p className="font-mono text-sm mb-2" style={{ color: "var(--ink-3)" }}>No LP positions yet</p>
-              <Link href="/creators" className="font-mono text-[12px] hover:underline" style={{ color: "var(--lime)" }}>
-                Browse creators to provide liquidity →
-              </Link>
-            </div>
-          ) : (
-            <>
-              {/* Summary bar */}
-              <div
-                className="grid grid-cols-3 divide-x px-0 py-0"
-                style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", divideColor: "rgba(255,255,255,0.06)" } as any}
-              >
-                {[
-                  {
-                    label: "Total Deposited",
-                    value: `${(lpPositions.reduce((s, p) => s + Number(p.solDeposited), 0) / 1e9).toFixed(3)} SOL`,
-                    color: "var(--ink-0)",
-                  },
-                  {
-                    label: "Pending Fees",
-                    value: `${(lpPositions.reduce((s, p) => s + Number(p.pendingFees ?? 0), 0) / 1e9).toFixed(6)} SOL`,
-                    color: "var(--lime)",
-                  },
-                  {
-                    label: "Total Claimed",
-                    value: `${(lpPositions.reduce((s, p) => s + Number(p.feesClaimed), 0) / 1e9).toFixed(6)} SOL`,
-                    color: "var(--ink-2)",
-                  },
-                ].map(({ label, value, color }, i) => (
-                  <div key={label} className="px-5 py-3" style={{ borderRight: i < 2 ? "1px solid rgba(255,255,255,0.06)" : "none" }}>
-                    <div className="font-mono text-[9px] uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>{label}</div>
-                    <div className="font-mono text-[15px] font-semibold" style={{ color }}>{value}</div>
+                    <button
+                      onClick={() => deleteAlert(alert.id)}
+                      title="Delete alert"
+                      className="opacity-0 group-hover:opacity-100 transition-opacity"
+                      style={{ color: "var(--ink-2)" }}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = "#f87171")}
+                      onMouseLeave={(e) => (e.currentTarget.style.color = "var(--ink-2)")}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                      </svg>
+                    </button>
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+        )}
 
-              {/* Table */}
-              <LpPositionsTable positions={lpPositions} onRefresh={() => {
-                const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
-                setLpLoading(true);
-                fetch(`${apiBase}/api/liquidity/positions?wallet=${publicKey!.toBase58()}`, { credentials: "include" })
-                  .then((r) => r.ok ? r.json() : null)
-                  .then((data) => setLpPositions(data?.positions ?? []))
-                  .catch(() => {})
-                  .finally(() => setLpLoading(false));
-              }} />
-            </>
-          )}
-        </div>
+        {activeTab === "liquidity" && (
+          <div className="rounded-2xl overflow-hidden" style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)" }}>
+            <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: "var(--line-1)" }}>
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full" style={{ background: "var(--lime)" }} />
+                <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: "var(--ink-2)" }}>Active LP Positions</span>
+              </div>
+              <span className="font-mono text-[11px]" style={{ color: "var(--ink-3)" }}>
+                {lpPositions.length} position{lpPositions.length !== 1 ? "s" : ""}
+              </span>
+            </div>
+
+            {lpLoading ? (
+              <div className="py-12 text-center font-mono text-sm" style={{ color: "var(--ink-3)" }}>Loading…</div>
+            ) : lpPositions.length === 0 ? (
+              <div className="py-12 text-center">
+                <p className="font-mono text-sm mb-2" style={{ color: "var(--ink-3)" }}>No LP positions yet</p>
+                <Link href="/creators" className="font-mono text-[12px] hover:underline" style={{ color: "var(--lime)" }}>
+                  Browse creators to provide liquidity →
+                </Link>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-3 px-0" style={{ borderBottom: "1px solid var(--line-1)" }}>
+                  {[
+                    { label: "Total Deposited", value: `${(lpPositions.reduce((s, p) => s + Number(p.solDeposited), 0) / 1e9).toFixed(3)} SOL`, color: "var(--ink-0)" },
+                    { label: "Pending Fees", value: `${(lpPositions.reduce((s, p) => s + Number(p.pendingFees ?? 0), 0) / 1e9).toFixed(6)} SOL`, color: "var(--lime)" },
+                    { label: "Total Claimed", value: `${(lpPositions.reduce((s, p) => s + Number(p.feesClaimed), 0) / 1e9).toFixed(6)} SOL`, color: "var(--ink-2)" },
+                  ].map(({ label, value, color }, i) => (
+                    <div key={label} className="px-5 py-3" style={{ borderRight: i < 2 ? "1px solid var(--line-1)" : "none" }}>
+                      <div className="font-mono text-[9px] uppercase tracking-widest mb-1" style={{ color: "var(--ink-3)" }}>{label}</div>
+                      <div className="font-mono text-[15px] font-semibold" style={{ color }}>{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <LpPositionsTable positions={lpPositions} onRefresh={fetchLp} />
+              </>
+            )}
+          </div>
+        )}
 
         <p className="text-center text-xs pb-4" style={{ color: "var(--ink-3)" }}>
           Shows Token-2022 Holdings ·{" "}

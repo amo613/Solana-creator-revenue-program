@@ -1194,7 +1194,7 @@ export async function creatorRoutes(app: FastifyInstance) {
 
   app.post<{
     Params: { id: string };
-    Body: { preLaunchAt: string; tagline?: string };
+    Body: { preLaunchAt: string; tagline?: string; retentionTier?: string };
   }>(
     "/:id/schedule-pre-launch",
     {
@@ -1206,6 +1206,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           properties: {
             preLaunchAt: { type: "string" },
             tagline: { type: "string", maxLength: 200 },
+            retentionTier: { type: "string" },
           },
         },
       },
@@ -1213,7 +1214,10 @@ export async function creatorRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const { id } = request.params;
-      const { preLaunchAt: preLaunchAtStr, tagline } = request.body;
+      const { preLaunchAt: preLaunchAtStr, tagline, retentionTier } = request.body;
+      // The creator can pick High-Trust (50% retained) at schedule time. end_presale reads
+      // creator.retentionTier when the pre-launch auto-launches, so persist the choice now.
+      const tier = retentionTier === "high" ? "high" : "none";
 
       const creator = await prisma.creator.findUnique({ where: { id } });
       if (!creator) return reply.code(404).send({ error: "Creator not found" });
@@ -1236,6 +1240,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           preLaunchEnabled: true,
           preLaunchAt,
           preLaunchTagline: tagline ?? null,
+          retentionTier: tier,
         },
       });
 

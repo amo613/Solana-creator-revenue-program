@@ -8,7 +8,7 @@ import { useCreators, useWatchlist, useAuth } from "@/lib/hooks";
 import { formatNumber, formatSOL } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import RevenueVerifiedBadge from "@/components/RevenueVerifiedBadge";
-import TrustBadges, { type TrustSignals } from "@/components/TrustBadges";
+import TrustBadges from "@/components/TrustBadges";
 
 const SORT_OPTIONS = [
   { id: "newest", label: "Newest" },
@@ -313,7 +313,7 @@ export default function CreatorsPage() {
                           </div>
                           <div style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--ink-3)" }}>${safeHandle}</div>
                           <div style={{ marginTop: 3 }}>
-                            <TrustBadges signals={creator as TrustSignals} size="sm" max={2} />
+                            <TrustBadges signals={creator} size="sm" max={2} />
                           </div>
                         </div>
                         {authenticated && (

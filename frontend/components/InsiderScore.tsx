@@ -26,9 +26,9 @@ function ScoreArc({ score }: { score: number }) {
     <svg width="140" height="140" viewBox="0 0 140 140" className="drop-shadow-lg">
       <defs>
         <linearGradient id="score-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#3b82f6" />
-          <stop offset="50%" stopColor="#8b5cf6" />
-          <stop offset="100%" stopColor="#22d3ee" />
+          <stop offset="0%" stopColor="#d2ff3a" />
+          <stop offset="55%" stopColor="#7cf0a0" />
+          <stop offset="100%" stopColor="#3ddc97" />
         </linearGradient>
       </defs>
       {/* Track */}
@@ -59,11 +59,11 @@ function ScoreArc({ score }: { score: number }) {
 }
 
 function tierLabel(score: number): { label: string; color: string } {
-  if (score >= 80) return { label: "Expert Investor", color: "text-accent-cyan" };
-  if (score >= 60) return { label: "Active Investor", color: "text-neon-purple" };
-  if (score >= 40) return { label: "Rising Investor", color: "text-neon-blue" };
-  if (score >= 20) return { label: "New Investor", color: "text-white/60" };
-  return { label: "Getting Started", color: "text-white/30" };
+  if (score >= 80) return { label: "Expert Investor", color: "#d2ff3a" };
+  if (score >= 60) return { label: "Active Investor", color: "#3ddc97" };
+  if (score >= 40) return { label: "Rising Investor", color: "#a3e635" };
+  if (score >= 20) return { label: "New Investor", color: "rgba(255,255,255,0.6)" };
+  return { label: "Getting Started", color: "rgba(255,255,255,0.3)" };
 }
 
 export default function InsiderScore({ badges }: Props) {
@@ -87,18 +87,18 @@ export default function InsiderScore({ badges }: Props) {
   return (
     <div
       className="rounded-2xl overflow-hidden relative"
-      style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.2)" }}
+      style={{ background: "var(--bg-1)", border: "1px solid rgba(210,255,58,0.2)" }}
     >
       {/* Subtle corner glow */}
-      <div className="absolute -top-16 -right-16 w-40 h-40 rounded-full blur-3xl pointer-events-none" style={{ background: "rgba(139,92,246,0.1)" }} />
+      <div className="absolute -top-16 -right-16 w-40 h-40 rounded-full blur-3xl pointer-events-none" style={{ background: "rgba(210,255,58,0.08)" }} />
 
       {/* Header */}
       <div className="flex items-center gap-2 px-5 py-3.5 border-b border-white/[0.06] relative z-10">
         <span
-          style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block", flexShrink: 0 }}
+          style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--lime)", boxShadow: "0 0 8px var(--lime)", display: "inline-block", flexShrink: 0 }}
         />
-        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Insider Score</span>
-        <span className="ml-auto font-mono font-black text-sm" style={{ color: "#00f2ff" }}>{score} <span className="text-white/20 font-normal text-xs">/ 100</span></span>
+        <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Investor Score</span>
+        <span className="ml-auto font-mono font-black text-sm" style={{ color: "var(--lime)" }}>{score} <span className="text-white/20 font-normal text-xs">/ 100</span></span>
       </div>
 
       <div className="relative z-10 p-5">
@@ -106,13 +106,13 @@ export default function InsiderScore({ badges }: Props) {
           <div className="relative shrink-0">
             <ScoreArc score={score} />
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-black tabular-nums leading-none" style={{ color: "#00f2ff" }}>{score}</span>
+              <span className="text-3xl font-black tabular-nums leading-none" style={{ color: "var(--lime)" }}>{score}</span>
               <span className="text-white/25 text-[10px] font-semibold uppercase tracking-widest mt-0.5">pts</span>
             </div>
           </div>
 
           <div className="flex-1 min-w-0">
-            <p className={`font-bold text-sm mb-3 ${color}`}>{label}</p>
+            <p className="font-bold text-sm mb-3" style={{ color }}>{label}</p>
             <div className="space-y-2">
               {breakdown.map(([type, pts]) => {
                 const earned = earnedTypes.has(type);
@@ -128,8 +128,8 @@ export default function InsiderScore({ badges }: Props) {
                         className="h-full rounded-full transition-all duration-700"
                         style={{
                           width: earned ? "100%" : "0%",
-                          background: earned ? "linear-gradient(90deg,#3b82f6,#8b5cf6)" : "transparent",
-                          boxShadow: earned ? "0 0 6px rgba(139,92,246,0.5)" : "none",
+                          background: earned ? "linear-gradient(90deg,#d2ff3a,#3ddc97)" : "transparent",
+                          boxShadow: earned ? "0 0 6px rgba(210,255,58,0.4)" : "none",
                         }}
                       />
                     </div>

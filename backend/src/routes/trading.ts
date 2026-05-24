@@ -1,4 +1,6 @@
 import { FastifyInstance } from "fastify";
+import crypto from "crypto";
+import { Prisma } from "@prisma/client";
 import logger from "../config/logger";
 import prisma from "../config/database";
 import redis from "../config/redis";
@@ -234,6 +236,195 @@ export async function tradingRoutes(app: FastifyInstance) {
 
     return result;
   });
+
+  // POST /prices  body: { mints: string[] }  → { prices: { [mint]: { pricePerToken, changePct24h } } }
+  // Batch price lookup so the portfolio page makes ONE request instead of N×/:mint/price.
+  // DB-only (no RPC, no syncRecentTradesFromRpc). Reads the warm `price:{mint}` cache read-only
+  // (so it never pollutes the richer single-endpoint/WS payload), computes misses in 2-3 indexed queries.
+  app.post<{ Body: { mints?: string[] } }>("/prices", async (request, reply) => {
+    const requested = Array.isArray(request.body?.mints) ? request.body!.mints : [];
+    const valid: string[] = [];
+    for (const m of [...new Set(requested)].slice(0, 200)) {
+      if (typeof m !== "string") continue;
+      try { new PublicKey(m); valid.push(m); } catch { /* skip invalid */ }
+    }
+    if (valid.length === 0) return { prices: {} };
+
+    const prices: Record<string, { pricePerToken: string; changePct24h: number }> = {};
+
+    // 1) Warm-cache hits (read-only)
+    const cached = await redis.mget(...valid.map((m) => `price:${m}`));
+    const misses: string[] = [];
+    cached.forEach((c, i) => {
+      const mint = valid[i];
+      if (c) {
+        try {
+          const p = JSON.parse(c);
+          prices[mint] = {
+            pricePerToken: String(p.pricePerToken ?? "0"),
+            changePct24h: Number(p.changePct24h ?? 0),
+          };
+          return;
+        } catch { /* fall through to recompute */ }
+      }
+      misses.push(mint);
+    });
+
+    // 2) Misses → DB (latest price + 24h-ago price + presale fallback)
+    if (misses.length > 0) {
+      const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [latestRows, price24hRows] = await Promise.all([
+        prisma.$queryRaw<{ creatorMint: string; pricePerToken: bigint }[]>`
+          SELECT DISTINCT ON ("creatorMint") "creatorMint", "pricePerToken"
+          FROM "TradeEvent"
+          WHERE "creatorMint" IN (${Prisma.join(misses)})
+          ORDER BY "creatorMint", "timestamp" DESC
+        `,
+        prisma.$queryRaw<{ creatorMint: string; pricePerToken: bigint }[]>`
+          SELECT DISTINCT ON ("creatorMint") "creatorMint", "pricePerToken"
+          FROM "TradeEvent"
+          WHERE "creatorMint" IN (${Prisma.join(misses)}) AND "timestamp" <= ${cutoff24h}
+          ORDER BY "creatorMint", "timestamp" DESC
+        `,
+      ]);
+      const latestByMint = new Map(latestRows.map((r) => [r.creatorMint, r.pricePerToken]));
+      const p24ByMint = new Map(price24hRows.map((r) => [r.creatorMint, r.pricePerToken]));
+
+      const noTrade = misses.filter((m) => !latestByMint.has(m));
+      const creators = noTrade.length > 0
+        ? await prisma.creator.findMany({
+            where: { tokenMint: { in: noTrade } },
+            select: { tokenMint: true, ipoPricePerShareLamports: true },
+          })
+        : [];
+      const ipoByMint = new Map(
+        creators.map((c) => [c.tokenMint!, c.ipoPricePerShareLamports != null ? BigInt(c.ipoPricePerShareLamports.toString()) : 0n])
+      );
+
+      for (const mint of misses) {
+        const cur = latestByMint.get(mint) ?? ipoByMint.get(mint) ?? 0n;
+        const p24 = p24ByMint.get(mint) ?? cur;
+        let changePct24h = 0;
+        if (p24 > 0n && cur !== p24) {
+          changePct24h = Math.round(Number(((cur - p24) * 10000n) / p24)) / 100;
+        }
+        prices[mint] = { pricePerToken: cur.toString(), changePct24h };
+      }
+    }
+
+    return { prices };
+  });
+
+  // POST /portfolio/value-series  body: { holdings: [{ mint, shares }], range }
+  //   → { points: [{ time(unix s), value(SOL) }], unit: "SOL" }
+  // Reconstructs portfolio value over time from real on-chain trade prices, fully server-side and
+  // DB-only (NO RPC, NO syncRecentTradesFromRpc). Bounded + Redis-cached. Replaces fetching
+  // /:mint/history for every holding (which used to trigger one RPC sync per mint).
+  app.post<{ Body: { holdings?: { mint: string; shares: number }[]; range?: string } }>(
+    "/portfolio/value-series",
+    async (request, reply) => {
+      const rawHoldings = Array.isArray(request.body?.holdings) ? request.body!.holdings : [];
+      const range = (request.body?.range ?? "1M").toUpperCase();
+
+      const holdings: { mint: string; shares: number }[] = [];
+      for (const h of rawHoldings.slice(0, 200)) {
+        if (!h || typeof h.mint !== "string" || !(Number(h.shares) > 0)) continue;
+        try { new PublicKey(h.mint); } catch { continue; }
+        holdings.push({ mint: h.mint, shares: Number(h.shares) });
+      }
+      if (holdings.length === 0) return { points: [], unit: "SOL" };
+
+      const RANGE_MS: Record<string, number | null> = {
+        "1D": 86_400_000, "1W": 604_800_000, "1M": 2_592_000_000,
+        "3M": 7_776_000_000, "1Y": 31_536_000_000, "ALL": null,
+      };
+      const windowMs = range in RANGE_MS ? RANGE_MS[range] : RANGE_MS["1M"];
+      const now = Date.now();
+      const cutoff = windowMs != null ? new Date(now - windowMs) : null;
+
+      const mints = holdings.map((h) => h.mint);
+      const sharesByMint = new Map(holdings.map((h) => [h.mint, h.shares]));
+
+      const sig = holdings.map((h) => `${h.mint}:${h.shares}`).sort().join(",");
+      const cacheKey = `vseries:${range}:${crypto.createHash("sha1").update(sig).digest("hex")}`;
+      const hit = await redis.get(cacheKey);
+      if (hit) { try { return JSON.parse(hit); } catch { /* recompute */ } }
+
+      const dec = 10n ** BigInt(TOKEN_DECIMALS);
+      const normPrice = (solAmount: bigint, tokenAmount: bigint, stored: bigint) =>
+        tokenAmount > 0n ? (solAmount * dec) / tokenAmount : stored;
+
+      // Anchor: last price BEFORE the window, so a holding with no recent trades keeps its value.
+      const anchorByMint = new Map<string, number>();
+      if (cutoff) {
+        const anchors = await prisma.$queryRaw<
+          { creatorMint: string; pricePerToken: bigint; solAmount: bigint; tokenAmount: bigint }[]
+        >`
+          SELECT DISTINCT ON ("creatorMint") "creatorMint", "pricePerToken", "solAmount", "tokenAmount"
+          FROM "TradeEvent"
+          WHERE "creatorMint" IN (${Prisma.join(mints)}) AND "timestamp" < ${cutoff}
+          ORDER BY "creatorMint", "timestamp" DESC
+        `;
+        for (const a of anchors) {
+          anchorByMint.set(a.creatorMint, Number(normPrice(a.solAmount, a.tokenAmount, a.pricePerToken)));
+        }
+      }
+
+      // In-range trades (bounded).
+      const trades = await prisma.tradeEvent.findMany({
+        where: { creatorMint: { in: mints }, ...(cutoff ? { timestamp: { gte: cutoff } } : {}) },
+        orderBy: { timestamp: "asc" },
+        take: 20_000,
+        select: { creatorMint: true, solAmount: true, tokenAmount: true, pricePerToken: true, timestamp: true },
+      });
+
+      const seriesByMint = new Map<string, [number, number][]>();
+      let minTs = cutoff ? Math.floor(cutoff.getTime() / 1000) : Infinity;
+      for (const t of trades) {
+        const ts = Math.floor(t.timestamp.getTime() / 1000);
+        const priceLamports = Number(normPrice(t.solAmount, t.tokenAmount, t.pricePerToken));
+        if (!seriesByMint.has(t.creatorMint)) seriesByMint.set(t.creatorMint, []);
+        seriesByMint.get(t.creatorMint)!.push([ts, priceLamports]);
+        if (ts < minTs) minTs = ts;
+      }
+      if (seriesByMint.size === 0 && anchorByMint.size === 0) return { points: [], unit: "SOL" };
+      if (!Number.isFinite(minTs)) minTs = Math.floor(now / 1000) - 86_400;
+
+      const maxTs = Math.floor(now / 1000);
+      const BUCKETS = 180;
+      const step = Math.max(Math.floor((maxTs - minTs) / BUCKETS), 1);
+      const LAMPORTS = 1e9;
+
+      const ptr = new Map<string, number>();
+      const lastPrice = new Map<string, number>();
+      for (const m of mints) {
+        ptr.set(m, 0);
+        lastPrice.set(m, anchorByMint.get(m) ?? 0);
+      }
+
+      const valueAt = (t: number): number => {
+        let v = 0;
+        for (const m of mints) {
+          const arr = seriesByMint.get(m);
+          if (arr) {
+            let i = ptr.get(m)!;
+            while (i < arr.length && arr[i][0] <= t) { lastPrice.set(m, arr[i][1]); i++; }
+            ptr.set(m, i);
+          }
+          v += (sharesByMint.get(m) ?? 0) * ((lastPrice.get(m) ?? 0) / LAMPORTS);
+        }
+        return v;
+      };
+
+      const points: { time: number; value: number }[] = [];
+      for (let t = minTs; t < maxTs; t += step) points.push({ time: t, value: valueAt(t) });
+      points.push({ time: maxTs, value: valueAt(maxTs) }); // always anchor the latest point at "now"
+
+      const result = { points, unit: "SOL" };
+      await redis.set(cacheKey, JSON.stringify(result), "EX", 45);
+      return result;
+    }
+  );
 
   app.get<{ Params: { mint: string } }>(
     "/:mint/holders",
