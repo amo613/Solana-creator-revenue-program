@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { shortenAddress } from "@/lib/format";
-import { getCreatorsByMints, getBadges, getPublicProfile, type CreatorByMint, type PublicProfileTrade } from "@/lib/api";
+import { getCreatorsByMints, getBadges, getPublicProfile, getMyReferral, type CreatorByMint, type PublicProfileTrade, type ReferralDashboard } from "@/lib/api";
 import BadgeGrid from "@/components/badges/BadgeGrid";
 import { BadgeData } from "@/components/badges/HexBadge";
 import InsiderScore from "@/components/InsiderScore";
@@ -25,6 +25,7 @@ import HoldingsTable from "@/components/portfolio/HoldingsTable";
 import DividendsPanel from "@/components/portfolio/DividendsPanel";
 import WatchlistCards from "@/components/portfolio/WatchlistCards";
 import ActivityList from "@/components/portfolio/ActivityList";
+import ReferralsPanel from "@/components/portfolio/ReferralsPanel";
 
 interface TokenHolding {
   mint: string;
@@ -184,7 +185,7 @@ function LpPositionsTable({ positions, onRefresh }: { positions: LpPortfolioPosi
   );
 }
 
-type Tab = "holdings" | "activity" | "liquidity" | "dividends" | "alerts" | "watchlist";
+type Tab = "holdings" | "activity" | "liquidity" | "dividends" | "referrals" | "alerts" | "watchlist";
 
 /** Live "updated Xs ago" label — isolated so only it re-renders (no network). */
 function UpdatedAgo({ since }: { since: number | null }) {
@@ -219,6 +220,9 @@ export default function PortfolioPage() {
 
   const [lpPositions, setLpPositions] = useState<LpPortfolioPosition[]>([]);
   const [lpLoading, setLpLoading] = useState(false);
+
+  const [referral, setReferral] = useState<ReferralDashboard | null>(null);
+  const [referralLoading, setReferralLoading] = useState(false);
 
   // Manual / focus refresh — bumping refreshKey re-runs every data fetch. No polling.
   const [refreshKey, setRefreshKey] = useState(0);
@@ -324,6 +328,15 @@ export default function PortfolioPage() {
     fetchLp();
   }, [publicKey, connected, fetchLp, refreshKey]);
 
+  useEffect(() => {
+    if (!publicKey || !connected) { setReferral(null); return; }
+    setReferralLoading(true);
+    getMyReferral()
+      .then(setReferral)
+      .catch(() => setReferral(null))
+      .finally(() => setReferralLoading(false));
+  }, [publicKey, connected, refreshKey]);
+
   const walletStr = publicKey?.toBase58() ?? "";
   const { watchlist, toggle: toggleWatch } = useWatchlist();
   const { alerts, deleteAlert } = usePriceAlerts();
@@ -357,6 +370,7 @@ export default function PortfolioPage() {
   const totalPnlPct =
     unrealizedPnlUsd != null && costBasisUsd && costBasisUsd > 0 ? unrealizedPnlUsd / costBasisUsd : null;
   const totalDividendsUsd = Number(portfolioStats?.summary?.totalDividendsUsdcClaimed ?? 0) / 1_000_000;
+  const referralClaimableSol = referral ? Number(referral.totalClaimableLamports) / 1e9 : null;
 
   const realizedPnlUsd = useMemo(() => {
     if (!portfolioStats?.perMint || solUsd == null) return null;
@@ -392,6 +406,7 @@ export default function PortfolioPage() {
     { id: "activity", label: "Activity", count: recentTrades.length },
     { id: "liquidity", label: "Liquidity", count: lpPositions.length },
     { id: "dividends", label: "Dividends", count: calendarRounds.length },
+    { id: "referrals", label: "Referrals", count: referral?.referred.length ?? 0 },
     { id: "alerts", label: "Alerts", count: alerts.length },
     { id: "watchlist", label: "Watchlist", count: watchlist.length },
   ];
@@ -489,6 +504,7 @@ export default function PortfolioPage() {
           positions={positions}
           loading={heroLoading}
           refreshKey={refreshKey}
+          referralClaimableSol={referralClaimableSol}
         />
 
         {/* ── Secondary stats ─────────────────────────────────────────────── */}
@@ -608,6 +624,10 @@ export default function PortfolioPage() {
             rounds={calendarRounds}
             loading={calendarLoading}
           />
+        )}
+
+        {activeTab === "referrals" && (
+          <ReferralsPanel data={referral} loading={referralLoading} onClaimed={refresh} solUsd={solUsd} />
         )}
 
         {activeTab === "watchlist" && (

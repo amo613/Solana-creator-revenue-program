@@ -81,6 +81,38 @@ async function sendAndConfirmPolling(
   throw new Error(`${label} not confirmed within ${timeoutMs / 1000}s — sig: ${sig}`);
 }
 
+/**
+ * Pays `amountLamports` SOL from the platform treasury to a referrer (referral claim).
+ * The treasury == admin keypair wallet on this deployment (verified — ReferralProgram.md §2),
+ * so we sign with getAdminKeypair(). Uses sendAndConfirmPolling per the Alchemy-HTTP rule
+ * (CLAUDE.md §7 — never .rpc()). Pre-checks balance so a claim fails loudly, never half-pays.
+ */
+export async function payReferral(referrerWallet: string, amountLamports: bigint): Promise<string> {
+  if (amountLamports <= 0n) throw new Error("payReferral: amount must be > 0");
+  const provider = getProvider();
+  const connection = provider.connection;
+  const admin = getAdminKeypair();
+  const to = new PublicKey(referrerWallet);
+
+  const balance = await connection.getBalance(admin.publicKey, "confirmed");
+  if (BigInt(balance) < amountLamports + 10_000n) {
+    throw new Error(
+      `payReferral: treasury balance ${balance} < payout ${amountLamports.toString()} (+fees)`
+    );
+  }
+
+  const tx = new Transaction().add(
+    SystemProgram.transfer({
+      fromPubkey: admin.publicKey,
+      toPubkey: to,
+      // Pass the bigint directly (TransferParams.lamports is `number | bigint`) — no
+      // Number() conversion, so no precision risk on this money-moving path.
+      lamports: amountLamports,
+    })
+  );
+  return sendAndConfirmPolling(connection, tx, [admin], `payReferral→${referrerWallet.slice(0, 6)}`);
+}
+
 function getDdConfigPda(programId: PublicKey): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("dd_config")],

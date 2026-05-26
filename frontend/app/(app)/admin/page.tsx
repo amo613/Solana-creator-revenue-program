@@ -5,7 +5,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import Image from "next/image";
 import { useAuth } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
-import { fetchAPI, type Creator } from "@/lib/api";
+import { fetchAPI, adminSetReferralPct, adminListReferrers, type Creator, type AdminReferrerRow } from "@/lib/api";
 import { solscanTokenUrl } from "@/lib/explorer";
 
 interface PendingMilestone {
@@ -33,6 +33,12 @@ export default function AdminPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCreators, setTotalCreators] = useState(0);
+  // Referral partners
+  const [referrers, setReferrers] = useState<AdminReferrerRow[]>([]);
+  const [refWallet, setRefWallet] = useState("");
+  const [refPct, setRefPct] = useState("2.5");
+  const [refLabel, setRefLabel] = useState("");
+  const [refSaving, setRefSaving] = useState(false);
 
   const loadCreators = useCallback(async (p: number) => {
     if (!authenticated) {
@@ -65,6 +71,39 @@ export default function AdminPage() {
   useEffect(() => {
     loadCreators(page);
   }, [authenticated, page]);
+
+  const loadReferrers = useCallback(async () => {
+    if (!authenticated) return;
+    try {
+      const res = await adminListReferrers();
+      setReferrers(res.referrers);
+    } catch { /* non-fatal */ }
+  }, [authenticated]);
+
+  useEffect(() => {
+    loadReferrers();
+  }, [loadReferrers]);
+
+  async function setPartner() {
+    const pctNum = parseFloat(refPct);
+    if (!refWallet.trim() || isNaN(pctNum) || pctNum < 0 || pctNum > 2.5) {
+      setMessage({ text: "Enter a valid wallet and a percent between 0 and 2.5", type: "error" });
+      return;
+    }
+    setRefSaving(true);
+    try {
+      const bps = Math.round(pctNum * 100);
+      const res = await adminSetReferralPct(refWallet.trim(), bps, refLabel.trim() || undefined);
+      setMessage({ text: `Partner rate set: ${refWallet.slice(0, 6)}… → ${res.pctBps / 100}% (code ${res.code})`, type: "success" });
+      setRefWallet("");
+      setRefLabel("");
+      loadReferrers();
+    } catch (e: any) {
+      setMessage({ text: e?.message ?? "Failed to set partner rate", type: "error" });
+    } finally {
+      setRefSaving(false);
+    }
+  }
 
   async function verifyCreator(id: string) {
     setActionLoading(id);
@@ -140,6 +179,66 @@ export default function AdminPage() {
           {message.text}
         </div>
       )}
+
+      {/* Referral Partners */}
+      <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(6,6,16,0.9)", border: "1px solid rgba(139,92,246,0.2)" }}>
+        <div className="flex items-center gap-2 px-6 py-4 border-b border-white/[0.06]">
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#8B5CF6", boxShadow: "0 0 8px #8B5CF6", display: "inline-block" }} />
+          <span className="text-[11px] font-bold uppercase tracking-widest text-white/40">Referral Partners</span>
+          <span className="ml-auto text-[10px] text-white/30 font-mono">{referrers.filter((r) => r.isPartner).length} partners</span>
+        </div>
+        <div className="px-6 py-5 space-y-4">
+          <p className="text-[11px] text-white/35">
+            Set a custom referral rate (max 2.5% = the platform&apos;s full IPO cut) for a wallet. Applies to future IPOs of creators this wallet refers — does not change already-earned referrals.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              value={refWallet}
+              onChange={(e) => setRefWallet(e.target.value)}
+              placeholder="Wallet address"
+              className="flex-1 bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/80 outline-none font-mono"
+            />
+            <input
+              value={refPct}
+              onChange={(e) => setRefPct(e.target.value)}
+              placeholder="%"
+              type="number"
+              step="0.1"
+              min="0"
+              max="2.5"
+              className="w-full sm:w-24 bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/80 outline-none font-mono"
+            />
+            <input
+              value={refLabel}
+              onChange={(e) => setRefLabel(e.target.value)}
+              placeholder="Label (optional)"
+              className="w-full sm:w-44 bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/80 outline-none"
+            />
+            <button
+              onClick={setPartner}
+              disabled={refSaving}
+              className="text-[12px] font-bold px-4 py-2 rounded-lg transition-all disabled:opacity-50 flex-shrink-0"
+              style={{ background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.35)", color: "#8B5CF6" }}
+            >
+              {refSaving ? "Saving…" : "Set rate"}
+            </button>
+          </div>
+          {referrers.length > 0 && (
+            <div className="divide-y divide-white/[0.04] rounded-xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.06)" }}>
+              {referrers.map((r) => (
+                <div key={r.wallet} className="flex items-center gap-3 px-4 py-2.5 text-[12px] flex-wrap">
+                  <span className="font-mono text-white/70">{r.wallet.slice(0, 6)}…{r.wallet.slice(-4)}</span>
+                  <span className="font-mono text-[11px] text-white/30">{r.code}</span>
+                  {r.label && <span className="text-white/40">{r.label}</span>}
+                  <span className="ml-auto font-mono" style={{ color: r.isPartner ? "#8B5CF6" : "rgba(255,255,255,0.4)" }}>{r.pctBps / 100}%</span>
+                  <span className="font-mono text-white/30">{r.referredCount} ref</span>
+                  <span className="font-mono" style={{ color: "var(--lime)" }}>{(Number(r.totalPaidLamports) / 1e9).toFixed(3)} SOL paid</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Milestone Verification */}
       {(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth } from "@/lib/hooks";
@@ -32,6 +32,48 @@ export default function OnboardingStep1() {
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // Referral attribution (who referred this creator). Locked if they arrived via link.
+  const [attribution, setAttribution] = useState<{ locked: boolean; code?: string | null; referredBy?: string } | null>(null);
+  const [refInput, setRefInput] = useState("");
+  const [refMsg, setRefMsg] = useState("");
+
+  // Resolve the referral binding once authenticated. A ?ref= in the URL (arrived via
+  // link) is bound immediately and locked; otherwise the field is editable once.
+  useEffect(() => {
+    if (!authenticated) return;
+    const urlRef = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("ref")
+      : null;
+    (async () => {
+      try {
+        // Fetch first. useAuth already binds the ?ref on auth, so this is normally
+        // already locked → no duplicate attribute call. Only if it isn't bound yet
+        // (race) AND we have a urlRef do we bind here, then re-fetch — keeps the
+        // locked field deterministic on the onboarding page without redundant calls.
+        let attr = await api.getMyAttribution();
+        if (!attr.locked && urlRef) {
+          try { await api.attributeReferral(urlRef.trim().toUpperCase(), true); } catch {}
+          attr = await api.getMyAttribution();
+        }
+        setAttribution(attr);
+      } catch {
+        setAttribution({ locked: false });
+      }
+    })();
+  }, [authenticated]);
+
+  async function submitManualRef() {
+    const code = refInput.trim().toUpperCase();
+    if (!code) return;
+    try {
+      await api.attributeReferral(code, false);
+      setAttribution(await api.getMyAttribution());
+      setRefMsg("");
+    } catch (e: any) {
+      const m = String(e?.message ?? "");
+      setRefMsg(m.includes("Invalid") ? "Code not found" : m.includes("yourself") ? "You can't refer yourself" : "Could not apply code");
+    }
+  }
 
   async function handleNext() {
     if (!handle || !displayName) { setError("Please fill in all fields"); return; }
@@ -155,6 +197,32 @@ export default function OnboardingStep1() {
                   <div style={{ background: "rgba(210,255,58,0.03)", border: "1px solid rgba(210,255,58,0.08)", borderRadius: 10, padding: "10px 16px", fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-2)", wordBreak: "break-all" }}>
                     {publicKey?.toBase58()}
                   </div>
+                </div>
+
+                {/* Referred by */}
+                <div>
+                  <label style={labelStyle}>Referred by {attribution?.locked ? "" : "(optional)"}</label>
+                  {attribution?.locked ? (
+                    <div style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.2)", borderRadius: 10, padding: "10px 16px", fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--ink-2)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <span>{attribution.code ? attribution.code : (attribution.referredBy ? `${attribution.referredBy.slice(0, 6)}…${attribution.referredBy.slice(-4)}` : "—")}</span>
+                      <span style={{ fontSize: 11, color: "#8B5CF6" }} title="Locked — set from your referral link">🔒</span>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        type="text"
+                        value={refInput}
+                        onChange={(e) => { setRefInput(e.target.value.toUpperCase()); setRefMsg(""); }}
+                        onBlur={submitManualRef}
+                        placeholder="Referral code"
+                        style={{ ...inputStyle, fontFamily: "var(--font-mono)", letterSpacing: "0.08em" }}
+                        onFocus={(e) => { e.target.style.borderColor = "var(--lime)"; }}
+                      />
+                      <p style={{ fontSize: 10, color: refMsg ? "var(--down)" : "var(--ink-3)", marginTop: 6, marginLeft: 2 }}>
+                        {refMsg || "Optional — enter a code if someone referred you. Locks once set."}
+                      </p>
+                    </>
+                  )}
                 </div>
 
                 {/* Terms */}

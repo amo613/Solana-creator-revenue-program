@@ -4,6 +4,7 @@ import prisma from "../config/database";
 import { getProvider } from "../config/solana";
 import { getCreatorMarketProgram, getCreatorMarketV2Program, endPresaleAndActivateAmmV2 } from "../services/solanaService";
 import { runMigrateToRaydium, splitLpTokens } from "../services/raydiumMigration";
+import { maybeCreateReferralEarning } from "../services/referralService";
 
 const IPO_MONITOR_INTERVAL_MS = 30_000;
 
@@ -245,6 +246,20 @@ async function checkAndEndIposOnce(): Promise<void> {
             },
           });
           logger.info("[IpoMonitor] V2 creator %s → LISTED", creator.id);
+
+          // Referral: create the CLAIMABLE earning if this creator was referred.
+          // Non-fatal — never block the LISTED transition. presaleSolRaised is the raw
+          // on-chain lamports raised; listedAt=now (F2 guard is a no-op on the live path).
+          try {
+            await maybeCreateReferralEarning({
+              creatorId: creator.id,
+              creatorWallet: creator.walletAddress,
+              presaleSolRaised,
+              listedAt: new Date(),
+            });
+          } catch (refErr: any) {
+            logger.error({ refErr }, "[IpoMonitor] referral earning failed for creator %s", creator.id);
+          }
         } catch (err: any) {
           logger.error({ err }, "[IpoMonitor] V2 end+activate failed for creator %s", creator.id);
         }

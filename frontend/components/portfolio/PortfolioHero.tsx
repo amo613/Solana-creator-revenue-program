@@ -21,6 +21,7 @@ interface Props {
   positions: EnrichedPosition[];
   loading: boolean;
   refreshKey?: number;
+  referralClaimableSol?: number | null;
 }
 
 const RANGES: CurveRange[] = ["1D", "1W", "1M", "3M", "1Y", "All"];
@@ -46,6 +47,7 @@ export default function PortfolioHero({
   positions,
   loading,
   refreshKey = 0,
+  referralClaimableSol = null,
 }: Props) {
   const [range, setRange] = useState<CurveRange>("1M");
 
@@ -105,6 +107,9 @@ export default function PortfolioHero({
             <Stat label="Cost basis" value={usd(costBasisUsd, { maximumFractionDigits: 0 })} color="var(--ink-1)" />
             <Stat label="Unrealized PnL" value={usd(unrealizedPnlUsd)} color={pnlColor} signed pnl={unrealizedPnlUsd} />
             <Stat label="Dividends" value={usd(totalDividendsUsd)} color="#fbbf24" signed pnl={totalDividendsUsd} />
+            {referralClaimableSol != null && (
+              <Stat label="Referrals" value={`${referralClaimableSol.toFixed(2)} SOL claimable`} color="var(--lime)" signed pnl={referralClaimableSol} />
+            )}
           </div>
 
           {/* Range tabs */}

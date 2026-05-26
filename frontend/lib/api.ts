@@ -802,6 +802,75 @@ export async function getLeaderboardInvestors(period = "all") {
   );
 }
 
+// ── Referral program ─────────────────────────────────────────────────────────
+export interface ReferralReferred {
+  wallet: string;
+  handle: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  status: string | null;
+  ipoStatusLabel: string;
+  ipoRaisedLamports: string | null;
+  earningLamports: string | null;
+  pctBps: number | null;
+  earningStatus: string | null;
+  attributedAt: string;
+  viaLink: boolean;
+}
+export interface ReferralDashboard {
+  code: string;
+  link: string;
+  pctBps: number;
+  isPartner: boolean;
+  totalClaimableLamports: string;
+  totalClaimedLamports: string;
+  referred: ReferralReferred[];
+}
+
+export async function getMyReferral() {
+  return fetchAPI<ReferralDashboard>("/api/referrals/me");
+}
+
+export async function getMyAttribution() {
+  return fetchAPI<{ locked: boolean; referredBy?: string; code?: string | null; viaLink?: boolean }>(
+    "/api/referrals/my-attribution"
+  );
+}
+
+export async function attributeReferral(code: string, viaLink: boolean) {
+  return fetchAPI<{ ok: boolean; referredBy: string; viaLink: boolean }>(
+    "/api/referrals/attribute",
+    { method: "POST", body: JSON.stringify({ code, viaLink }) }
+  );
+}
+
+export async function claimReferral(referredWallet?: string) {
+  return fetchAPI<{ ok: boolean; claimedLamports: string; txSignature?: string; note?: string }>(
+    "/api/referrals/claim",
+    { method: "POST", ...(referredWallet ? { body: JSON.stringify({ referredWallet }) } : {}) }
+  );
+}
+
+export async function adminSetReferralPct(wallet: string, pctBps: number, label?: string) {
+  return fetchAPI<{ ok: boolean; wallet: string; code: string; pctBps: number; label: string | null }>(
+    "/api/admin/referrals/set-pct",
+    { method: "POST", body: JSON.stringify({ wallet, pctBps, ...(label ? { label } : {}) }) }
+  );
+}
+
+export interface AdminReferrerRow {
+  wallet: string;
+  code: string;
+  pctBps: number;
+  isPartner: boolean;
+  label: string | null;
+  referredCount: number;
+  totalPaidLamports: string;
+}
+export async function adminListReferrers() {
+  return fetchAPI<{ referrers: AdminReferrerRow[] }>("/api/admin/referrals");
+}
+
 // ── Discussion / Comments ────────────────────────────────────────────────────
 
 export interface CreatorComment {

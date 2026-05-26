@@ -10,6 +10,7 @@ import { creatorRoutes } from "./routes/creators";
 import { tradingRoutes } from "./routes/trading";
 import { dividendRoutes } from "./routes/dividends";
 import { adminRoutes } from "./routes/admin";
+import { referralRoutes } from "./routes/referrals";
 import { authRoutes } from "./routes/auth";
 import { webhookRoutes } from "./routes/webhooks";
 import { activityRoutes } from "./routes/activity";
@@ -140,6 +141,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(valuationRoutes, { prefix: "/api/valuation" });
   await app.register(platformRoutes, { prefix: "/api/platform" });
   await app.register(liquidityRoutes, { prefix: "/api/liquidity" });
+  await app.register(referralRoutes, { prefix: "/api/referrals" });
 
   return app;
 }

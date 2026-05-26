@@ -14,17 +14,37 @@ export function useAuth() {
   const [error, setError] = useState<string | null>(null);
   const prevPublicKeyRef = useRef<string | null>(null);
 
+  // Capture a ?ref= referral code on first load → sessionStorage (per-tab).
+  // The binding is created (best-effort, idempotent) the moment the wallet authenticates.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const ref = new URLSearchParams(window.location.search).get("ref");
+    if (ref) sessionStorage.setItem("pendingRef", ref.trim().toUpperCase());
+  }, []);
+
+  const flushPendingReferral = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const ref = sessionStorage.getItem("pendingRef");
+    if (!ref) return;
+    // viaLink = true: the code came from a shared link, so onboarding locks the field.
+    api.attributeReferral(ref, true).catch(() => {}); // 404/self/already-bound → silently ignored
+    sessionStorage.removeItem("pendingRef");
+  }, []);
+
   // Check auth status when wallet connects
   useEffect(() => {
     if (connected && publicKey) {
       api
         .getMe()
-        .then(() => setAuthenticated(true))
+        .then(() => {
+          setAuthenticated(true);
+          flushPendingReferral(); // already-authenticated + link → bind now
+        })
         .catch(() => setAuthenticated(false));
     } else {
       setAuthenticated(false);
     }
-  }, [connected, publicKey]);
+  }, [connected, publicKey, flushPendingReferral]);
 
   // Auto-logout when wallet disconnects (not on initial mount)
   useEffect(() => {
@@ -46,6 +66,7 @@ export function useAuth() {
       const sig = await signMessage(encoded);
       await api.verifySignature(publicKey.toBase58(), Array.from(sig));
       setAuthenticated(true);
+      flushPendingReferral(); // bind the referral the moment auth succeeds
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("Auth failed:", msg);
@@ -53,7 +74,7 @@ export function useAuth() {
     } finally {
       setLoading(false);
     }
-  }, [publicKey, signMessage]);
+  }, [publicKey, signMessage, flushPendingReferral]);
 
   const logoutFn = useCallback(async () => {
     try {

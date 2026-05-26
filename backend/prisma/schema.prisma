@@ -398,3 +398,64 @@ enum TradePhase {
   BONDING_CURVE
   RAYDIUM
 }
+
+// ── Referral program ─────────────────────────────────────────────────────────
+// One row per wallet that owns a referral code. Created lazily on first
+// GET /api/referrals/me, or by the admin when setting a partner %.
+model Referrer {
+  id            String                @id @default(cuid())
+  walletAddress String                @unique
+  code          String                @unique
+  customPctBps  Int?
+  label         String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @default(now()) @updatedAt
+  attributions  ReferralAttribution[]
+  earnings      ReferralEarning[]
+
+  @@index([code])
+}
+
+// The immutable binding: which referrer brought in this wallet.
+// First write wins. A wallet can be referred at most once (the @unique IS the lock).
+model ReferralAttribution {
+  id             String   @id @default(cuid())
+  referredWallet String   @unique
+  referrerId     String
+  referrerWallet String
+  viaLink        Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  referrer       Referrer @relation(fields: [referrerId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId])
+}
+
+// A concrete payout owed to a referrer for one referred creator's IPO.
+// Created when that creator transitions to LISTED. @unique on the creator
+// makes earning-creation idempotent across ipoMonitorJob retries.
+model ReferralEarning {
+  id                String                @id @default(cuid())
+  referrerId        String
+  referrerWallet    String
+  referredCreatorId String                @unique
+  referredWallet    String
+  ipoRaisedLamports BigInt
+  pctBps            Int
+  amountLamports    BigInt
+  status            ReferralEarningStatus @default(CLAIMABLE)
+  claimBatchId      String?
+  payoutTxSignature String?
+  claimedAt         DateTime?
+  createdAt         DateTime              @default(now())
+  referrer          Referrer              @relation(fields: [referrerId], references: [id], onDelete: Cascade)
+
+  @@index([referrerWallet, status])
+  @@index([referrerId])
+}
+
+enum ReferralEarningStatus {
+  CLAIMABLE
+  CLAIMING
+  CLAIMED
+  FAILED
+}

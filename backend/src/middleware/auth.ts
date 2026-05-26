@@ -41,6 +41,28 @@ export async function requireWalletAuth(
   }
 }
 
+/**
+ * Stricter variant of requireWalletAuth for money-moving endpoints (e.g. referral
+ * claim). It does NOT accept the `?token=` query-param path — a JWT in a URL leaks
+ * into logs / browser history / Referer headers, which is unacceptable on an
+ * endpoint that triggers an on-chain payout. Reads the JWT only from the
+ * Authorization header (or cookie) via request.jwtVerify(). See ReferralProgram.md F1.
+ */
+export async function requireWalletAuthHeaderOnly(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  try {
+    const decoded = await request.jwtVerify<{ wallet: string; type: "wallet" }>();
+    if (decoded.type !== "wallet") {
+      return reply.code(401).send({ error: "Invalid token type" });
+    }
+    (request as AuthenticatedRequest).wallet = decoded.wallet;
+  } catch {
+    return reply.code(401).send({ error: "Authentication required" });
+  }
+}
+
 export async function requireAdmin(
   request: FastifyRequest,
   reply: FastifyReply

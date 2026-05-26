@@ -3,6 +3,9 @@ import logger from "../config/logger";
 import prisma from "../config/database";
 import { requireAdmin, AuthenticatedRequest } from "../middleware/auth";
 import { getCreatorValuation } from "../services/valuationService";
+import { PublicKey } from "@solana/web3.js";
+import { getOrCreateReferrer, effectivePctBps } from "../services/referralService";
+import { REFERRAL_MAX_BPS } from "../config/referral";
 import { adminCompleteMilestone } from "./milestones";
 import {
   createCreatorToken,
@@ -420,4 +423,88 @@ export async function adminRoutes(app: FastifyInstance) {
       };
     }
   );
+
+  // ── Referral partners ────────────────────────────────────────────────────────
+  // POST /api/admin/referrals/set-pct — set a custom referral rate (bps) for a wallet
+  // (partnerships / agencies / KOLs). Applies to FUTURE IPOs of wallets this partner
+  // refers; does NOT change already-created earnings (they snapshot pctBps at creation).
+  app.post<{ Body: { wallet: string; pctBps: number; label?: string } }>(
+    "/referrals/set-pct",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["wallet", "pctBps"],
+          properties: {
+            wallet: { type: "string", minLength: 32, maxLength: 64 },
+            pctBps: { type: "integer", minimum: 0, maximum: REFERRAL_MAX_BPS },
+            label: { type: "string", maxLength: 100 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { wallet, pctBps, label } = request.body;
+      try {
+        new PublicKey(wallet);
+      } catch {
+        return reply.code(400).send({ error: "Invalid wallet address" });
+      }
+      if (!Number.isInteger(pctBps) || pctBps < 0 || pctBps > REFERRAL_MAX_BPS) {
+        return reply.code(400).send({ error: `pctBps must be an integer in [0, ${REFERRAL_MAX_BPS}]` });
+      }
+      const referrer = await getOrCreateReferrer(wallet);
+      const updated = await prisma.referrer.update({
+        where: { id: referrer.id },
+        data: { customPctBps: pctBps, label: label ?? referrer.label },
+      });
+      return {
+        ok: true,
+        wallet: updated.walletAddress,
+        code: updated.code,
+        pctBps: effectivePctBps(updated),
+        label: updated.label,
+      };
+    }
+  );
+
+  // GET /api/admin/referrals — list only MANUALLY-added partners (customPctBps set).
+  // Every wallet lazily gets a Referrer row + code on first portfolio visit; those
+  // auto rows (customPctBps == null) are excluded so the admin list stays clean.
+  app.get("/referrals", async () => {
+    const referrers = await prisma.referrer.findMany({
+      where: { customPctBps: { not: null } },
+      orderBy: { createdAt: "desc" },
+    });
+    const ids = referrers.map((r) => r.id);
+    const [attrCounts, earnings] = await Promise.all([
+      prisma.referralAttribution.groupBy({
+        by: ["referrerId"],
+        _count: { _all: true },
+        where: { referrerId: { in: ids } },
+      }),
+      prisma.referralEarning.findMany({
+        where: { referrerId: { in: ids } },
+        select: { referrerId: true, amountLamports: true, status: true },
+      }),
+    ]);
+    const attrByRef = new Map(attrCounts.map((a) => [a.referrerId, a._count._all]));
+    const paidByRef = new Map<string, bigint>();
+    for (const e of earnings) {
+      if (e.status === "CLAIMED") {
+        paidByRef.set(e.referrerId, (paidByRef.get(e.referrerId) ?? 0n) + e.amountLamports);
+      }
+    }
+    return {
+      referrers: referrers.map((r) => ({
+        wallet: r.walletAddress,
+        code: r.code,
+        pctBps: effectivePctBps(r),
+        isPartner: r.customPctBps != null,
+        label: r.label,
+        referredCount: attrByRef.get(r.id) ?? 0,
+        totalPaidLamports: (paidByRef.get(r.id) ?? 0n).toString(),
+      })),
+    };
+  });
 }
