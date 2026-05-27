@@ -6,7 +6,7 @@ import {
     send24hNotification,
     send1hNotification,
     sendLiveNotification,
-} from "../services/mailerSendService";
+} from "../services/resendMailerService";
 
 const POLL_INTERVAL_MS = 60_000; // 60s
 
