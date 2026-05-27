@@ -246,6 +246,7 @@ const TOC: { num: string; id: string; label: string; sub?: { num: string; id: st
     { num: "5.2", id: "s-5-2", label: "Synthetix-Style Accumulator" },
     { num: "5.3", id: "s-5-3", label: "Why Deposits Don't Move Price" },
     { num: "5.4", id: "s-5-4", label: "Withdrawal Lock & Auto-Claim" },
+    { num: "5.5", id: "s-5-5", label: "Dynamic Per-Pool Threshold" },
   ]},
   { num: "6", id: "revenue", label: "Revenue Verification", sub: [
     { num: "6.1", id: "s-6-1", label: "OAuth Pipeline" },
@@ -258,21 +259,28 @@ const TOC: { num: string; id: string; label: string; sub?: { num: string; id: st
     { num: "7.3", id: "s-7-3", label: "IPFS Anchoring" },
     { num: "7.4", id: "s-7-4", label: "Claim Window & Reversion" },
   ]},
-  { num: "8", id: "ipo", label: "IPO Mechanics", sub: [
-    { num: "8.1", id: "s-8-1", label: "Fixed-Price Presale" },
-    { num: "8.2", id: "s-8-2", label: "Atomic End-of-Presale Flow" },
-    { num: "8.3", id: "s-8-3", label: "Presale SOL Split" },
+  { num: "8", id: "dividend-enforcement", label: "Dividend Enforcement", sub: [
+    { num: "8.1", id: "s-8-1", label: "Fee & IPO Escrow" },
+    { num: "8.2", id: "s-8-2", label: "Release on Payment" },
+    { num: "8.3", id: "s-8-3", label: "Default & wSOL Auto-Distribution" },
+    { num: "8.4", id: "s-8-4", label: "Burn-on-Default Escalation" },
+    { num: "8.5", id: "s-8-5", label: "Trust Tiers & IPO Retention" },
   ]},
-  { num: "9", id: "security", label: "Security Model", sub: [
-    { num: "9.1", id: "s-9-1", label: "On-Chain Account Constraints" },
-    { num: "9.2", id: "s-9-2", label: "Integer Math Safety" },
-    { num: "9.3", id: "s-9-3", label: "Replay Protection" },
-    { num: "9.4", id: "s-9-4", label: "RPC Resilience" },
-    { num: "9.5", id: "s-9-5", label: "Known Limitations" },
+  { num: "9", id: "ipo", label: "IPO Mechanics", sub: [
+    { num: "9.1", id: "s-9-1", label: "Fixed-Price Presale" },
+    { num: "9.2", id: "s-9-2", label: "Atomic End-of-Presale Flow" },
+    { num: "9.3", id: "s-9-3", label: "Presale SOL Split" },
   ]},
-  { num: "10", id: "economics", label: "Economics" },
-  { num: "11", id: "roadmap", label: "Roadmap" },
-  { num: "12", id: "conclusion", label: "Conclusion" },
+  { num: "10", id: "security", label: "Security Model", sub: [
+    { num: "10.1", id: "s-10-1", label: "On-Chain Account Constraints" },
+    { num: "10.2", id: "s-10-2", label: "Integer Math Safety" },
+    { num: "10.3", id: "s-10-3", label: "Replay Protection" },
+    { num: "10.4", id: "s-10-4", label: "RPC Resilience" },
+    { num: "10.5", id: "s-10-5", label: "Known Limitations" },
+  ]},
+  { num: "11", id: "economics", label: "Economics" },
+  { num: "12", id: "roadmap", label: "Roadmap" },
+  { num: "13", id: "conclusion", label: "Conclusion" },
   { num: "A", id: "appendix-a", label: "Appendix A — Program IDs" },
   { num: "B", id: "appendix-b", label: "Appendix B — Key PDA Seeds" },
   { num: "C", id: "appendix-c", label: "Appendix C — Glossary" },
@@ -313,8 +321,8 @@ export default function WhitepaperPage() {
             display: "flex", alignItems: "center", gap: 18,
             fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)",
           }}>
-            <span className="hidden sm:inline">v1.0 · May 2026</span>
-            <span className="hidden md:inline">~22 min read</span>
+            <span className="hidden sm:inline">v1.1 · May 2026</span>
+            <span className="hidden md:inline">~28 min read</span>
             <Link href="/" style={{
               color: "var(--ink-1)", textDecoration: "none",
               padding: "4px 10px", borderRadius: 6,
@@ -353,7 +361,7 @@ export default function WhitepaperPage() {
             marginBottom: 28,
           }}>
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--lime)", boxShadow: "0 0 6px var(--lime)" }} />
-            Whitepaper · Version 1.0
+            Whitepaper · Version 1.1
           </div>
           <h1 style={{
             fontFamily: "var(--font-sans)", fontWeight: 500,
@@ -474,9 +482,13 @@ export default function WhitepaperPage() {
                 <Em> one billion </Em>SPL Token-2022 shares. Trading fees are split
                 three ways: <C>35%</C> to the platform treasury, <C>30%</C> to the
                 creator wallet, and <C>35%</C> to a Synthetix-style liquidity-provider
-                accumulator. The system has been operating on Solana Devnet since
-                early 2026 with real users, real transactions, and four production
-                Anchor programs.
+                accumulator. Crucially, dividend funding is <Em>enforced on-chain</Em>:
+                a creator's trading-fee income and a portion of their IPO proceeds are
+                held in escrow and released only when they pay holders. A missed quarter
+                redirects that escrow to holders as a wrapped-SOL dividend and burns a
+                tranche of the creator's locked equity. The system has been operating on
+                Solana Devnet since early 2026 with real users, real transactions, and
+                four production Anchor programs.
               </P>
             </div>
 
@@ -605,7 +617,7 @@ export default function WhitepaperPage() {
               on the AMM program (which materializes the pool state and vault PDAs),
               and <C>mint_offered_shares</C> on the token factory (which mints the
               offered float directly into the pool vault). The move from{" "}
-              <C>IPO_ACTIVE</C> to <C>LISTED</C> is permissionless and described in §8.2.
+              <C>IPO_ACTIVE</C> to <C>LISTED</C> is permissionless and described in §9.2.
             </P>
 
             {/* ─── §3 TOKEN MECHANICS ────────────────────────── */}
@@ -704,10 +716,14 @@ Full release ≈ 20 funded rounds ≈ 5 years
             </Formula>
             <P>
               The design intent is alignment: the creator's largest holding only
-              unlocks if they actually pay their holders. Skipped quarters mean
-              skipped unlocks. A creator can voluntarily fund a round even with zero
-              external revenue (e.g. paying out of pocket or treasury reserves), but
-              cannot release vesting without funding.
+              unlocks if they actually pay their holders. Skipped quarters do not just
+              mean skipped unlocks — since v1.1 they mean an actively <Em>burned</Em>{" "}
+              tranche. A missed round burns the same <C>5%</C> of locked supply that a
+              funded round would have released, escalating to a full burn of the
+              remaining locked stake after three consecutive misses (§8.4). A creator
+              can voluntarily fund a round even with zero external revenue (e.g. paying
+              out of pocket or treasury reserves), but cannot release vesting without
+              funding — and not funding is now destructive, not merely neutral.
             </P>
 
             {/* ─── §4 AMM ────────────────────────────────────── */}
@@ -819,12 +835,17 @@ where:
               ]}
             />
             <P>
-              Notably, the creator's <C>30%</C> share is transferred <Em>instantly</Em>{" "}
-              on every trade. There is no claim step, no batching, no waiting period.
-              A live AMM with continuous trading produces a continuous SOL income
-              stream for the creator independent of dividend funding. This is the
-              second cashflow leg for creators on Klout; quarterly dividends are the
-              first.
+              As of v1.1, the creator's <C>30%</C> share is no longer paid out on each
+              trade. Instead of leaving the pool for the creator wallet, it accrues into
+              an on-chain escrow held inside <C>pool_state</C>
+              (<C>creator_fee_escrow_lamports</C>) and is released to the creator only
+              when they fund that quarter's dividend — or swept to holders if they
+              default (§8). Only the platform's <C>35%</C> share leaves the pool per
+              trade; the LP <C>35%</C> stays as claimable fees as before. The creator's
+              continuous trading income is therefore now <Em>conditional</Em>: a live AMM
+              still produces a steady stream, but the creator unlocks it by paying their
+              holders. This is the lever that turns voluntary dividends into enforced
+              ones (§8.2).
             </P>
 
             {/* ─── §5 LP SYSTEM ──────────────────────────────── */}
@@ -898,6 +919,41 @@ pending(position) = position.weight ×
               to the holder. The lock prevents fee-yield arbitrage where an attacker
               deposits seconds before a known large trade and withdraws immediately
               after, capturing fees without taking commensurate impermanence risk.
+            </P>
+
+            <SubSection id="s-5-5" num="5.5" label="Dynamic per-pool threshold." />
+            <P>
+              The weight curve in §5.2 has an inflection point — the deposit size at
+              which a position's marginal weight stops growing super-linearly. In v1.0
+              this was a single global constant (40 SOL) shared by every pool. That is
+              wrong at the extremes: a creator with a $40k fully-diluted valuation and
+              one with a $40M FDV do not share a notion of <em>deep</em> liquidity, so a
+              fixed reference point over-rewards large deposits in small pools and
+              under-rewards them in large ones.
+            </P>
+            <P>
+              v1.1 makes the inflection point <Em>per pool</Em>. It is stored on{" "}
+              <C>lp_vault_state.lp_threshold_lam</C> and set at AMM activation to
+              roughly <C>10%</C> of the pool's fully-diluted valuation, clamped to a{" "}
+              <C>[10 SOL, 1,000,000 SOL]</C> range. The curve's <em>shape</em> is
+              preserved across thresholds — the shape parameter is derived from the
+              threshold itself (<C>B_scaled = T² × 5 / 32</C>), so every pool sees the
+              same relative weight profile (peak ≈ 2.02×, inflection ≈ 1.09×, floor ≈
+              0.09×) regardless of its absolute scale.
+            </P>
+            <Formula label="Per-pool LP inflection point">
+{`lp_threshold_lam = clamp(0.10 × fdv_lamports, 10 SOL, 1,000,000 SOL)
+
+fallback (lp_threshold_lam == 0) → 40 SOL   (pre-v1.1 pools)`}
+            </Formula>
+            <P>
+              The threshold is set by an admin-only <C>set_lp_threshold</C> instruction
+              and is <Em>locked</Em> the moment the first liquidity position exists, so
+              it can never be changed out from under live LPs. Pools created before v1.1
+              read a zero threshold and transparently fall back to the 40 SOL default,
+              leaving their behaviour unchanged. The minimum deposit was also raised from
+              0.1 SOL to <C>1 SOL</C> to keep position accounting meaningful relative to
+              the new thresholds.
             </P>
 
             {/* ─── §6 REVENUE VERIFICATION ───────────────────── */}
@@ -1047,10 +1103,160 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               and prevents indefinite USDC lockup in distributor PDAs.
             </P>
 
-            {/* ─── §8 IPO ────────────────────────────────────── */}
-            <SectionMarker id="ipo" num="8" label="IPO Mechanics" />
+            {/* ─── §8 DIVIDEND ENFORCEMENT ───────────────────── */}
+            <SectionMarker id="dividend-enforcement" num="8" label="Dividend Enforcement" />
+            <P>
+              Section 7 specifies how a funded quarter is distributed. It does not, on
+              its own, make funding happen. The original design (§10.5) was explicit
+              about this gap: dividend funding was voluntary, and the protocol could not
+              compel a creator to pay. v1.1 closes the gap with an on-chain enforcement
+              layer built from three primitives — an escrow that withholds creator
+              cashflow, a default path that redistributes that escrow to holders, and a
+              burn that destroys creator equity when a quarter is missed.
+            </P>
+            <Callout kind="key" title="The core mechanism in one sentence">
+              The creator's own income — their 30% trading-fee share, plus an optional
+              slice of IPO proceeds — is held in escrow inside the pool and released to
+              them only when they fund the quarter's dividend. If they default, that
+              escrow becomes a dividend for holders and a tranche of the creator's locked
+              equity is burned.
+            </Callout>
 
-            <SubSection id="s-8-1" num="8.1" label="Fixed-price presale." />
+            <SubSection id="s-8-1" num="8.1" label="Fee and IPO escrow." />
+            <P>
+              Two creator cashflows are routed into escrow rather than paid out. Both are
+              tracked as lamport balances appended to <C>PoolState</C> (consuming former
+              padding, so no account migration was required), and both physically sit as
+              SOL in the <C>pool_state</C> PDA.
+            </P>
+            <DataTable
+              headers={["Escrow bucket", "On-chain field", "Funded by", "Released when"]}
+              rows={[
+                ["Trading-fee escrow", "creator_fee_escrow_lamports", "The creator's 30% of every buy/sell, accrued instead of paid to the creator wallet", "In full, on the next funded dividend (§8.2)"],
+                ["IPO retention",      "retained_ipo_lamports",       "An optional slice of the 95% presale share a high-trust creator chooses to retain (§8.5)", "One tranche (25%) per funded dividend"],
+              ]}
+            />
+            <P>
+              Both balances are excluded from AMM accounting: <C>activate_amm</C>{" "}
+              subtracts <C>retained_ipo_lamports</C> before computing initial real
+              reserves, so retained IPO SOL is never mistaken for trading liquidity, and
+              the fee escrow is tracked separately from <C>real_sol_reserves</C> and{" "}
+              <C>lp_fees_claimable</C> so the pool solvency invariant (§4.3) still holds
+              with the escrow as its own distinct bucket.
+            </P>
+
+            <SubSection id="s-8-2" num="8.2" label="Release on payment." />
+            <P>
+              When a creator funds a quarter's USDC dividend, the{" "}
+              <C>release_creator_funds</C> instruction transfers the full fee escrow plus
+              one IPO-retention tranche from the pool to the creator wallet. The release
+              is gated on a real, funded, creator-USDC distributor for that exact{" "}
+              <C>(round, year)</C>:
+            </P>
+            <Formula label="Release gate (release_creator_funds)">
+{`require distributor.is_funded == true
+require distributor.funding_source == 0     // creator-funded USDC, not a default
+payout = creator_fee_escrow_lamports + min(tranche, retained_ipo_lamports)`}
+            </Formula>
+            <P>
+              A per-round <C>CreatorReleaseRecord</C> PDA, seeded by{" "}
+              <C>(mint, round, year)</C>, makes the release one-shot: a second attempt
+              fails on account-already-initialized. The effect is a tight loop — the
+              creator pays holders, and only then does their own withheld income unlock.
+              Their continuous AMM fee stream (§4.4) is no longer income they receive
+              regardless; it is income they earn by paying.
+            </P>
+
+            <SubSection id="s-8-3" num="8.3" label="Default and wSOL auto-distribution." />
+            <P>
+              If a creator does not fund a quarter within a grace window (10 days after
+              quarter end), a backend job converts the escrow into a dividend for
+              holders. The default dividend is denominated in <Em>wrapped SOL</Em>,
+              because the escrowed value is SOL, not USDC — holders claim it through the
+              same Merkle distributor as a normal round, and it is auto-unwrapped to
+              native SOL on claim.
+            </P>
+            <CodeBlock label="Default sequence (dividendDefaultJob — 6h scan, 10-day grace)">
+{`1. snapshot holders → compute allocations → build Merkle tree
+2. create (or repurpose) a wSOL distributor for (mint, round, year)
+     funding_source = 1          // marks it a default, SOL-denominated round
+3. sweep_default_to_distributor
+     moves creator_fee_escrow_lamports (+ one retained tranche) from the
+     pool into the distributor's wSOL vault, then sync_native
+4. mark_funded
+     opens the 90-day claim window once vault >= max_total_claim
+5. burn one vesting tranche (§8.4) and mark the round DEFAULTED`}
+            </CodeBlock>
+            <P>
+              Two on-chain guards prevent wrongful seizure.{" "}
+              <C>sweep_default_to_distributor</C> refuses any distributor whose{" "}
+              <C>funding_source</C> is not <C>1</C>, so escrow can only ever flow into a
+              genuine default round, never into a creator-funded one. And the sweep is
+              idempotent: it tops the vault up to <C>max_total_claim</C>, so a repeated
+              call with nothing left to move is a no-op and a retry never double-drains
+              the escrow. <C>repurpose_to_default</C> handles the case where an unfunded
+              USDC distributor was already prepared at the canonical PDA — it flips that
+              same account to a wSOL default rather than colliding with a fresh
+              initialization.
+            </P>
+
+            <SubSection id="s-8-4" num="8.4" label="Burn-on-default escalation." />
+            <P>
+              Releasing on payment has a symmetric opposite. When a quarter defaults, the
+              vesting program burns the same <C>5%</C> tranche of the creator's locked
+              supply that a funded quarter would have released — except the tokens are
+              destroyed, not delivered. The burn lowers the creator-token mint's total
+              supply directly, so it is felt by the creator as a permanent reduction of
+              their largest holding.
+            </P>
+            <Formula label="Vesting on payment vs. on default">
+{`funded quarter        →  release 5% of locked supply to creator
+missed quarter        →  burn    5% of locked supply
+3rd consecutive miss  →  burn ALL remaining locked supply`}
+            </Formula>
+            <P>
+              Escalation is the deterrent: a single slip costs 5%, but three consecutive
+              misses torch the entire remaining locked stake. The burn carries the same
+              anti-seizure guard as the sweep — the instruction reads the{" "}
+              <C>(round, year)</C> distributor and refuses to burn if that round was
+              actually funded in USDC (<C>is_funded && funding_source == 0</C>) — and a
+              per-round <C>VestingBurn</C> PDA makes each burn one-shot. The enforcement
+              job also retries a burn that failed on a transient RPC error, so the
+              penalty always lands.
+            </P>
+
+            <SubSection id="s-8-5" num="8.5" label="Trust tiers and IPO retention." />
+            <P>
+              How much a creator puts at stake is, in part, their own choice — and that
+              choice is made legible to the market. At IPO a creator selects a retention
+              tier. A <Em>high-trust</Em> creator elects to retain part of their presale
+              proceeds in escrow; the others take the standard full payout:
+            </P>
+            <DataTable
+              headers={["Tier", "IPO behaviour", "What holders see"]}
+              rows={[
+                ["High-trust", "Retains 50% of the 95% creator share (≈ 47.5% of raised SOL) in escrow, released 25%/quarter on payment, swept to holders on default", "A shield badge and a stronger guarantee that future dividends are pre-funded"],
+                ["Standard",   "Takes the full 95% presale payout; only the trading-fee escrow is at stake", "No retention; enforcement is bounded by accrued trading fees alone"],
+              ]}
+            />
+            <P>
+              The on-chain <C>end_presale</C> instruction takes the retained amount as a
+              trusted argument, clamped so it can never exceed the creator's own 95%
+              share. The retained SOL stays in the pool as <C>retained_ipo_lamports</C>{" "}
+              (§8.1) and follows the same release / sweep rules as the fee escrow.
+              Off-chain, three signals — consecutive funded quarters
+              (<C>dividendStreak</C>), missed quarters (<C>consecutiveDefaults</C>), and
+              the chosen retention tier — drive a public trust badge rendered on every
+              creator card: green for a paying or high-trust creator, amber for new or
+              neutral, red for one currently in default. Retention is the creator's
+              voluntary skin-in-the-game signal; the badge is how that signal reaches
+              investors before they buy.
+            </P>
+
+            {/* ─── §9 IPO ────────────────────────────────────── */}
+            <SectionMarker id="ipo" num="9" label="IPO Mechanics" />
+
+            <SubSection id="s-9-1" num="9.1" label="Fixed-price presale." />
             <P>
               The IPO is a fixed-price presale, not a Dutch auction or a bonding-curve
               fair-launch. The creator selects an <C>offered_pct</C> (5–50%); the
@@ -1067,7 +1273,7 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               same per-share price.
             </P>
 
-            <SubSection id="s-8-2" num="8.2" label="Atomic end-of-presale flow." />
+            <SubSection id="s-9-2" num="9.2" label="Atomic end-of-presale flow." />
             <P>
               When the presale ends (by sell-out or by timer), the system must
               perform three on-chain operations to transition the creator to{" "}
@@ -1076,10 +1282,11 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
             <CodeBlock label="End-of-presale sequence (ipoMonitorJob, 30s polling)">
 {`1. end_presale
    ├─ if presale_complete is false:
-   │   distribute presale SOL:
-   │     95.0% → creator wallet
+   │   distribute presale SOL (takes a retained_lamports arg, §8.5):
+   │     95.0% → creator wallet  (minus IPO retention, if high-trust)
    │      2.5% → platform treasury
    │      2.5% → stays in pool_state as initial AMM SOL seed
+   │   retained_lamports (if any) stays in pool_state as escrow
    └─ flips presale_complete = true
 
 2. release_reserve_vault                          (try/catch — idempotent)
@@ -1119,7 +1326,7 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               with imbalanced real reserves alone.
             </P>
 
-            <SubSection id="s-8-3" num="8.3" label="Presale SOL split." />
+            <SubSection id="s-9-3" num="9.3" label="Presale SOL split." />
             <P>
               The economic rationale for the 95/2.5/2.5 split is straightforward.
               The creator receives the dominant share because they are the source of
@@ -1128,6 +1335,15 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               revenue. The final 2.5% remains in the pool state as the initial SOL
               side of the AMM. Without it, the post-presale pool would launch with
               effectively zero quote-side liquidity.
+            </P>
+            <P>
+              The creator's 95% is the <em>maximum</em> they can take in cash. A
+              high-trust creator may elect to retain part of it in escrow instead of
+              withdrawing it (§8.5): the retained SOL stays in the pool and is released
+              to them quarter by quarter as they fund dividends, or redistributed to
+              holders if they default. The split below therefore describes the standard
+              tier; retention only changes how much of the creator's 95% leaves the pool
+              at listing versus later.
             </P>
             <P>
               The 2.5% seed is deliberately small; it is sufficient to bootstrap
@@ -1144,10 +1360,10 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               reflect the thin book.
             </P>
 
-            {/* ─── §9 SECURITY ───────────────────────────────── */}
-            <SectionMarker id="security" num="9" label="Security Model" />
+            {/* ─── §10 SECURITY ──────────────────────────────── */}
+            <SectionMarker id="security" num="10" label="Security Model" />
 
-            <SubSection id="s-9-1" num="9.1" label="On-chain account constraints." />
+            <SubSection id="s-10-1" num="10.1" label="On-chain account constraints." />
             <P>
               Every Anchor instruction in the protocol verifies the structural
               identity of every account it touches. Mints are validated against the
@@ -1159,7 +1375,7 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               instruction body, so failure happens before any state mutation.
             </P>
 
-            <SubSection id="s-9-2" num="9.2" label="Integer math safety." />
+            <SubSection id="s-10-2" num="10.2" label="Integer math safety." />
             <P>
               Every arithmetic operation on financial quantities uses the checked
               variants (<C>checked_mul</C>, <C>checked_add</C>, <C>checked_sub</C>,{" "}
@@ -1170,22 +1386,32 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               <C>try_into()</C> so that overflow is detected rather than masked.
             </P>
 
-            <SubSection id="s-9-3" num="9.3" label="Replay protection." />
+            <SubSection id="s-10-3" num="10.3" label="Replay protection." />
             <P>
-              Two operations require replay protection: vesting tranche release and
-              dividend claim. Both are addressed by deriving a per-event PDA that
-              the instruction creates exactly once, with subsequent attempts
-              failing on account-already-initialized:
+              Four operations require replay protection: vesting tranche release,
+              dividend claim, creator-escrow release (§8.2), and vesting burn-on-default
+              (§8.4). Each is addressed by deriving a per-event PDA that the instruction
+              creates exactly once, with subsequent attempts failing on
+              account-already-initialized:
             </P>
             <DataTable
               headers={["PDA seed", "Protects against", "Initialized by"]}
               rows={[
                 ['["vesting_release", vesting_account, round, year_le]', "Releasing the same vesting tranche twice", "vesting program release instruction"],
                 ['["claim_status", distributor_pda, claimant]',          "Same wallet claiming twice in one round",  "dividend-distributor claim instruction"],
+                ['["creator_release_v2", mint, round, year_le]',         "Releasing creator escrow twice for one round (§8.2)", "creator-market-v2 release_creator_funds"],
+                ['["vesting_burn", vesting_account, round, year_le]',    "Burning the same round's tranche twice on default (§8.4)", "vesting burn instruction"],
               ]}
             />
+            <P>
+              The default path adds no new replay surface of its own:{" "}
+              <C>sweep_default_to_distributor</C> is idempotent by construction (it tops
+              the vault up to <C>max_total_claim</C>, so repeats are no-ops), and the
+              creator-release and vesting-burn markers above cover the release and burn
+              sides respectively.
+            </P>
 
-            <SubSection id="s-9-4" num="9.4" label="RPC resilience." />
+            <SubSection id="s-10-4" num="10.4" label="RPC resilience." />
             <P>
               Solana RPC endpoints expose two transaction-confirmation primitives:
               <C>signatureSubscribe</C> (WebSocket-based) and{" "}
@@ -1199,10 +1425,10 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               the protocol's backend operations RPC-implementation-agnostic.
             </P>
 
-            <SubSection id="s-9-5" num="9.5" label="Known limitations." />
+            <SubSection id="s-10-5" num="10.5" label="Known limitations." />
             <Callout kind="warn" title="Where the protocol asks for trust">
               The protocol does not eliminate trust; it bounds it. Trust assumptions
-              that remain in v1.0:
+              that remain in v1.1:
               <br /><br />
               <strong>(a)</strong> The creator drives the lifecycle (token
               creation, IPO launch, dividend funding) from their own dashboard,
@@ -1226,16 +1452,22 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               certain. The cashflow oracle (§6.2) catches the residual cases
               downstream but not at the listing moment.
               <br /><br />
-              <strong>(c)</strong> Dividend funding is voluntary. The protocol cannot
-              force a creator to fund a quarterly distribution. The disincentive is
-              reputational and the secondary-market price effect of an unfunded
-              quarter. A brand-to-creator sponsorship escrow with protocol-routed
-              dividend allocation is on the roadmap (§11) to reduce reliance on
-              voluntary funding over time.
+              <strong>(c)</strong> Dividend funding is <em>enforced, but only up to the
+              escrowed value</em>. The protocol still cannot reach into a creator's
+              external bank account, but it no longer relies on goodwill: a creator's
+              withheld trading-fee income and IPO retention are released only on payment
+              (§8.2), and a missed quarter redirects that escrow to holders as a
+              wrapped-SOL dividend while burning a tranche of the creator's locked
+              equity (§8.3–8.4). The residual limitation is the <em>size</em> of what is
+              at stake — a creator with thin trading volume and the standard (no-
+              retention) tier has little escrowed to seize, so enforcement bites hardest
+              exactly where there is the most value to protect. The chosen retention tier
+              and default history are surfaced to investors as a public trust signal
+              (§8.5) so this asymmetry is priced in rather than hidden.
             </Callout>
 
-            {/* ─── §10 ECONOMICS ─────────────────────────────── */}
-            <SectionMarker id="economics" num="10" label="Economics" />
+            {/* ─── §11 ECONOMICS ─────────────────────────────── */}
+            <SectionMarker id="economics" num="11" label="Economics" />
             <P>
               The protocol earns from two distinct streams, both on-chain and
               automatic. The first is the platform's share of AMM trading fees:{" "}
@@ -1248,25 +1480,29 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
               different recipient.
             </P>
             <P>
-              Creators earn from three streams. They keep <C>95%</C> of presale
-              proceeds at IPO, receive <C>30%</C> of every AMM trading fee in real
-              time, and unlock vested shares at <C>5%</C> per funded dividend round.
-              Holders earn from one stream: their pro-rata share of every quarterly
-              USDC distribution, plus any capital appreciation on the secondary
-              market.
+              Creators earn from the same three streams, but two of them are now
+              <Em> contingent on paying holders</Em>. Their presale proceeds (the
+              standard <C>95%</C>, or less if they retain) and their <C>30%</C> AMM
+              trading-fee share accrue in escrow and are released only when they fund
+              the quarter's dividend (§8.2); their locked stake unlocks at <C>5%</C> per
+              funded round and burns at <C>5%</C> per missed one (§8.4). Holders earn
+              from one stream: their pro-rata share of every quarterly distribution —
+              USDC when the creator funds it, wrapped SOL (auto-unwrapped on claim) when
+              the protocol enforces a default (§8.3) — plus any capital appreciation on
+              the secondary market.
             </P>
             <DataTable
               headers={["Counterparty", "Cashflow leg", "Frequency"]}
               rows={[
-                ["Platform",  "AMM fee 35% + transfer fee 1%",                  "Per trade / per transfer"],
-                ["Creator",   "Presale 95% + AMM fee 30% + vesting tranche 5%", "One-time / per trade / per round"],
-                ["LP",        "AMM fee 35% pool",                               "Per trade, claimable any time"],
-                ["Holder",    "Quarterly USDC distribution",                    "Quarterly (per funded round)"],
+                ["Platform",  "AMM fee 35% + transfer fee 1%",                                     "Per trade / per transfer"],
+                ["Creator",   "Presale (≤95%) + AMM fee 30% — escrowed, released on payment; vesting +5%/funded round, −5%/missed round", "Released per funded round"],
+                ["LP",        "AMM fee 35% pool",                                                  "Per trade, claimable any time"],
+                ["Holder",    "Quarterly distribution — USDC if funded, wSOL if defaulted",        "Quarterly (per funded or defaulted round)"],
               ]}
             />
 
-            {/* ─── §11 ROADMAP ───────────────────────────────── */}
-            <SectionMarker id="roadmap" num="11" label="Roadmap" />
+            {/* ─── §12 ROADMAP ───────────────────────────────── */}
+            <SectionMarker id="roadmap" num="12" label="Roadmap" />
             <P>
               The protocol is live on Solana Devnet as of Q1 2026 with the four
               programs described in this paper in production. Subsequent phases
@@ -1276,15 +1512,15 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
             <DataTable
               headers={["Phase", "Window", "Deliverables"]}
               rows={[
-                ["Foundation (done)", "Q1–Q2 2026", "V2 AMM, creator onboarding, quarterly distributions, bundles, leaderboard, real-time trading"],
+                ["Foundation (done)", "Q1–Q2 2026", "V2 AMM, creator onboarding, quarterly distributions, on-chain dividend enforcement (escrow + default + burn), per-pool LP thresholds, bundles, leaderboard, real-time trading"],
                 ["Growth",            "Q3 2026",    "First 50 verified creators, referral system, copy trading, mobile-PWA, viral embed widgets, mainnet"],
                 ["Scale",             "Q4 2026",    "Institutional API access, premium analytics tier, portfolio sharing, multi-chain bridge exploration"],
                 ["Ecosystem",         "2027",       "Creator index funds, broader platform revenue verification, underwriting partnerships, brand–creator sponsorship escrow with milestone-gated payouts and protocol-routed dividend allocation"],
               ]}
             />
 
-            {/* ─── §12 CONCLUSION ────────────────────────────── */}
-            <SectionMarker id="conclusion" num="12" label="Conclusion" />
+            {/* ─── §13 CONCLUSION ────────────────────────────── */}
+            <SectionMarker id="conclusion" num="13" label="Conclusion" />
             <P>
               The creator economy is the largest emerging asset class without a
               capital market. Klout proposes a specific way to build one: tokenize a
@@ -1340,17 +1576,20 @@ creator-market-v2:
   pool_vault           = ATA(mint, pool_state, Token-2022)
   lp_vault_state       = ["lp_vault_v2", pool_state]
   lp_nft_position      = ["lp_pos_v2", nft_mint]
+  creator_release      = ["creator_release_v2", mint, round, year_le]   (§8.2 replay marker)
 
 vesting:
   vesting_config       = ["vesting_config"]
   vesting_account      = ["vesting", creator_wallet, mint]
   vesting_release      = ["vesting_release", vesting_account, round, year_le]
+  vesting_burn         = ["vesting_burn", vesting_account, round, year_le]   (§8.4 replay marker)
   vesting_vault        = ATA(mint, vesting_account, Token-2022)
 
 dividend-distributor:
   dd_config            = ["dd_config"]
   distributor          = ["dividend_distributor", mint, round, year_le]
-  claim_status         = ["claim_status", distributor, claimant]`}
+  claim_status         = ["claim_status", distributor, claimant]
+  # distributor.funding_source: 0 = creator-funded USDC, 1 = default-funded wSOL (§8.3)`}
             </CodeBlock>
 
             {/* ─── APPENDIX C ────────────────────────────────── */}
@@ -1359,15 +1598,20 @@ dividend-distributor:
               {[
                 ["AMM", "Automated Market Maker. A program that quotes prices algorithmically from on-chain reserves, replacing the traditional orderbook."],
                 ["ATA", "Associated Token Account. The canonical SPL token account for a given (owner, mint) pair, derived deterministically."],
+                ["Burn-on-default", "Destruction of a tranche of the creator's locked vesting supply when a quarterly dividend is missed — 5% per miss, escalating to the full remaining stake after three consecutive misses (§8.4)."],
                 ["CPMM", "Constant-Product Market Maker. The class of AMM that preserves x · y = k across swaps."],
+                ["Default", "Failure to fund a quarterly USDC dividend within the 10-day grace window. Triggers automatic distribution of the creator's escrow to holders as wSOL, plus a vesting burn (§8.3–8.4)."],
+                ["Fee escrow", "The creator's 30% trading-fee share, held in the pool (creator_fee_escrow_lamports) instead of paid out, and released only when the quarter's dividend is funded (§8.1)."],
                 ["Float", "The portion of total supply available for public trading. For Klout, set by offered_pct (5–50%)."],
                 ["IPO", "Initial Public Offering. In Klout, the fixed-price presale phase before AMM trading."],
+                ["IPO retention", "The portion of presale proceeds a high-trust creator keeps in escrow rather than withdrawing — released 25%/quarter on payment, swept to holders on default (§8.5)."],
                 ["LP", "Liquidity Provider. An actor who deposits SOL into a creator's pool in exchange for a share of trading fees."],
                 ["Merkle proof", "A cryptographic proof of inclusion in a Merkle tree, verifiable by re-hashing along the path to the root."],
                 ["PDA", "Program-Derived Address. A deterministic Solana address controlled by a program rather than a private key."],
                 ["Reserve vault", "The 5% of supply held by the token-factory PDA, released into the AMM pool at activation to seed token-side liquidity."],
                 ["SPL Token-2022", "The current SPL token standard on Solana, supporting extensions like TransferFee and MetadataPointer used by Klout."],
-                ["Vesting tranche", "A 5% release of the creator's locked supply, gated by funding a quarterly dividend round."],
+                ["Vesting tranche", "A 5% slice of the creator's locked supply — released to the creator on a funded dividend round, or burned on a missed one."],
+                ["wSOL", "Wrapped SOL. The SPL token a default distributor pays out; it is auto-unwrapped to native SOL when a holder claims (§8.3)."],
               ].map(([term, def]) => (
                 <div key={term} style={{
                   display: "grid", gridTemplateColumns: "140px 1fr", gap: 18,
@@ -1405,7 +1649,7 @@ dividend-distributor:
                 fontFamily: "var(--font-sans)", fontSize: 14, color: "var(--ink-2)",
                 lineHeight: 1.65,
               }}>
-                Klout Whitepaper · v1.0 · May 2026 · Authors: Klout Labs.
+                Klout Whitepaper · v1.1 · May 2026 · Authors: Klout Labs.
                 Comments and corrections may be submitted on GitHub or via the
                 platform's contact page. This document is a technical specification,
                 not investment advice; Klout shares are not securities and the
@@ -1429,7 +1673,7 @@ dividend-distributor:
       <footer style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 flex flex-wrap justify-between items-center gap-4">
           <p style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-4)", margin: 0 }}>
-            © {new Date().getFullYear()} Klout-Market · Solana Devnet Beta · Whitepaper v1.0
+            © {new Date().getFullYear()} Klout-Market · Solana Devnet Beta · Whitepaper v1.1
           </p>
           <nav style={{ display: "flex", gap: 20, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-4)" }}>
             <Link href="/" className="hover:text-white transition-colors" style={{ textDecoration: "none", color: "inherit" }}>Home</Link>
