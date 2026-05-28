@@ -5,6 +5,7 @@ import prisma from "../config/database";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { connection } from "../config/solana";
 import { releaseMilestoneTranche } from "../services/solanaService";
+import { takeHolderSnapshot } from "../services/snapshotService";
 
 const TOTAL_SUPPLY = 1_000_000_000n;
 // Use the correct Raydium CPMM program ID for the active cluster.
@@ -33,15 +34,22 @@ async function getOnChainBalance(wallet: string, mint: string): Promise<bigint> 
   }
 }
 
-/** Fetch system-account balances and compute circulating supply + 51% threshold.
+/** Circulating supply + 51% vote threshold across the FULL holder set.
  *
- * Uses the same approach as trading.ts holders endpoint:
- * getTokenLargestAccounts → getMultipleAccountsInfo → read raw owner field (bytes 32-64).
- * A token account is excluded if its OWNER matches any known system address:
- *   - creatorWallet       → Creator Treasury
- *   - vestingPda          → Vesting Vault (locked shares)
- *   - poolStatePda        → Bonding Curve pool vault (V2 AMM)
- *   - raydiumVaultAuthority → Raydium pool vault
+ * Excludes system-controlled token accounts by OWNER:
+ *   - creatorWallet         → Creator Treasury
+ *   - vestingPda            → Vesting Vault (locked shares)
+ *   - poolStatePda          → V2 bonding-curve pool vault
+ *   - raydiumVaultAuthority → V1 Raydium pool vault
+ *
+ * Uses Helius DAS (via takeHolderSnapshot) — was previously top-20-only via
+ * getTokenLargestAccounts, which silently undercounted circulating supply for any
+ * creator with >20 holders and skewed the 51% threshold (KNOWN-ISSUES #17).
+ *
+ * Throws if Helius cannot answer (DAS + getProgramAccounts both fail). Callers that
+ * already wrap this in try/catch (the GET path) will skip re-evaluation as before;
+ * the vote path intentionally bubbles up — a vote must never be tallied against a
+ * wrong threshold.
  */
 async function getCirculatingThreshold(
   mint: string,
@@ -49,61 +57,27 @@ async function getCirculatingThreshold(
   vestingPda: string | null,
   poolStatePda: string | null = null
 ): Promise<{ circulatingSupply: bigint; threshold: bigint; excludedWallets: string[] }> {
-  const mintPk = new PublicKey(mint);
+  const excludedOwners: PublicKey[] = [
+    new PublicKey(creatorWallet),
+    raydiumVaultAuthority,
+  ];
+  if (vestingPda) excludedOwners.push(new PublicKey(vestingPda));
+  if (poolStatePda) excludedOwners.push(new PublicKey(poolStatePda));
 
-  // Owner addresses whose token accounts are excluded from circulating supply
-  const excludedOwners = new Set<string>([
-    creatorWallet,
-    raydiumVaultAuthority.toBase58(),
-  ]);
-  if (vestingPda) excludedOwners.add(vestingPda);
-  if (poolStatePda) excludedOwners.add(poolStatePda);
+  const holders = await takeHolderSnapshot(new PublicKey(mint), excludedOwners);
 
-  const excludedWalletSet = new Set<string>(excludedOwners);
-  let excludedShares = 0n;
   let circulatingShares = 0n;
+  for (const h of holders) {
+    circulatingShares += BigInt(h.balance.toString());
+  }
 
-  try {
-    // Get largest token accounts (top 20) — same as trading.ts
-    const largest = await connection.getTokenLargestAccounts(mintPk);
-    const nonZero = largest.value.filter((v) => v.amount !== "0");
-
-    if (nonZero.length > 0) {
-      const pubkeys = nonZero.map((v) => new PublicKey(v.address));
-      const infos = await connection.getMultipleAccountsInfo(pubkeys);
-
-      for (let i = 0; i < nonZero.length; i++) {
-        const info = infos[i];
-        if (!info?.data) continue;
-        const data = Buffer.isBuffer(info.data) ? info.data : Buffer.from(info.data as Uint8Array);
-        if (data.length < 72) continue;
-
-        // Token account layout: mint (32 bytes) | owner (32 bytes) | amount (8 bytes LE)
-        const owner = new PublicKey(data.slice(32, 64)).toBase58();
-        const amount = data.readBigUInt64LE(64);
-
-        if (excludedOwners.has(owner)) {
-          excludedWalletSet.add(owner);
-          excludedWalletSet.add((nonZero[i].address as any).toBase58?.() ?? String(nonZero[i].address));
-          excludedShares += amount;
-        } else {
-          // Sum of tokens actually held by real voters (excludes withheld fees / dust)
-          circulatingShares += amount;
-        }
-      }
-    }
-  } catch { /* RPC error — fall back to no exclusions, threshold stays high */ }
-
-  // Base threshold on tokens actually in real holder hands, not total-minus-excluded.
-  // Using total-minus-excluded inflates circulating supply by withheld transfer fees
-  // and dust accounts outside top-20, making the threshold unreachable.
   const circulatingSupply = circulatingShares > 0n ? circulatingShares : 1n;
   const threshold = (circulatingSupply * 51n) / 100n;
 
   return {
     circulatingSupply,
     threshold,
-    excludedWallets: Array.from(excludedWalletSet),
+    excludedWallets: excludedOwners.map((p) => p.toBase58()),
   };
 }
 

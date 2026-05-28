@@ -119,6 +119,86 @@ async function runPendingMigrationsOnce(): Promise<void> {
   }
 }
 
+/**
+ * Backfill referral earnings for LISTED creators whose earning was never created. The
+ * LISTED-transition hook (below) runs exactly once and swallows failures; since LISTED
+ * creators leave the IPO_ACTIVE working set, a transient error there (e.g. a DB drop) loses
+ * the earning permanently with no retry (confirmed live for TEST_NO108, KNOWN-ISSUES #14A).
+ *
+ * Safe to run every tick: `maybeCreateReferralEarning` is idempotent (ReferralEarning
+ * .referredCreatorId is @unique → P2002-guarded), so it cannot double-create / double-pay,
+ * and it returns false when no row was written. Bounded: only scans wallets that actually
+ * have an attribution (a tiny table), only LISTED v2 creators, only within a 7-day catch-up
+ * window (a real transient failure heals within a tick — the window just lets the set drain).
+ */
+async function backfillMissingReferralEarningsOnce(): Promise<void> {
+  const attributions = await prisma.referralAttribution.findMany({
+    select: { referredWallet: true, createdAt: true },
+  });
+  if (attributions.length === 0) return;
+  const attributedAtByWallet = new Map(attributions.map((a) => [a.referredWallet, a.createdAt]));
+
+  const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const candidates = await prisma.creator.findMany({
+    where: {
+      walletAddress: { in: [...attributedAtByWallet.keys()] },
+      status: "LISTED",
+      marketProgramVersion: "v2",
+      poolStatePda: { not: null },
+      ammLiveAt: { gte: cutoff },
+    },
+    select: { id: true, walletAddress: true, poolStatePda: true, ammLiveAt: true },
+  });
+  if (candidates.length === 0) return;
+
+  // referredCreatorId is @unique → one earning per creator; skip those that already have one.
+  const existing = await prisma.referralEarning.findMany({
+    where: { referredCreatorId: { in: candidates.map((c) => c.id) } },
+    select: { referredCreatorId: true },
+  });
+  const haveEarning = new Set(existing.map((e) => e.referredCreatorId));
+
+  const missing = candidates.filter((c) => {
+    if (haveEarning.has(c.id)) return false;
+    // Mirror maybeCreateReferralEarning's F2 guard here so we don't re-trigger its
+    // "retroactive earning" warning every tick for attributions that postdate listing.
+    const attributedAt = attributedAtByWallet.get(c.walletAddress);
+    if (c.ammLiveAt && attributedAt && attributedAt.getTime() > c.ammLiveAt.getTime()) return false;
+    return true;
+  });
+  if (missing.length === 0) return;
+
+  const provider = getProvider();
+  const marketProgram = getCreatorMarketV2Program(provider);
+
+  for (const c of missing) {
+    if (!c.poolStatePda) continue;
+    try {
+      const poolState = (await (marketProgram.account as any).poolState.fetch(
+        new PublicKey(c.poolStatePda)
+      )) as PoolStateAccount;
+      const presaleSolRaised = asBigInt(
+        (poolState as any).presaleSolRaised ?? (poolState as any).presale_sol_raised
+      );
+      const created = await maybeCreateReferralEarning({
+        creatorId: c.id,
+        creatorWallet: c.walletAddress,
+        presaleSolRaised,
+        listedAt: c.ammLiveAt ?? undefined,
+      });
+      if (created) {
+        logger.info(
+          "[IpoMonitor] Backfilled missing referral earning for creator %s (raised %s lamports)",
+          c.id,
+          presaleSolRaised.toString()
+        );
+      }
+    } catch (err: any) {
+      logger.error({ err }, "[IpoMonitor] Referral earning backfill failed for %s", c.id);
+    }
+  }
+}
+
 async function checkAndEndIposOnce(): Promise<void> {
   const creators = await prisma.creator.findMany({
     where: {
@@ -129,6 +209,7 @@ async function checkAndEndIposOnce(): Promise<void> {
 
   if (creators.length === 0) {
     await runPendingMigrationsOnce();
+    await backfillMissingReferralEarningsOnce();
     return;
   }
 
@@ -360,6 +441,7 @@ async function checkAndEndIposOnce(): Promise<void> {
   }
 
   await runPendingMigrationsOnce();
+  await backfillMissingReferralEarningsOnce();
 }
 
 export function startIpoMonitorJob() {

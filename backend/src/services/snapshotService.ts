@@ -1,6 +1,5 @@
-import { PublicKey } from "@solana/web3.js";
+import { Connection, PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
-import { connection } from "../config/solana";
 import logger from "../config/logger";
 
 export interface HolderSnapshot {
@@ -8,39 +7,56 @@ export interface HolderSnapshot {
   balance: BN;
 }
 
+// Token-2022 program — every Klout creator token lives here. Base TokenAccount layout
+// (mint @ 0..32, owner @ 32..64, amount @ 64..72) is shared with classic SPL; extensions
+// just append bytes past offset 72, so the base-field offsets are stable.
+const TOKEN_2022_PROGRAM_ID = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+
 /**
- * Fetch all holders of a Token-2022 mint.
+ * Fetch ALL holders of a creator's Token-2022 mint. Used for dividend snapshots and
+ * milestone vote thresholds — both require the full holder set, not top-N.
  *
- * Strategy:
- * 1. Try Helius DAS API (getTokenAccounts) — works on Helius RPC, returns all holders.
- * 2. Fallback: getTokenLargestAccounts + getMultipleAccountsInfo — works everywhere
- *    but limited to top 20 holders.
+ * Strategy (Helius-only — getProgramAccounts is disabled on Alchemy for the token
+ * programs, see KNOWN-ISSUES #17):
+ *   1. Helius DAS `getTokenAccounts` (paginated, fast — primary path).
+ *   2. Helius `getProgramAccounts(TOKEN_2022, memcmp:mint)` (exhaustive but slow,
+ *      ~10s+ per mint — only used if DAS errors).
+ *   3. If both fail → throw. **No top-20 fallback**: a silently-degraded snapshot
+ *      pays out 0 USDC to long-tail holders and computes the wrong vote threshold.
  */
 export async function takeHolderSnapshot(
   creatorMint: PublicKey,
   excludeWallets: PublicKey[] = []
 ): Promise<HolderSnapshot[]> {
+  const heliusUrl = process.env.HELIUS_RPC_URL;
+  if (!heliusUrl) {
+    throw new Error("[Snapshot] HELIUS_RPC_URL is not configured — cannot fetch full holder set");
+  }
   const excludeSet = new Set(excludeWallets.map((w) => w.toBase58()));
   const mintStr = creatorMint.toBase58();
 
-  let holders = await fetchViaHeliusDas(mintStr, excludeSet);
+  let holders = await fetchViaHeliusDas(heliusUrl, mintStr, excludeSet);
+  let source = "DAS";
 
   if (holders === null) {
-    logger.warn("[Snapshot] Helius DAS unavailable, falling back to getTokenLargestAccounts (top 20 only)");
-    holders = await fetchViaLargestAccounts(creatorMint, excludeSet);
+    logger.warn("[Snapshot] Helius DAS failed for %s — falling back to getProgramAccounts (slow)", mintStr);
+    holders = await fetchViaGetProgramAccounts(heliusUrl, creatorMint, excludeSet);
+    source = "getProgramAccounts";
   }
 
-  logger.info("[Snapshot] %d holders found for mint %s", holders.length, mintStr);
+  if (holders === null) {
+    throw new Error(`[Snapshot] Both Helius DAS and getProgramAccounts failed for mint ${mintStr}`);
+  }
+
+  logger.info("[Snapshot] %d holders found for mint %s (via %s)", holders.length, mintStr, source);
   return holders.sort((a, b) => b.balance.cmp(a.balance));
 }
 
 async function fetchViaHeliusDas(
+  rpcUrl: string,
   mint: string,
   excludeSet: Set<string>
 ): Promise<HolderSnapshot[] | null> {
-  const rpcUrl = process.env.SOLANA_RPC_URL;
-  if (!rpcUrl) return null;
-
   const holders: HolderSnapshot[] = [];
   let page = 1;
   const PAGE_LIMIT = 1000;
@@ -106,42 +122,39 @@ async function fetchViaHeliusDas(
   }
 }
 
-async function fetchViaLargestAccounts(
+async function fetchViaGetProgramAccounts(
+  rpcUrl: string,
   creatorMint: PublicKey,
   excludeSet: Set<string>
-): Promise<HolderSnapshot[]> {
-  const largest = await connection.getTokenLargestAccounts(creatorMint);
-  const nonZero = largest.value.filter((v) => v.amount !== "0");
-
-  if (nonZero.length === 0) return [];
-
-  const accountPubkeys = nonZero.map((v) => new PublicKey(v.address));
-  const infos = await connection.getMultipleAccountsInfo(accountPubkeys);
-
-  const holders: HolderSnapshot[] = [];
-
-  for (let i = 0; i < nonZero.length; i++) {
-    const info = infos[i];
-    if (!info?.data) continue;
-
-    let data = info.data as Buffer | Uint8Array;
-    if (data instanceof Uint8Array && !(data instanceof Buffer)) {
-      data = Buffer.from(data);
-    }
-    if (!Buffer.isBuffer(data) || data.length < 72) continue;
-
-    const owner = new PublicKey(data.slice(32, 64));
-    const ownerStr = owner.toBase58();
-    if (excludeSet.has(ownerStr)) continue;
-
-    const amount = nonZero[i].amount;
-    if (amount === "0") continue;
-
-    holders.push({
-      wallet: owner,
-      balance: new BN(amount),
+): Promise<HolderSnapshot[] | null> {
+  try {
+    const conn = new Connection(rpcUrl, "confirmed");
+    const accs = await conn.getProgramAccounts(TOKEN_2022_PROGRAM_ID, {
+      filters: [{ memcmp: { offset: 0, bytes: creatorMint.toBase58() } }],
+      encoding: "base64",
     });
-  }
 
-  return holders;
+    const holders: HolderSnapshot[] = [];
+    for (const { account } of accs) {
+      const data = account.data;
+      if (!Buffer.isBuffer(data) || data.length < 72) continue;
+
+      const owner = new PublicKey(data.subarray(32, 64));
+      const ownerStr = owner.toBase58();
+      if (excludeSet.has(ownerStr)) continue;
+
+      const amount = data.readBigUInt64LE(64);
+      if (amount === 0n) continue;
+
+      holders.push({
+        wallet: owner,
+        balance: new BN(amount.toString()),
+      });
+    }
+    return holders;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn("[Snapshot] getProgramAccounts fallback failed: %s", msg);
+    return null;
+  }
 }

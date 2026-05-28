@@ -86,14 +86,14 @@ export async function maybeCreateReferralEarning(params: {
   creatorWallet: string;
   presaleSolRaised: bigint;
   listedAt?: Date | null;
-}): Promise<void> {
+}): Promise<boolean> {
   const { creatorId, creatorWallet, presaleSolRaised, listedAt } = params;
 
   const attribution = await prisma.referralAttribution.findUnique({
     where: { referredWallet: creatorWallet },
   });
-  if (!attribution) return; // not referred → nothing owed
-  if (attribution.referrerWallet === creatorWallet) return; // defensive self-referral guard
+  if (!attribution) return false; // not referred → nothing owed
+  if (attribution.referrerWallet === creatorWallet) return false; // defensive self-referral guard
 
   // F2 backfill guard: only honor attributions that existed before the IPO completed.
   if (listedAt && attribution.createdAt.getTime() > listedAt.getTime()) {
@@ -101,22 +101,22 @@ export async function maybeCreateReferralEarning(params: {
       "[Referral] skipping retroactive earning: creator %s attributed after LISTED",
       creatorId
     );
-    return;
+    return false;
   }
 
   if (presaleSolRaised <= 0n) {
     logger.info("[Referral] creator %s raised 0 in presale — no earning", creatorId);
-    return;
+    return false;
   }
 
   const referrer = await prisma.referrer.findUnique({ where: { id: attribution.referrerId } });
-  if (!referrer) return;
+  if (!referrer) return false;
 
   const pctBps = effectivePctBps(referrer);
-  if (pctBps <= 0) return;
+  if (pctBps <= 0) return false;
 
   const amountLamports = (presaleSolRaised * BigInt(pctBps)) / 10_000n;
-  if (amountLamports <= 0n) return;
+  if (amountLamports <= 0n) return false;
 
   try {
     await prisma.referralEarning.create({
@@ -139,8 +139,9 @@ export async function maybeCreateReferralEarning(params: {
       pctBps,
       presaleSolRaised.toString()
     );
+    return true;
   } catch (err: any) {
-    if (err?.code === "P2002") return; // already created on a prior tick — idempotent
+    if (err?.code === "P2002") return false; // already created on a prior tick — idempotent
     throw err;
   }
 }

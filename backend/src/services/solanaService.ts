@@ -177,7 +177,24 @@ export async function createCreatorToken(
     TOKEN_2022_PROGRAM_ID
   );
 
-  const tx = await program.methods
+  // Idempotency guard (#14A): a prior attempt may have landed `create_creator_token`
+  // on-chain while the JS .rpc() falsely timed out (Alchemy HTTP can't signatureSubscribe,
+  // #14 / CLAUDE.md §7) — leaving creator_profile created but DB.tokenMint never written.
+  // Re-running would re-allocate the existing PDA → System Program "already in use" / 0x0.
+  // So if the profile already exists the token is done: skip create and return the PDAs,
+  // letting the caller finish vesting + the DB write (self-heal on a re-click).
+  const existingProfile = await provider.connection.getAccountInfo(creatorProfilePda);
+  if (existingProfile) {
+    logger.info(
+      `[Solana] createCreatorToken: creator_profile ${creatorProfilePda.toBase58()} already exists on-chain — skipping create (idempotent)`
+    );
+    return {
+      mint: mintPda.toBase58(),
+      creatorProfile: creatorProfilePda.toBase58(),
+    };
+  }
+
+  const ix = await program.methods
     .createCreatorToken(
       handle,
       symbol,
@@ -199,7 +216,17 @@ export async function createCreatorToken(
       tokenProgram: TOKEN_2022_PROGRAM_ID,
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
     })
-    .rpc();
+    .instruction();
+
+  // #14: confirm via polling, never .rpc() (Alchemy HTTP, CLAUDE.md §7).
+  const txObj = new Transaction();
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(
+    provider.connection,
+    txObj,
+    [admin],
+    "createCreatorToken"
+  );
 
   logger.info(`[Solana] createCreatorToken TX: ${tx}`);
 
@@ -223,14 +250,19 @@ export async function setIpoPrice(
     program.programId
   );
 
-  const tx = await program.methods
+  const ix = await program.methods
     .setIpoPrice(new BN(priceLamports.toString()))
     .accounts({
       admin: admin.publicKey,
       config: getTfConfigPda(program.programId),
       creatorProfile: creatorProfilePda,
     })
-    .rpc();
+    .instruction();
+
+  // #14: confirm via polling, never .rpc() (Alchemy HTTP, CLAUDE.md §7).
+  const txObj = new Transaction();
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(provider.connection, txObj, [admin], "setIpoPrice");
 
   logger.info(`[Solana] setIpoPrice TX: ${tx}`);
   return tx;
@@ -770,23 +802,34 @@ async function ensureVestingConfig(program: Program, adminKeypair: any): Promise
     [Buffer.from("vesting_config")],
     program.programId
   );
+  // Proactive idempotency check (#14): replaces the old "init-and-catch-0x0" dance. If the
+  // single global vesting_config already exists there is nothing to do — and this removes
+  // the dependency on the .rpc() error-message shape the old catch relied on.
+  const connection = program.provider.connection;
+  if (await connection.getAccountInfo(vestingConfigPda)) {
+    logger.debug("[Vesting] VestingConfig already exists, skipping init");
+    return;
+  }
   try {
-    await (program.methods as any)
+    const ix = await (program.methods as any)
       .initializeVestingConfig()
       .accounts({
         admin: adminKeypair.publicKey,
         vestingConfig: vestingConfigPda,
         systemProgram: SystemProgram.programId,
       })
-      .rpc({ commitment: "confirmed" });
+      .instruction();
+    // #14: confirm via polling, never .rpc() (Alchemy HTTP, CLAUDE.md §7).
+    const txObj = new Transaction();
+    txObj.add(ix);
+    await sendAndConfirmPolling(connection, txObj, [adminKeypair], "initializeVestingConfig");
     logger.info("[Vesting] VestingConfig initialized");
   } catch (err: any) {
-    // Account already initialized — idempotent, safe to ignore
+    // Defensive: if it was created in a race between the check and the send, treat as done.
     const msg: string = err?.message ?? "";
     if (
       msg.includes("already in use") ||
       msg.includes("already initialized") ||
-      // Anchor custom error for re-init attempt
       msg.includes("0x0")
     ) {
       logger.debug("[Vesting] VestingConfig already exists, skipping init");
@@ -827,7 +870,18 @@ export async function initializeVesting(
     TOKEN_2022_PROGRAM_ID
   );
 
-  const tx = await (program.methods as any)
+  // Idempotency guard (#14A): if a prior run already created the vesting account (e.g. the
+  // .rpc() falsely timed out per #14), skip — re-init would fail "already in use". Makes the
+  // create→vesting→DB chain safe to re-run after a partial failure (TEST_NO108 recovery).
+  if (await provider.connection.getAccountInfo(vestingAccountPda)) {
+    logger.info(
+      "[Vesting] vesting account %s already exists — skipping init (idempotent)",
+      vestingAccountPda.toBase58()
+    );
+    return vestingAccountPda.toBase58();
+  }
+
+  const ix = await (program.methods as any)
     .initializeVesting(new BN(retainedSharesAmount.toString()))
     .accounts({
       admin: admin.publicKey,
@@ -838,7 +892,12 @@ export async function initializeVesting(
       vault,
       systemProgram: SystemProgram.programId,
     })
-    .rpc({ commitment: "confirmed" });
+    .instruction();
+
+  // #14: confirm via polling, never .rpc() (Alchemy HTTP, CLAUDE.md §7).
+  const txObj = new Transaction();
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(provider.connection, txObj, [admin], "initializeVesting");
 
   logger.info(
     "[Vesting] Initialized vesting for creator %s mint=%s pda=%s tx=%s",
@@ -928,7 +987,8 @@ export async function launchIpoV2(
     .instruction();
 
   const tx = new Transaction().add(ix1, ix2);
-  const sig = await provider.sendAndConfirm(tx);
+  // #14: confirm via polling, never provider.sendAndConfirm (.rpc under the hood — Alchemy HTTP, CLAUDE.md §7).
+  const sig = await sendAndConfirmPolling(provider.connection, tx, [admin], "launchIpoV2");
 
   logger.info(`[Solana] launchIpoV2 TX: ${sig}`);
 
@@ -1210,7 +1270,7 @@ export async function initializeGlobalV2(
 
   const platformTreasury = new PublicKey(platformTreasuryAddress);
 
-  const tx = await marketProgram.methods
+  const ix = await marketProgram.methods
     .initializeGlobal(new BN(feeBasisPoints))
     .accounts({
       admin: admin.publicKey,
@@ -1218,8 +1278,12 @@ export async function initializeGlobalV2(
       globalConfig: globalConfigPda,
       systemProgram: SystemProgram.programId,
     })
-    .signers([admin])
-    .rpc({ commitment: "confirmed" });
+    .instruction();
+
+  // #14: confirm via polling, never .rpc() (Alchemy HTTP, CLAUDE.md §7).
+  const txObj = new Transaction();
+  txObj.add(ix);
+  const tx = await sendAndConfirmPolling(provider.connection, txObj, [admin], "initializeGlobalV2");
 
   logger.info(`[Solana] initializeGlobalV2 TX: ${tx}`);
   return tx;
