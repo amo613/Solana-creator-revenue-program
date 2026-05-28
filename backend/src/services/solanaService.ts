@@ -999,6 +999,45 @@ export async function launchIpoV2(
 }
 
 /**
+ * Wrapper around launchIpoV2 that retries on InvalidPresaleTimestamps (Anchor error 6014).
+ * The check on-chain (`presale_start_ts >= clock.unix_timestamp`) can flip if the cluster
+ * vote-aggregated clock advances past the wall-clock `Date.now()` capture before the TX
+ * lands — recompute `startTs` with a fresh `Date.now()` each attempt. Only retries on 6014;
+ * any other error surfaces immediately.
+ */
+export async function launchIpoV2WithRetry(
+  creatorWalletAddress: string,
+  durationSeconds: number,
+  maxAttempts = 5
+): Promise<{ poolStatePda: string; tx: string; startTs: number; endTs: number; attempts: number }> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const startTs = Math.floor(Date.now() / 1000);
+    const endTs = startTs + durationSeconds;
+    try {
+      const result = await launchIpoV2(creatorWalletAddress, startTs, endTs);
+      if (attempt > 1) {
+        logger.info(`[Solana] launchIpoV2WithRetry succeeded on attempt ${attempt}/${maxAttempts}`);
+      }
+      return { ...result, startTs, endTs, attempts: attempt };
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = (err as { message?: string })?.message ?? String(err);
+      const is6014 =
+        msg.includes('"Custom":6014') ||
+        msg.includes("InvalidPresaleTimestamps") ||
+        msg.includes("0x177e");
+      logger.warn(
+        `[Solana] launchIpoV2WithRetry attempt ${attempt}/${maxAttempts} failed: ${msg.split("\n")[0]}`
+      );
+      if (!is6014) throw err;
+      if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  throw lastErr;
+}
+
+/**
  * Set the per-pool LP weight-curve threshold (inflection point) on-chain.
  * Admin-only instruction. Must run before the first LP deposit (lp_count == 0),
  * otherwise the on-chain guard rejects it with LpThresholdLocked.

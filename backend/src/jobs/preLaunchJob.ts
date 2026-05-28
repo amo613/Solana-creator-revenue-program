@@ -1,6 +1,6 @@
 import prisma from "../config/database";
 import logger from "../config/logger";
-import { launchIpoV2 } from "../services/solanaService";
+import { launchIpoV2WithRetry } from "../services/solanaService";
 import { publishActivity } from "../services/activityFeed";
 import {
     send24hNotification,
@@ -87,17 +87,14 @@ async function runPreLaunchJob(): Promise<void> {
             try {
                 logger.info(`[PreLaunchJob] Auto-launching IPO for @${creator.handle}`);
 
-                const startTs = Math.floor(now.getTime() / 1000)
-                const endTs = startTs + 7 * 24 * 60 * 60; // 7 days presale window (same as manual default)
-
-                const result = await launchIpoV2(creator.walletAddress, startTs, endTs);
+                const result = await launchIpoV2WithRetry(creator.walletAddress, 7 * 24 * 60 * 60);
 
                 await prisma.creator.update({
                     where: { id: creator.id },
                     data: {
                         status: "IPO_ACTIVE",
-                        ipoStartAt: new Date(startTs * 1000),
-                        ipoEndAt: new Date(endTs * 1000),
+                        ipoStartAt: new Date(result.startTs * 1000),
+                        ipoEndAt: new Date(result.endTs * 1000),
                         poolStatePda: result.poolStatePda,
                         marketProgramVersion: "v2",
                         preLaunchEnabled: false,

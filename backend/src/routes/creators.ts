@@ -6,7 +6,7 @@ import { calculateValuation, ValuationResult, getCreatorValuation } from "../ser
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
 import { getXAuthUrl, handleXCallback, fetchXMetrics } from "../services/xApiService";
 import { getTikTokAuthUrl, handleTikTokCallback } from "../services/tiktokApiService";
-import { setIpoPrice, launchIpo, launchIpoV2, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
+import { setIpoPrice, launchIpo, launchIpoV2WithRetry, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
@@ -1139,19 +1139,17 @@ export async function creatorRoutes(app: FastifyInstance) {
       // in escrow (released 25%/quarter as they pay dividends); "none" pays out 100% now.
       const tier = retentionTier === "high" ? "high" : "none";
 
-      const now = Math.floor(Date.now() / 1000);
-      const startTs = now;
-      const endTs = startTs + (durationSeconds || 7 * 24 * 60 * 60); // 7 days presale window (same as manual default)
+      const duration = durationSeconds || 7 * 24 * 60 * 60;
 
       try {
-        const result = await launchIpoV2(creator.walletAddress, startTs, endTs);
+        const result = await launchIpoV2WithRetry(creator.walletAddress, duration);
 
         const updated = await prisma.creator.update({
           where: { id },
           data: {
             status: "IPO_ACTIVE",
-            ipoStartAt: new Date(startTs * 1000),
-            ipoEndAt: new Date(endTs * 1000),
+            ipoStartAt: new Date(result.startTs * 1000),
+            ipoEndAt: new Date(result.endTs * 1000),
             poolStatePda: result.poolStatePda,
             marketProgramVersion: "v2",
             retentionTier: tier,
@@ -1185,7 +1183,11 @@ export async function creatorRoutes(app: FastifyInstance) {
 
         return { success: true, creator: updated, poolStatePda: result.poolStatePda };
       } catch (err: any) {
-        return reply.code(500).send({ error: "Failed to launch IPO", details: err.message });
+        logger.error({ err: err?.message ?? err }, "[Creator] launch-ipo failed after retries");
+        return reply.code(500).send({
+          error: "IPO launch failed — please try again",
+          details: err?.message ?? String(err),
+        });
       }
     }
   );
