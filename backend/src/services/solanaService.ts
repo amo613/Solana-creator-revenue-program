@@ -1380,6 +1380,22 @@ export async function releaseCreatorFunds(params: {
     [Buffer.from("creator_release_v2"), mintPk.toBuffer(), Buffer.from([params.round]), yearLE],
     marketProgram.programId
   );
+
+  // #14C: a prior attempt may have landed on-chain (releaseRecord created, lamports
+  // transferred) while the backend confirmation timed out — re-running would re-allocate
+  // the existing PDA → System Program "Allocate: already in use" / 0x0. Detect existence
+  // and return a sentinel so the caller can clear the failed-flag without retrying forever.
+  const existing = await connection.getAccountInfo(releaseRecordPda);
+  if (existing) {
+    logger.info(
+      "[Solana] releaseCreatorFunds already done for round=%d year=%d (releaseRecord %s exists), skipping",
+      params.round,
+      params.year,
+      releaseRecordPda.toBase58()
+    );
+    return "already_released";
+  }
+
   const ddProgramId = getDividendDistributorProgram(provider).programId;
   const distributorPda = ddDistributorPda(mintPk, params.round, params.year, ddProgramId);
 

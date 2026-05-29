@@ -59,22 +59,38 @@ export const vestingRetryWorker = new Worker(
       }
 
       if (creator.creatorFundsReleaseFailed) {
-        try {
-          const trancheLamports = (creator.retainedIpoTotalLamports ?? 0n) / 4n;
-          await releaseCreatorFunds({
-            creatorWallet: creator.walletAddress,
-            creatorMint: creator.tokenMint,
-            round: lastRound.quarter,
-            year: lastRound.year,
-            trancheLamports,
-          });
+        const retained = creator.retainedIpoTotalLamports ?? 0n;
+        // #14C: retentionTier=none → nothing was ever escrowed, so the flag is a false
+        // positive (some earlier path mis-set it). Clear it without an on-chain attempt;
+        // otherwise the retry would re-allocate a PDA that already exists from a prior
+        // round and spam 0x0 forever.
+        if (retained === 0n) {
           await prisma.creator.update({
             where: { id: creator.id },
             data: { creatorFundsReleaseFailed: false },
           });
-          logger.info({ creatorId: creator.id }, "[VestingRetry] Creator funds release succeeded");
-        } catch (err) {
-          logger.error({ err, creatorId: creator.id }, "[VestingRetry] Creator funds release still failing");
+          logger.info(
+            { creatorId: creator.id },
+            "[VestingRetry] Flag cleared — retainedIpoTotalLamports=0, nothing to release"
+          );
+        } else {
+          try {
+            const trancheLamports = retained / 4n;
+            await releaseCreatorFunds({
+              creatorWallet: creator.walletAddress,
+              creatorMint: creator.tokenMint,
+              round: lastRound.quarter,
+              year: lastRound.year,
+              trancheLamports,
+            });
+            await prisma.creator.update({
+              where: { id: creator.id },
+              data: { creatorFundsReleaseFailed: false },
+            });
+            logger.info({ creatorId: creator.id }, "[VestingRetry] Creator funds release succeeded");
+          } catch (err) {
+            logger.error({ err, creatorId: creator.id }, "[VestingRetry] Creator funds release still failing");
+          }
         }
       }
     }

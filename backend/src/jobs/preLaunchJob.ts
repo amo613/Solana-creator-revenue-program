@@ -1,7 +1,7 @@
 import prisma from "../config/database";
 import logger from "../config/logger";
 import { launchIpoV2WithRetry } from "../services/solanaService";
-import { publishActivity } from "../services/activityFeed";
+import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 import {
     send24hNotification,
     send1hNotification,
@@ -89,7 +89,7 @@ async function runPreLaunchJob(): Promise<void> {
 
                 const result = await launchIpoV2WithRetry(creator.walletAddress, 7 * 24 * 60 * 60);
 
-                await prisma.creator.update({
+                const updated = await prisma.creator.update({
                     where: { id: creator.id },
                     data: {
                         status: "IPO_ACTIVE",
@@ -98,15 +98,33 @@ async function runPreLaunchJob(): Promise<void> {
                         poolStatePda: result.poolStatePda,
                         marketProgramVersion: "v2",
                         preLaunchEnabled: false,
+                        preLaunchAt: null,
+                        preLaunchTagline: null,
                     },
                 });
 
+                const ipoTs = Date.now();
                 publishActivity({
                     type: "IPO_LAUNCHED",
-                    handle: creator.handle,
-                    label: `@${creator.handle}`,
-                    detail: `${creator.displayName} IPO ist jetzt live! 🚀`,
-                    timestamp: Date.now(),
+                    handle: updated.handle,
+                    label: `@${updated.handle}`,
+                    detail: `${updated.displayName} IPO ist jetzt live! 🚀`,
+                    timestamp: ipoTs,
+                }).catch(() => { });
+
+                publishFeedItem({
+                    id: makeFeedId(),
+                    type: "IPO_LAUNCHED",
+                    timestamp: ipoTs,
+                    creatorHandle: updated.handle,
+                    creatorAvatarUrl: updated.avatarUrl ?? null,
+                    creatorMint: updated.tokenMint ?? null,
+                    payload: {
+                        displayName: updated.displayName,
+                        ipoStartAt: updated.ipoStartAt?.toISOString() ?? null,
+                        ipoEndAt: updated.ipoEndAt?.toISOString() ?? null,
+                        ipoPricePerShareLamports: updated.ipoPricePerShareLamports?.toString() ?? null,
+                    },
                 }).catch(() => { });
 
                 // Send live notifications
