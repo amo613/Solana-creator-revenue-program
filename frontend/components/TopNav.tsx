@@ -167,6 +167,16 @@ export default function TopNav() {
                 <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--lime)" }}>package_2</span>
                 Bundles
               </Link>
+              {publicKey && (
+                <Link
+                  href="/settings"
+                  onClick={() => setMoreOpen(false)}
+                  className="flex items-center gap-2.5 px-3 py-2.5 text-[13px] text-white/50 hover:text-white hover:bg-white/5 transition-all rounded-lg mx-1"
+                >
+                  <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--ink-2)" }}>settings</span>
+                  Settings
+                </Link>
+              )}
             </div>
           </>
         )}
@@ -267,6 +277,13 @@ export default function TopNav() {
                 <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--lime)" }}>package_2</span>
                 Bundles
               </Link>
+              {publicKey && (
+                <Link href="/settings" onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-[14px] font-medium text-white/50 hover:text-white hover:bg-white/5 transition-all">
+                  <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--ink-2)" }}>settings</span>
+                  Settings
+                </Link>
+              )}
             </div>
           </nav>
         </div>

@@ -13,6 +13,7 @@ import {
   launchIpoV2,
 } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
+import { notify } from "../services/notificationService";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 
@@ -66,6 +67,11 @@ export async function adminRoutes(app: FastifyInstance) {
         status: "REVENUE_VERIFIED",
       },
     });
+
+    notify(updated.walletAddress, "CREATOR_REVENUE_VERIFIED", {
+      dedupeKey: `verify:${updated.id}`,
+      payload: { handle: updated.handle, displayName: updated.displayName },
+    }).catch(() => {});
 
     return { success: true, creator: updated };
   });
@@ -174,6 +180,11 @@ export async function adminRoutes(app: FastifyInstance) {
         },
       });
 
+      notify(updated.walletAddress, "CREATOR_READY_FOR_IPO", {
+        dedupeKey: `ready:${updated.id}`,
+        payload: { handle: updated.handle, displayName: updated.displayName },
+      }).catch(() => {});
+
       return {
         success: true,
         valuation,
@@ -228,6 +239,11 @@ export async function adminRoutes(app: FastifyInstance) {
           ipoEndAt: new Date(endTs * 1000),
         },
       });
+
+      notify(updated.walletAddress, "CREATOR_IPO_LIVE", {
+        dedupeKey: `ipolive:${updated.id}`,
+        payload: { handle: updated.handle, displayName: updated.displayName },
+      }).catch(() => {});
 
       // Publish IPO launch to activity feed
       const adminIpoTs = Date.now();

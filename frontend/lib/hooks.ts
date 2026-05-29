@@ -1294,3 +1294,64 @@ export function useBundle(slug: string) {
 
   return { bundle: data, loading, error };
 }
+
+// ── Notification Settings (NOTIFICATIONS-PRIVY-PLAN §4.5) ────────────────────
+export function useNotificationSettings() {
+  const { authenticated } = useAuth();
+  const [contact, setContact] = useState<api.NotificationContact | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!authenticated) { setContact(null); setLoading(false); return; }
+    setLoading(true);
+    try {
+      const res = await api.getNotificationMe();
+      setContact(res.contact);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load notification settings");
+    } finally {
+      setLoading(false);
+    }
+  }, [authenticated]);
+
+  useEffect(() => { refetch(); }, [refetch]);
+
+  // Email change → backend re-verifies (sends new verify mail).
+  const updateEmail = useCallback(async (email: string) => {
+    const { contact } = await api.saveNotificationContact({ email });
+    setContact(contact);
+  }, []);
+
+  // Per-event channel toggle. Optimistic UI: flip locally first, fall back if request fails.
+  const updatePref = useCallback(async (
+    event: api.NotificationEvent,
+    channel: api.NotifChannel,
+    enabled: boolean
+  ) => {
+    setContact((prev) => prev ? {
+      ...prev,
+      prefs: {
+        ...prev.prefs,
+        [event]: { ...(prev.prefs[event] ?? {}), [channel]: enabled },
+      },
+    } : prev);
+    try {
+      const { contact } = await api.setNotificationPref(event, channel, enabled);
+      setContact(contact);
+    } catch (err) {
+      // revert on failure
+      setContact((prev) => prev ? {
+        ...prev,
+        prefs: {
+          ...prev.prefs,
+          [event]: { ...(prev.prefs[event] ?? {}), [channel]: !enabled },
+        },
+      } : prev);
+      throw err;
+    }
+  }, []);
+
+  return { contact, loading, error, refetch, updateEmail, updatePref };
+}

@@ -13,6 +13,8 @@ interface MailPayload {
     to: { email: string }[];
     subject: string;
     html: string;
+    // Optional custom headers — used for RFC 8058 List-Unsubscribe (Gmail/Yahoo one-click).
+    headers?: Record<string, string>;
 }
 
 async function sendMail(payload: MailPayload): Promise<void> {
@@ -30,6 +32,7 @@ async function sendMail(payload: MailPayload): Promise<void> {
             to: payload.to.map((t) => t.email),
             subject: payload.subject,
             html: payload.html,
+            ...(payload.headers ? { headers: payload.headers } : {}),
         }),
     });
     if (!res.ok) {
@@ -261,6 +264,414 @@ export async function sendLiveNotification(
             ctaUrl: liveUrl(handle),
             unsubscribeUrl: `${FRONTEND_URL}/api/pre-launch/${handle}/unsubscribe/${unsubscribeToken}`,
             footerNote: `Du erhältst diese E-Mail, weil du dich für Updates zu @${handle} angemeldet hast.`,
+        }),
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Generic event mailer (NOTIFICATIONS-PRIVY-PLAN.md §4.2)
+// Used by notificationService.notify(). The 3 functions above stay untouched
+// (PreLaunchSubscriber pipeline) — this section is additive.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ACCENT_RED: Accent = {
+    hex: "#ef4444",
+    fill: "rgba(239,68,68,0.10)",
+    border: "rgba(239,68,68,0.32)",
+    glow: "rgba(239,68,68,0.12)",
+};
+
+export type NotificationEvent =
+    // Creator-lifecycle
+    | "CREATOR_REVENUE_VERIFIED"
+    | "CREATOR_READY_FOR_IPO"
+    | "CREATOR_IPO_LIVE"
+    | "CREATOR_LISTED"
+    | "CREATOR_DIVIDEND_DUE"
+    | "CREATOR_DEFAULT_WARNING"
+    | "CREATOR_DEFAULTED"
+    | "CREATOR_VESTING_FAILED"
+    // Investor
+    | "PRICE_ALERT"
+    | "DIVIDEND_CLAIMABLE"
+    | "HELD_CREATOR_IPO"
+    | "HELD_CREATOR_LISTED"
+    | "HELD_CREATOR_DEFAULT"
+    | "PORTFOLIO_MOVE";
+
+// URL helpers — all centralised on FRONTEND_URL so renderers stay env-agnostic.
+const creatorDashboardUrl = () => `${FRONTEND_URL}/creator`;
+const creatorPageUrl = (handle: string) => `${FRONTEND_URL}/creators/${encodeURIComponent(handle)}`;
+const dividendPageUrl = (handle: string) => `${FRONTEND_URL}/creators/${encodeURIComponent(handle)}/dividends`;
+const portfolioUrl = () => `${FRONTEND_URL}/portfolio`;
+
+interface RenderedEmail { subject: string; html: string; preheader: string; }
+
+/**
+ * Map an event + payload → email Shell options. Each case returns the four
+ * variable bits (subject/preheader/heading/body/CTA + accent); the rest comes
+ * from the shared `emailShell()` template so the look is always Klout-branded.
+ *
+ * Payload is loosely typed because notify() is called from many sites with
+ * different fields; each case picks what it needs and ignores the rest.
+ */
+function renderEvent(
+    event: NotificationEvent,
+    p: Record<string, unknown>,
+    unsubscribeUrl: string
+): RenderedEmail {
+    const handle = (p.handle as string | undefined) ?? "";
+    const displayName = (p.displayName as string | undefined) ?? `@${handle}`;
+    const atHandle = handle ? `@${handle}` : displayName;
+
+    switch (event) {
+        case "CREATOR_REVENUE_VERIFIED": {
+            const a = ACCENT_GREEN;
+            return {
+                subject: `Deine Revenue ist verifiziert — auf zum IPO`,
+                preheader: `Klout hat deine Einnahmen geprüft. Der nächste Schritt: IPO-Setup.`,
+                html: emailShell({
+                    preheader: `Klout hat deine Einnahmen geprüft. Der nächste Schritt: IPO-Setup.`,
+                    accent: a,
+                    badge: "REVENUE VERIFIZIERT",
+                    heading: "Deine Revenue ist bestätigt.",
+                    body:
+                        para(`Wir haben deine deklarierten Einnahmen geprüft und ${highlight("verifiziert", a)}. Du bist jetzt einen Schritt vor dem IPO.`) +
+                        para("Im Dashboard kannst du Offering-Prozent, Preis und Startzeitpunkt festlegen — danach geht's live."),
+                    ctaText: "Zum Creator-Dashboard →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als verifizierter Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_READY_FOR_IPO": {
+            const a = ACCENT_LIME;
+            return {
+                subject: `IPO-Setup steht — du bist bereit zum Launch`,
+                preheader: `Preis und Offering sind gesetzt. Du kannst jetzt jederzeit launchen.`,
+                html: emailShell({
+                    preheader: `Preis und Offering sind gesetzt. Du kannst jetzt jederzeit launchen.`,
+                    accent: a,
+                    badge: "BEREIT FÜR IPO",
+                    heading: "Du bist startklar.",
+                    body:
+                        para(`Dein IPO-Setup ist ${highlight("vollständig", a)} — Preis, Offering und Token sind bereit.`) +
+                        para("Im Dashboard kannst du den Launch-Zeitpunkt planen oder direkt starten."),
+                    ctaText: "Launch planen →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als verifizierter Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_IPO_LIVE": {
+            const a = ACCENT_LIME;
+            return {
+                subject: `Dein IPO ist LIVE — ${atHandle}`,
+                preheader: `Anteile an ${atHandle} sind ab sofort kaufbar.`,
+                html: emailShell({
+                    preheader: `Anteile an ${atHandle} sind ab sofort kaufbar.`,
+                    accent: a,
+                    badge: `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:${a.hex};vertical-align:baseline;">&nbsp;</span>&nbsp; IPO LIVE`,
+                    heading: "Dein IPO läuft.",
+                    body:
+                        para(`Der Presale für ${highlight(atHandle, a)} ist ${highlight("live", a)}. Investoren können ab sofort Anteile kaufen.`) +
+                        para("Behalte den Fortschritt im Dashboard im Blick — Community-Pflege jetzt zahlt sich aus."),
+                    ctaText: "Zur IPO-Seite →",
+                    ctaUrl: creatorPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_LISTED": {
+            const a = ACCENT_GREEN;
+            return {
+                subject: `${atHandle} ist gelistet — AMM ist aktiv`,
+                preheader: `Dein Presale ist vorbei, der freie Handel hat begonnen.`,
+                html: emailShell({
+                    preheader: `Dein Presale ist vorbei, der freie Handel hat begonnen.`,
+                    accent: a,
+                    badge: "LISTED",
+                    heading: "Du bist gelistet.",
+                    body:
+                        para(`Der Presale ist abgeschlossen und dein AMM ist ${highlight("aktiv", a)}. Anteile an ${highlight(atHandle, a)} werden jetzt frei gehandelt.`) +
+                        para("Quartalsweise stehen Dividenden an. Sieh im Dashboard, wann deine erste Runde fällig ist."),
+                    ctaText: "Zum Dashboard →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_DIVIDEND_DUE": {
+            const a = ACCENT_PURPLE;
+            const quarter = (p.quarter as number | undefined) ?? "?";
+            const year = (p.year as number | undefined) ?? "";
+            return {
+                subject: `Neue Dividenden-Runde Q${quarter} ${year} — bitte setzen`,
+                preheader: `Eine neue Dividenden-Runde wurde angelegt. Im Dashboard Umsatz & Auszahlung festlegen.`,
+                html: emailShell({
+                    preheader: `Eine neue Dividenden-Runde wurde angelegt. Im Dashboard Umsatz & Auszahlung festlegen.`,
+                    accent: a,
+                    badge: `RUNDE Q${quarter} ${year}`,
+                    heading: "Neue Dividenden-Runde steht an.",
+                    body:
+                        para(`Für ${highlight(atHandle, a)} wurde die Quartalsrunde ${highlight("Q" + quarter + " " + year, a)} automatisch angelegt.`) +
+                        para("Im Dashboard kannst du jetzt deinen Quartalsumsatz hinterlegen und die Dividende vorbereiten. Du hast noch Zeit — das ist nur eine Erinnerung."),
+                    ctaText: "Dividende vorbereiten →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_DEFAULT_WARNING": {
+            const a = ACCENT_RED;
+            const graceDays = (p.graceDays as number | undefined) ?? 10;
+            const quarter = (p.quarter as number | undefined) ?? "?";
+            const year = (p.year as number | undefined) ?? "";
+            return {
+                subject: `Erinnerung: Dividende Q${quarter} ${year} steht aus`,
+                preheader: `Die Quartalsrunde ist beendet — Auszahlung noch offen.`,
+                html: emailShell({
+                    preheader: `Die Quartalsrunde ist beendet — Auszahlung noch offen.`,
+                    accent: a,
+                    badge: "ERINNERUNG",
+                    heading: "Deine Dividende steht noch aus.",
+                    body:
+                        para(`Die Quartalsrunde ${highlight("Q" + quarter + " " + year, a)} ist beendet, deine Auszahlung an die Holder ist aber noch nicht erfolgt.`) +
+                        para(`Du hast noch ${highlight(String(graceDays) + " Tage", a)} Karenzzeit. Bitte im Dashboard die Dividende vorbereiten und auszahlen, damit deine Vesting-Tranche planmäßig freigegeben wird.`),
+                    ctaText: "Jetzt vorbereiten →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_DEFAULTED": {
+            const a = ACCENT_RED;
+            const quarter = (p.quarter as number | undefined) ?? "?";
+            const year = (p.year as number | undefined) ?? "";
+            return {
+                subject: `Default markiert: Q${quarter} ${year}`,
+                preheader: `Die Karenzzeit ist abgelaufen — Enforcement wurde ausgelöst.`,
+                html: emailShell({
+                    preheader: `Die Karenzzeit ist abgelaufen — Enforcement wurde ausgelöst.`,
+                    accent: a,
+                    badge: "DEFAULT",
+                    heading: "Runde als Default markiert.",
+                    body:
+                        para(`Die Quartalsrunde ${highlight("Q" + quarter + " " + year, a)} wurde nicht innerhalb der Karenzzeit ausgezahlt.`) +
+                        para("Dein angesammeltes Trading-Fee-Escrow (und ggf. die laufende IPO-Retention-Tranche) wurde als wSOL-Dividende an die Holder verteilt. Deine Vesting-Tranche wurde verbrannt. Im Dashboard siehst du die Details."),
+                    ctaText: "Details ansehen →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
+                }),
+            };
+        }
+        case "CREATOR_VESTING_FAILED": {
+            const a = ACCENT_RED;
+            return {
+                subject: `Vesting-Release fehlgeschlagen — wir versuchen es erneut`,
+                preheader: `Deine Token-Vesting-Tranche konnte nicht freigegeben werden.`,
+                html: emailShell({
+                    preheader: `Deine Token-Vesting-Tranche konnte nicht freigegeben werden.`,
+                    accent: a,
+                    badge: "AKTION NICHT NÖTIG",
+                    heading: "Vesting-Release hängt.",
+                    body:
+                        para(`Die letzte Vesting-Tranche konnte nicht freigegeben werden — meist eine kurze RPC-Störung.`) +
+                        para(`Wir versuchen das ${highlight("automatisch alle 30 Min", a)} erneut. Falls es länger als 24 h hängt, schreib uns.`),
+                    ctaText: "Zum Dashboard →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als Creator auf Klout.`,
+                }),
+            };
+        }
+        case "PRICE_ALERT": {
+            const a = ACCENT_LIME;
+            const direction = (p.direction as string | undefined) ?? "";
+            const targetPriceSol = (p.targetPriceSol as string | undefined) ?? "?";
+            const arrow = direction === "ABOVE" ? "↑" : "↓";
+            return {
+                subject: `Price-Alert: ${atHandle} ${arrow} ${targetPriceSol} SOL`,
+                preheader: `Dein Alert für ${atHandle} wurde ausgelöst.`,
+                html: emailShell({
+                    preheader: `Dein Alert für ${atHandle} wurde ausgelöst.`,
+                    accent: a,
+                    badge: "PRICE ALERT",
+                    heading: `${atHandle} ${arrow} ${targetPriceSol} SOL`,
+                    body:
+                        para(`Der Preis von ${highlight(atHandle, a)} hat deinen Alert bei ${highlight(targetPriceSol + " SOL", a)} ${direction === "ABOVE" ? "überschritten" : "unterschritten"}.`) +
+                        para("Auf der Creator-Seite siehst du den aktuellen Preis und kannst direkt handeln."),
+                    ctaText: "Zur Creator-Seite →",
+                    ctaUrl: creatorPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail wegen deines Price-Alerts.`,
+                }),
+            };
+        }
+        case "DIVIDEND_CLAIMABLE": {
+            const a = ACCENT_PURPLE;
+            const quarter = (p.quarter as number | undefined) ?? "?";
+            const year = (p.year as number | undefined) ?? "";
+            return {
+                subject: `Dividende verfügbar — ${atHandle} Q${quarter} ${year}`,
+                preheader: `Du kannst deinen Anteil an der Quartalsdividende einsammeln.`,
+                html: emailShell({
+                    preheader: `Du kannst deinen Anteil an der Quartalsdividende einsammeln.`,
+                    accent: a,
+                    badge: `DIVIDENDE Q${quarter} ${year}`,
+                    heading: "Deine Dividende wartet.",
+                    body:
+                        para(`${highlight(atHandle, a)} hat die Quartalsdividende ${highlight("Q" + quarter + " " + year, a)} ausgezahlt.`) +
+                        para("Als Holder kannst du deinen Anteil jetzt claimen. Das Claim-Fenster ist 90 Tage offen."),
+                    ctaText: "Jetzt claimen →",
+                    ctaUrl: dividendPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail weil du Anteile an ${atHandle} hältst.`,
+                }),
+            };
+        }
+        case "HELD_CREATOR_IPO": {
+            const a = ACCENT_LIME;
+            return {
+                subject: `${atHandle} startet ein IPO`,
+                preheader: `Ein Creator aus deinem Portfolio startet jetzt ein IPO.`,
+                html: emailShell({
+                    preheader: `Ein Creator aus deinem Portfolio startet jetzt ein IPO.`,
+                    accent: a,
+                    badge: "PORTFOLIO",
+                    heading: `${atHandle} startet ein IPO.`,
+                    body:
+                        para(`Ein Creator, den du auf der Watchlist hast oder hältst, ist ins ${highlight("IPO", a)} gegangen.`) +
+                        para("Schau dir die Details an und entscheide, ob du dabei bist."),
+                    ctaText: "Zur IPO-Seite →",
+                    ctaUrl: creatorPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
+                }),
+            };
+        }
+        case "HELD_CREATOR_LISTED": {
+            const a = ACCENT_GREEN;
+            return {
+                subject: `${atHandle} ist gelistet`,
+                preheader: `Free Trading hat begonnen.`,
+                html: emailShell({
+                    preheader: `Free Trading hat begonnen.`,
+                    accent: a,
+                    badge: "PORTFOLIO",
+                    heading: `${atHandle} ist gelistet.`,
+                    body:
+                        para(`${highlight(atHandle, a)} hat den Presale beendet — das AMM ist aktiv.`) +
+                        para("Anteile lassen sich jetzt frei traden."),
+                    ctaText: "Zur Creator-Seite →",
+                    ctaUrl: creatorPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
+                }),
+            };
+        }
+        case "HELD_CREATOR_DEFAULT": {
+            const a = ACCENT_RED;
+            return {
+                subject: `${atHandle} hat eine Dividende verfehlt`,
+                preheader: `Default ausgelöst — Sweep an Holder erfolgt, Vesting-Tranche verbrannt.`,
+                html: emailShell({
+                    preheader: `Default ausgelöst — Sweep an Holder erfolgt, Vesting-Tranche verbrannt.`,
+                    accent: a,
+                    badge: "DEFAULT IM PORTFOLIO",
+                    heading: `${atHandle} hat eine Dividende verfehlt.`,
+                    body:
+                        para(`${highlight(atHandle, a)} hat die letzte Quartalsrunde nicht innerhalb der Karenzzeit gezahlt.`) +
+                        para("Enforcement ist gelaufen: dein Anteil am Fee-Escrow + IPO-Retention wurde als wSOL-Dividende ausgezahlt (siehe Claim-Seite). Die Creator-Vesting-Tranche wurde verbrannt."),
+                    ctaText: "Dividende claimen →",
+                    ctaUrl: dividendPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail weil du Anteile an ${atHandle} hältst.`,
+                }),
+            };
+        }
+        case "PORTFOLIO_MOVE": {
+            const a = ACCENT_PURPLE;
+            const changePct = (p.changePct as number | string | undefined) ?? "?";
+            return {
+                subject: `Größere Bewegung in deinem Portfolio`,
+                preheader: `${atHandle}: ${changePct}% in 24h`,
+                html: emailShell({
+                    preheader: `${atHandle}: ${changePct}% in 24h`,
+                    accent: a,
+                    badge: "PORTFOLIO",
+                    heading: "Auffällige Kursbewegung.",
+                    body:
+                        para(`${highlight(atHandle, a)} hat sich in den letzten 24 h um ${highlight(String(changePct) + "%", a)} bewegt.`) +
+                        para("Vielleicht ein guter Moment für einen Check im Portfolio."),
+                    ctaText: "Portfolio öffnen →",
+                    ctaUrl: portfolioUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
+                }),
+            };
+        }
+    }
+}
+
+/**
+ * Send one transactional event email via Resend, with RFC 8058 List-Unsubscribe
+ * headers attached (one-click POST + GET fallback both hit the same backend
+ * route — see routes/notifications.ts).
+ *
+ * Errors are thrown so the caller (notificationService.notify) can mark the
+ * NotificationLog row as failed / not insert it.
+ */
+export async function sendEventMail(
+    to: string,
+    event: NotificationEvent,
+    payload: Record<string, unknown>,
+    unsubscribeUrl: string
+): Promise<void> {
+    const { subject, html } = renderEvent(event, payload, unsubscribeUrl);
+    await sendMail({
+        from: { email: FROM_EMAIL, name: FROM_NAME },
+        to: [{ email: to }],
+        subject,
+        html,
+        headers: {
+            "List-Unsubscribe": `<${unsubscribeUrl}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+    });
+}
+
+/**
+ * One-off transactional mail to confirm a newly-entered email address.
+ * Separate from sendEventMail (different lifecycle, no unsubscribe link —
+ * the user explicitly asked for this).
+ */
+export async function sendVerifyMail(to: string, verifyUrl: string): Promise<void> {
+    const a = ACCENT_LIME;
+    await sendMail({
+        from: { email: FROM_EMAIL, name: FROM_NAME },
+        to: [{ email: to }],
+        subject: "Bestätige deine E-Mail-Adresse",
+        html: emailShell({
+            preheader: "Ein Klick — und du bekommst alle wichtigen Klout-Updates.",
+            accent: a,
+            badge: "BESTÄTIGUNG",
+            heading: "Bist du das?",
+            body:
+                para(`Du hast diese E-Mail-Adresse als Benachrichtigungs-Kontakt für ${highlight("Klout", a)} hinterlegt.`) +
+                para("Klicke unten, um sie zu bestätigen. Der Link ist nur einmal gültig.") +
+                `<p style="margin:18px 0 0;font-family:${FONT};font-size:12px;line-height:1.55;color:${INK_2};">Ohne Bestätigung bekommst du keine Klout-Updates — keine Verifizierung, kein IPO-Launch, keine Dividenden-Erinnerungen.</p>`,
+            ctaText: "E-Mail bestätigen →",
+            ctaUrl: verifyUrl,
+            unsubscribeUrl: verifyUrl, // not user-facing — verify mail has no unsubscribe (single-use)
+            footerNote: `Falls du das nicht warst, ignoriere diese E-Mail einfach.`,
         }),
     });
 }

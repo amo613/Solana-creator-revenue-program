@@ -7,6 +7,7 @@ import {
     send1hNotification,
     sendLiveNotification,
 } from "../services/resendMailerService";
+import { notify } from "../services/notificationService";
 
 const POLL_INTERVAL_MS = 60_000; // 60s
 
@@ -102,6 +103,11 @@ async function runPreLaunchJob(): Promise<void> {
                         preLaunchTagline: null,
                     },
                 });
+
+                notify(updated.walletAddress, "CREATOR_IPO_LIVE", {
+                    dedupeKey: `ipolive:${updated.id}`,
+                    payload: { handle: updated.handle, displayName: updated.displayName },
+                }).catch(() => { });
 
                 const ipoTs = Date.now();
                 publishActivity({

@@ -6,6 +6,7 @@ import { redisConnectionOpts } from "../config/redis";
 import redis from "../config/redis";
 import prisma from "../config/database";
 import { takeHolderSnapshot } from "../services/snapshotService";
+import { notify } from "../services/notificationService";
 import {
   buildMerkleTree,
   calculateAllocations,
@@ -32,7 +33,7 @@ export const snapshotWorker = new Worker(
 
       const creators = await prisma.creator.findMany({
         where: { status: "LISTED", tokenMint: { not: null } },
-        select: { id: true, handle: true },
+        select: { id: true, handle: true, walletAddress: true, displayName: true },
       });
 
       for (const c of creators) {
@@ -54,6 +55,13 @@ export const snapshotWorker = new Worker(
           },
         });
         logger.info("[SnapshotJob] Created round %s for %s Q%d %d — needs admin to set revenue + payout before prepare", round.id, c.handle, quarter, year);
+
+        // Heads-up to creator: new quarterly round was auto-created. NOT "now payable" —
+        // revenue + payout still need to be set before /prepare (see plan §4.4 #6).
+        notify(c.walletAddress, "CREATOR_DIVIDEND_DUE", {
+          dedupeKey: `divdue:${round.id}`,
+          payload: { handle: c.handle, displayName: c.displayName, quarter, year },
+        }).catch(() => {});
       }
       return;
     }

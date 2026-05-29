@@ -29,6 +29,7 @@ export default function OnboardingStep1() {
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [category, setCategory] = useState("Lifestyle");
+  const [notificationEmail, setNotificationEmail] = useState("");
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -78,10 +79,14 @@ export default function OnboardingStep1() {
   async function handleNext() {
     if (!handle || !displayName) { setError("Please fill in all fields"); return; }
     if (!/^[a-zA-Z0-9_]+$/.test(handle)) { setError("Handle can only contain letters, numbers, and underscores"); return; }
+    if (!notificationEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notificationEmail)) {
+      setError("Please enter a valid notification email — we use it for IPO, verification and dividend updates");
+      return;
+    }
     if (!agreedToTerms) { setError("Please accept the Terms of Service and Privacy Policy to continue"); return; }
     setSaving(true); setError("");
     try {
-      const creator = await api.initCreator({ handle, displayName, category });
+      const creator = await api.initCreator({ handle, displayName, category, notificationEmail });
       localStorage.setItem("onboarding", JSON.stringify({ handle, displayName, creatorId: creator.id }));
       router.push("/creator-onboarding/step-2");
     } catch (err: any) {
@@ -91,7 +96,7 @@ export default function OnboardingStep1() {
     }
   }
 
-  const canContinue = handle && displayName && agreedToTerms && !saving;
+  const canContinue = handle && displayName && notificationEmail && agreedToTerms && !saving;
 
   return (
     <div style={{ background: "var(--bg-0)", minHeight: "100vh" }}>
@@ -189,6 +194,23 @@ export default function OnboardingStep1() {
                     ))}
                   </select>
                   <p style={{ fontSize: 10, color: "var(--ink-3)", marginTop: 6, marginLeft: 2 }}>Choose the category that best describes your content</p>
+                </div>
+
+                {/* Notification Email */}
+                <div>
+                  <label style={labelStyle}>Notification Email</label>
+                  <input
+                    type="email"
+                    value={notificationEmail}
+                    onChange={(e) => { setNotificationEmail(e.target.value); setError(""); }}
+                    placeholder="you@example.com"
+                    style={inputStyle}
+                    onFocus={(e) => { e.target.style.borderColor = "var(--lime)"; }}
+                    onBlur={(e) => { e.target.style.borderColor = "var(--line-2)"; }}
+                  />
+                  <p style={{ fontSize: 10, color: "var(--ink-3)", marginTop: 6, marginLeft: 2 }}>
+                    We notify you about verification, IPO launch, dividends & defaults. You can change this later.
+                  </p>
                 </div>
 
                 {/* Wallet */}

@@ -1,0 +1,497 @@
+"use client";
+
+// /settings — single-section Notifications page for now. Future tabs (Account,
+// Security, KYC, Linked Accounts) get added here when Phase 1 / 3 land.
+// NOTIFICATIONS-PRIVY-PLAN.md §4.3 / §4.5.
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useAuth, useNotificationSettings, useCreatorMe } from "@/lib/hooks";
+import type { NotificationEvent, NotifChannel } from "@/lib/api";
+import * as api from "@/lib/api";
+
+// ── Event metadata ───────────────────────────────────────────────────────────
+// Grouping + labels mirror backend §4.6. Default-prefs ALSO mirrored — the
+// backend resolves the same defaults; this client-side copy is purely for
+// displaying the "default" toggle state when a user hasn't customised yet.
+const CREATOR_EVENTS: { event: NotificationEvent; label: string; description: string }[] = [
+  { event: "CREATOR_REVENUE_VERIFIED", label: "Revenue Verified",     description: "When Klout confirms your declared revenue" },
+  { event: "CREATOR_READY_FOR_IPO",    label: "Ready for IPO",         description: "Once your IPO setup is complete" },
+  { event: "CREATOR_IPO_LIVE",         label: "IPO Live",              description: "When your IPO presale starts" },
+  { event: "CREATOR_LISTED",           label: "Listed",                description: "When your AMM goes live after presale" },
+  { event: "CREATOR_DIVIDEND_DUE",     label: "New Dividend Round",    description: "Quarterly heads-up — set revenue + payout" },
+  { event: "CREATOR_DEFAULT_WARNING",  label: "Default Warning",       description: "Reminder during the grace window" },
+  { event: "CREATOR_DEFAULTED",        label: "Default Recorded",      description: "If a round was missed and enforcement ran" },
+  { event: "CREATOR_VESTING_FAILED",   label: "Vesting Hiccup",        description: "If a vesting release fails (we auto-retry)" },
+];
+
+const INVESTOR_EVENTS: { event: NotificationEvent; label: string; description: string }[] = [
+  { event: "PRICE_ALERT",          label: "Price Alerts",          description: "When a price alert you set triggers" },
+  { event: "DIVIDEND_CLAIMABLE",   label: "Dividend Claimable",    description: "When a creator you hold pays a dividend" },
+  { event: "HELD_CREATOR_IPO",     label: "Held Creator IPO",      description: "When a creator you watch/hold starts an IPO" },
+  { event: "HELD_CREATOR_LISTED",  label: "Held Creator Listed",   description: "When a creator you hold becomes listed" },
+  { event: "HELD_CREATOR_DEFAULT", label: "Held Creator Default",  description: "When a creator you hold misses a dividend" },
+  { event: "PORTFOLIO_MOVE",       label: "Portfolio Moves",       description: "Bigger 24h moves in your portfolio" },
+];
+
+// Mirrors backend notificationService.DEFAULT_PREFS — keep in sync.
+const DEFAULT_PREFS: Record<NotificationEvent, Record<NotifChannel, boolean>> = {
+  CREATOR_REVENUE_VERIFIED: { email: true,  telegram: true,  inapp: true },
+  CREATOR_READY_FOR_IPO:    { email: true,  telegram: true,  inapp: true },
+  CREATOR_IPO_LIVE:         { email: true,  telegram: true,  inapp: true },
+  CREATOR_LISTED:           { email: true,  telegram: true,  inapp: true },
+  CREATOR_DIVIDEND_DUE:     { email: true,  telegram: true,  inapp: true },
+  CREATOR_DEFAULT_WARNING:  { email: true,  telegram: true,  inapp: true },
+  CREATOR_DEFAULTED:        { email: true,  telegram: true,  inapp: true },
+  CREATOR_VESTING_FAILED:   { email: true,  telegram: true,  inapp: true },
+  PRICE_ALERT:              { email: false, telegram: false, inapp: true },
+  DIVIDEND_CLAIMABLE:       { email: true,  telegram: true,  inapp: true },
+  HELD_CREATOR_IPO:         { email: false, telegram: false, inapp: true },
+  HELD_CREATOR_LISTED:      { email: false, telegram: false, inapp: true },
+  HELD_CREATOR_DEFAULT:     { email: false, telegram: false, inapp: true },
+  PORTFOLIO_MOVE:           { email: false, telegram: false, inapp: true },
+};
+
+const labelStyle: React.CSSProperties = {
+  display: "block", fontSize: 10, fontWeight: 700,
+  textTransform: "uppercase", letterSpacing: "0.12em",
+  color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 8,
+};
+
+const inputStyle: React.CSSProperties = {
+  width: "100%", background: "var(--bg-2)", border: "1px solid var(--line-2)",
+  borderRadius: 10, padding: "12px 16px", fontSize: 14,
+  color: "var(--ink-0)", outline: "none", fontFamily: "var(--font-sans)",
+  transition: "border-color 0.15s",
+};
+
+export default function SettingsPage() {
+  const { connected } = useWallet();
+  const { authenticated, login, loading: authLoading } = useAuth();
+  const { contact, loading, error, updateEmail, updatePref, refetch } = useNotificationSettings();
+  const { data: creatorMe } = useCreatorMe();
+
+  return (
+    <div style={{ background: "var(--bg-0)", minHeight: "100vh" }}>
+      <div style={{ maxWidth: 760, margin: "0 auto", padding: "40px 24px 80px" }}>
+        {/* Header */}
+        <div style={{ marginBottom: 28 }}>
+          <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 10 }}>
+            / Settings
+          </div>
+          <h1 style={{ fontSize: 36, fontWeight: 800, letterSpacing: "-0.025em", color: "var(--ink-0)", margin: 0, lineHeight: 1.1 }}>
+            Notifications
+          </h1>
+          <p style={{ color: "var(--ink-2)", fontSize: 14, marginTop: 10, marginBottom: 0 }}>
+            Choose how you want Klout to reach you for creator and investor events.
+          </p>
+        </div>
+
+        {!connected ? (
+          <div className="panel rounded-2xl" style={{ padding: "48px 32px", textAlign: "center" }}>
+            <div style={{ width: 56, height: 56, borderRadius: "50%", margin: "0 auto 16px", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(210,255,58,0.06)", border: "1px solid rgba(210,255,58,0.15)" }}>
+              <span className="material-symbols-outlined" style={{ fontSize: 26, color: "var(--lime)" }}>account_balance_wallet</span>
+            </div>
+            <p style={{ color: "var(--ink-1)", fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Connect your Solana wallet</p>
+            <p style={{ color: "var(--ink-3)", fontSize: 13 }}>Your wallet is your identity for notification settings</p>
+          </div>
+        ) : !authenticated ? (
+          <div className="panel rounded-2xl" style={{ padding: "48px 32px", textAlign: "center" }}>
+            <div style={{ width: 56, height: 56, borderRadius: "50%", margin: "0 auto 16px", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(139,92,246,0.08)", border: "1px solid rgba(139,92,246,0.2)" }}>
+              <span className="material-symbols-outlined" style={{ fontSize: 26, color: "#8B5CF6" }}>shield_lock</span>
+            </div>
+            <p style={{ color: "var(--ink-1)", fontSize: 15, fontWeight: 600, marginBottom: 16 }}>Sign a message to authenticate your wallet</p>
+            <button
+              onClick={login}
+              disabled={authLoading}
+              style={{ background: "var(--lime)", color: "#07080a", border: "none", borderRadius: 10, padding: "12px 32px", fontWeight: 800, fontSize: 14, cursor: authLoading ? "not-allowed" : "pointer", opacity: authLoading ? 0.5 : 1 }}
+            >
+              {authLoading ? "Signing…" : "Sign & Authenticate"}
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="panel rounded-2xl" style={{ padding: "32px 24px", color: "var(--ink-3)", textAlign: "center" }}>
+            Loading…
+          </div>
+        ) : error ? (
+          <div style={{ background: "rgba(255,90,106,0.08)", border: "1px solid rgba(255,90,106,0.2)", borderRadius: 10, padding: "16px 20px", color: "var(--down)" }}>
+            {error}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <EmailSection contact={contact} updateEmail={updateEmail} refetch={refetch} />
+            <TelegramSection contact={contact} refetch={refetch} />
+            <PreferencesSection
+              contact={contact}
+              updatePref={updatePref}
+              isCreator={!!creatorMe?.id}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+function SectionShell({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+  return (
+    <div className="panel rounded-2xl" style={{ overflow: "hidden" }}>
+      <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--line-1)", background: "var(--bg-2)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--lime)", boxShadow: "0 0 6px rgba(210,255,58,0.5)" }} />
+          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-0)" }}>{title}</span>
+        </div>
+        {subtitle && <p style={{ margin: "4px 0 0 14px", fontSize: 11, color: "var(--ink-3)" }}>{subtitle}</p>}
+      </div>
+      <div style={{ padding: "24px 20px" }}>{children}</div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+function EmailSection({
+  contact,
+  updateEmail,
+  refetch,
+}: {
+  contact: api.NotificationContact | null;
+  updateEmail: (email: string) => Promise<void>;
+  refetch: () => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  useEffect(() => { setDraft(contact?.email ?? ""); }, [contact?.email]);
+
+  async function save() {
+    setErr(null); setInfo(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft)) {
+      setErr("Please enter a valid email"); return;
+    }
+    setSaving(true);
+    try {
+      await updateEmail(draft.trim().toLowerCase());
+      setEditing(false);
+      setInfo("Check your inbox for a confirmation email. The link is single-use.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SectionShell title="Email" subtitle="We use this for verification, IPO, dividend and default updates.">
+      {contact?.email && !editing ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 14, color: "var(--ink-0)", fontFamily: "var(--font-mono)" }}>{contact.email}</span>
+              {contact.emailVerified ? (
+                <span style={{ background: "rgba(61,220,151,0.10)", color: "#3ddc97", border: "1px solid rgba(61,220,151,0.30)", padding: "2px 8px", borderRadius: 999, fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                  Verified
+                </span>
+              ) : (
+                <span style={{ background: "rgba(245,158,11,0.10)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.30)", padding: "2px 8px", borderRadius: 999, fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                  Pending
+                </span>
+              )}
+            </div>
+            <button
+              onClick={() => { setEditing(true); setErr(null); setInfo(null); }}
+              style={{ background: "transparent", color: "var(--ink-2)", border: "1px solid var(--line-2)", borderRadius: 8, padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+            >Change</button>
+          </div>
+          {!contact.emailVerified && (
+            <p style={{ margin: 0, fontSize: 12, color: "var(--ink-3)" }}>
+              Email isn't verified yet — click the link in the confirmation message. Until then, no event mails will be sent.
+            </p>
+          )}
+          {info && (
+            <p style={{ margin: 0, fontSize: 12, color: "#3ddc97" }}>{info}</p>
+          )}
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <label style={labelStyle}>Email address</label>
+          <input
+            type="email"
+            value={draft}
+            onChange={(e) => { setDraft(e.target.value); setErr(null); }}
+            placeholder="you@example.com"
+            style={inputStyle}
+            onFocus={(e) => { e.target.style.borderColor = "var(--lime)"; }}
+            onBlur={(e) => { e.target.style.borderColor = "var(--line-2)"; }}
+          />
+          {err && <p style={{ margin: 0, fontSize: 12, color: "var(--down)" }}>{err}</p>}
+          <div style={{ display: "flex", gap: 10 }}>
+            <button
+              onClick={save}
+              disabled={saving}
+              style={{ background: "var(--lime)", color: "#07080a", border: "none", borderRadius: 10, padding: "10px 22px", fontWeight: 800, fontSize: 13, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}
+            >
+              {saving ? "Saving…" : contact?.email ? "Update + re-verify" : "Save + send verify mail"}
+            </button>
+            {contact?.email && (
+              <button
+                onClick={() => { setEditing(false); setDraft(contact.email ?? ""); setErr(null); }}
+                style={{ background: "transparent", color: "var(--ink-2)", border: "1px solid var(--line-2)", borderRadius: 10, padding: "10px 18px", fontSize: 13, cursor: "pointer" }}
+              >Cancel</button>
+            )}
+          </div>
+        </div>
+      )}
+    </SectionShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+function TelegramSection({
+  contact,
+  refetch,
+}: {
+  contact: api.NotificationContact | null;
+  refetch: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  async function connect() {
+    setErr(null); setInfo(null); setBusy(true);
+    try {
+      const { url, alreadyLinked } = await api.getTelegramLink();
+      // Race-case: another tab/session linked it since the page loaded. Pull the
+      // fresh state so the UI flips to the "Linked" pill instead of silently no-op'ing.
+      if (alreadyLinked) {
+        setInfo("Telegram is already linked — refreshing…");
+        await refetch();
+        return;
+      }
+      if (url) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        setInfo("Open the Klout bot in Telegram, press Start, then come back.");
+      } else {
+        setErr("Telegram bot isn't configured yet. Coming in Phase 2.");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // Backend returns 503 when TELEGRAM_BOT_USERNAME isn't set — that's expected in Phase 0.
+      setErr(/503|not configured/i.test(msg) ? "Telegram support is coming soon (Phase 2)." : msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SectionShell title="Telegram" subtitle="Get the same notifications as a chat message. Optional.">
+      {contact?.telegramLinked ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ background: "rgba(61,220,151,0.10)", color: "#3ddc97", border: "1px solid rgba(61,220,151,0.30)", padding: "2px 8px", borderRadius: 999, fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+            Linked
+          </span>
+          <span style={{ fontSize: 13, color: "var(--ink-2)" }}>Your Klout bot is connected.</span>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <button
+            onClick={connect}
+            disabled={busy}
+            style={{
+              alignSelf: "flex-start",
+              background: "transparent",
+              color: "var(--ink-1)",
+              border: "1px solid var(--line-2)",
+              borderRadius: 10, padding: "10px 18px", fontSize: 13, fontWeight: 600,
+              cursor: busy ? "not-allowed" : "pointer", opacity: busy ? 0.6 : 1,
+            }}
+          >
+            {busy ? "Loading…" : "Connect Telegram →"}
+          </button>
+          {info && <p style={{ margin: 0, fontSize: 12, color: "#3ddc97" }}>{info}</p>}
+          {err && <p style={{ margin: 0, fontSize: 12, color: "var(--ink-3)" }}>{err}</p>}
+        </div>
+      )}
+    </SectionShell>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+function PreferencesSection({
+  contact,
+  updatePref,
+  isCreator,
+}: {
+  contact: api.NotificationContact | null;
+  updatePref: (event: NotificationEvent, channel: NotifChannel, enabled: boolean) => Promise<void>;
+  isCreator: boolean;
+}) {
+  // Currently we only expose Email and Telegram toggles in the UI.
+  // In-app stays on by default (and is the most lightweight channel); exposing
+  // it as a toggle would just confuse users — the only way to silence in-app is
+  // to close the browser, which is implicit. Skip it from the grid.
+  const visibleChannels: { key: NotifChannel; label: string }[] = useMemo(() => [
+    { key: "email",    label: "Email" },
+    { key: "telegram", label: "Telegram" },
+  ], []);
+
+  const resolved = (event: NotificationEvent, channel: NotifChannel): boolean => {
+    const userPref = contact?.prefs?.[event]?.[channel];
+    return typeof userPref === "boolean" ? userPref : DEFAULT_PREFS[event][channel];
+  };
+
+  return (
+    <SectionShell title="Preferences" subtitle="Per event — defaults make sense for most people.">
+      {isCreator && (
+        <PrefsGroup
+          title="Creator events"
+          rows={CREATOR_EVENTS}
+          channels={visibleChannels}
+          resolved={resolved}
+          updatePref={updatePref}
+          telegramLinked={!!contact?.telegramLinked}
+          emailVerified={!!contact?.emailVerified}
+        />
+      )}
+      <div style={{ height: isCreator ? 24 : 0 }} />
+      <PrefsGroup
+        title="Investor events"
+        rows={INVESTOR_EVENTS}
+        channels={visibleChannels}
+        resolved={resolved}
+        updatePref={updatePref}
+        telegramLinked={!!contact?.telegramLinked}
+        emailVerified={!!contact?.emailVerified}
+      />
+      {!isCreator && (
+        <p style={{ margin: "16px 0 0", fontSize: 11, color: "var(--ink-3)" }}>
+          Creator events appear here once you finish creator onboarding.
+        </p>
+      )}
+    </SectionShell>
+  );
+}
+
+function PrefsGroup({
+  title,
+  rows,
+  channels,
+  resolved,
+  updatePref,
+  telegramLinked,
+  emailVerified,
+}: {
+  title: string;
+  rows: { event: NotificationEvent; label: string; description: string }[];
+  channels: { key: NotifChannel; label: string }[];
+  resolved: (e: NotificationEvent, c: NotifChannel) => boolean;
+  updatePref: (e: NotificationEvent, c: NotifChannel, enabled: boolean) => Promise<void>;
+  telegramLinked: boolean;
+  emailVerified: boolean;
+}) {
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+
+  async function toggle(event: NotificationEvent, channel: NotifChannel, next: boolean) {
+    const key = `${event}:${channel}`;
+    setPendingKey(key);
+    try { await updatePref(event, channel, next); }
+    catch { /* hook reverts optimistic update */ }
+    finally { setPendingKey(null); }
+  }
+
+  return (
+    <div>
+      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 10 }}>
+        {title}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {/* Column headers */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 80px 80px", gap: 12, padding: "4px 0", fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+          <span></span>
+          {channels.map((c) => <span key={c.key} style={{ textAlign: "center" }}>{c.label}</span>)}
+        </div>
+        {rows.map((row) => (
+          <div
+            key={row.event}
+            style={{ display: "grid", gridTemplateColumns: "1fr 80px 80px", gap: 12, alignItems: "center", padding: "10px 0", borderTop: "1px solid var(--line-1)" }}
+          >
+            <div>
+              <div style={{ fontSize: 13, color: "var(--ink-0)", fontWeight: 600 }}>{row.label}</div>
+              <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 2 }}>{row.description}</div>
+            </div>
+            {channels.map((c) => {
+              const value = resolved(row.event, c.key);
+              const key = `${row.event}:${c.key}`;
+              const isPending = pendingKey === key;
+              // Channel-level "disabled" hint: if telegram isn't linked or email isn't verified,
+              // the toggle is still functional (saves the pref for later) but visually muted.
+              const channelReady =
+                c.key === "telegram" ? telegramLinked :
+                c.key === "email"    ? emailVerified  : true;
+              const labelText = `${value ? "Disable" : "Enable"} ${c.label} notifications for ${row.label}`;
+              return (
+                <div key={c.key} style={{ display: "flex", justifyContent: "center" }}>
+                  <Toggle
+                    on={value}
+                    pending={isPending}
+                    muted={!channelReady}
+                    label={labelText}
+                    onChange={(next) => toggle(row.event, c.key, next)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Toggle({
+  on,
+  pending,
+  muted,
+  label,
+  onChange,
+}: {
+  on: boolean;
+  pending: boolean;
+  muted: boolean;
+  label: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => !pending && onChange(!on)}
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      style={{
+        position: "relative",
+        width: 38, height: 22, borderRadius: 999,
+        background: on ? (muted ? "rgba(210,255,58,0.30)" : "var(--lime)") : "var(--bg-3)",
+        border: "1px solid " + (on ? (muted ? "rgba(210,255,58,0.40)" : "var(--lime)") : "var(--line-2)"),
+        cursor: pending ? "wait" : "pointer",
+        transition: "all 0.15s",
+        padding: 0,
+        opacity: muted ? 0.7 : 1,
+      }}
+    >
+      <span
+        style={{
+          position: "absolute", top: 2, left: on ? 18 : 2,
+          width: 16, height: 16, borderRadius: "50%",
+          background: on ? "#07080a" : "var(--ink-2)",
+          transition: "left 0.15s",
+        }}
+      />
+    </button>
+  );
+}

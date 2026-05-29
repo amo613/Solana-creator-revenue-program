@@ -7,6 +7,7 @@ import { connection, programIds } from "../config/solana";
 import { buildClaimInstruction, buildFundDistributorInstruction, releaseVestingTranche, releaseCreatorFunds, WSOL_MINT } from "../services/solanaService";
 import { triggerSnapshot } from "../jobs/snapshotJob";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
+import { notifyMany } from "../services/notificationService";
 
 function isValidDateString(s: string): boolean {
   const d = new Date(s);
@@ -619,6 +620,28 @@ export async function dividendRoutes(app: FastifyInstance) {
             revenueUsdc: revenueUsdc.toFixed(2),
           },
         }).catch(() => { });
+
+        // Notify holders that their share of the dividend is claimable. Claims
+        // exist from snapshot time (see snapshotJob upsert), so they're already
+        // in the DB by the time we hit FUNDED. Fire-and-forget, batched in 50s.
+        prisma.dividendClaim
+          .findMany({
+            where: { roundId: updated.id },
+            select: { holderWallet: true },
+          })
+          .then((claims) => {
+            const wallets = claims.map((c) => c.holderWallet);
+            return notifyMany(wallets, "DIVIDEND_CLAIMABLE", () => ({
+              dedupeKey: `divclaim:${updated.id}`,
+              payload: {
+                handle: updated.creator.handle,
+                displayName: updated.creator.displayName,
+                quarter: updated.quarter,
+                year: updated.year,
+              },
+            }));
+          })
+          .catch((err) => logger.error({ err, roundId: updated.id }, "[Dividends] DIVIDEND_CLAIMABLE fan-out failed"));
       }
 
       return { success: true, round: updated };

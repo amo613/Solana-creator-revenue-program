@@ -15,6 +15,7 @@ import {
   burnVestingTranche,
   WSOL_MINT,
 } from "../services/solanaService";
+import { notify } from "../services/notificationService";
 
 const QUEUE_NAME = "dividend-default";
 const GRACE_DAYS = Number(process.env.DIVIDEND_DEFAULT_GRACE_DAYS ?? "10");
@@ -195,6 +196,16 @@ async function processOneDefault(roundId: string): Promise<void> {
     data: { consecutiveDefaults: newConsecutive, lastDefaultAt: new Date(), dividendStreak: 0 },
   });
 
+  notify(creator.walletAddress, "CREATOR_DEFAULTED", {
+    dedupeKey: `default:${round.id}`,
+    payload: {
+      handle: creator.handle,
+      displayName: creator.displayName,
+      quarter: round.quarter,
+      year: round.year,
+    },
+  }).catch(() => {});
+
   logger.info(
     "[DividendDefault] Defaulted %s Q%d %d — payout=%s lamports, fullBurn=%s, consecutive=%d",
     creator.handle,
@@ -204,6 +215,52 @@ async function processOneDefault(roundId: string): Promise<void> {
     fullBurn,
     newConsecutive
   );
+}
+
+/**
+ * Send a "you're drifting into default" warning to creators whose round is past
+ * periodEnd but still INSIDE the grace window (i.e. not yet eligible for the
+ * actual default sweep). DB-only check — does NOT consult on-chain escrow, so it
+ * can overshoot for creators with zero enforceable escrow (NOTIFICATIONS-PRIVY-
+ * PLAN.md §4.4 note + KNOWN-ISSUES TECH DEBT "Default-burn never fires" entry).
+ * Sent anyway — copy is a soft reminder, not a binding promise. Idempotent via
+ * NotificationLog (dedupeKey = round.id → exactly one warning per round).
+ */
+async function notifyDefaultWarnings(): Promise<void> {
+  const now = new Date();
+  const graceCutoff = new Date(now.getTime() - GRACE_DAYS * 24 * 60 * 60 * 1000);
+  // periodEnd in [graceCutoff, now]  ⇔  round is past its quarter but still in the grace window.
+  const rounds = await prisma.dividendRound.findMany({
+    where: {
+      status: { in: ["PENDING", "SNAPSHOT_DONE", "VERIFIED"] },
+      periodEnd: { lt: now, gte: graceCutoff },
+      creator: {
+        status: "LISTED",
+        marketProgramVersion: "v2",
+        hasVesting: true,
+        tokenMint: { not: null },
+      },
+    },
+    select: {
+      id: true,
+      quarter: true,
+      year: true,
+      creator: { select: { walletAddress: true, handle: true, displayName: true } },
+    },
+  });
+  if (rounds.length === 0) return;
+  for (const r of rounds) {
+    notify(r.creator.walletAddress, "CREATOR_DEFAULT_WARNING", {
+      dedupeKey: `defaultwarn:${r.id}`,
+      payload: {
+        handle: r.creator.handle,
+        displayName: r.creator.displayName,
+        quarter: r.quarter,
+        year: r.year,
+        graceDays: GRACE_DAYS,
+      },
+    }).catch(() => {});
+  }
 }
 
 /**
@@ -273,6 +330,8 @@ export const dividendDefaultWorker = new Worker(
     }
     // Retry burns that failed on a prior default (enforcement must land eventually).
     await retryFailedBurns();
+    // Send grace-window warning mails to creators drifting toward default.
+    await notifyDefaultWarnings();
   },
   { connection: redisConnectionOpts, concurrency: 1 }
 );

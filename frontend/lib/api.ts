@@ -210,6 +210,7 @@ export async function initCreator(data: {
   handle: string;
   displayName: string;
   category?: string;
+  notificationEmail?: string;
 }) {
   return fetchAPI<Creator>("/api/creators/init", {
     method: "POST",
@@ -1021,6 +1022,52 @@ export async function getBundles() {
 
 export async function getBundle(slug: string) {
   return fetchAPI<{ bundle: BundleDetail }>(`/api/bundles/${encodeURIComponent(slug)}`);
+}
+
+// ── Notifications (NOTIFICATIONS-PRIVY-PLAN §4.3 / Settings UI) ─────────────
+export type NotificationEvent =
+  | "CREATOR_REVENUE_VERIFIED" | "CREATOR_READY_FOR_IPO" | "CREATOR_IPO_LIVE"
+  | "CREATOR_LISTED" | "CREATOR_DIVIDEND_DUE" | "CREATOR_DEFAULT_WARNING"
+  | "CREATOR_DEFAULTED" | "CREATOR_VESTING_FAILED"
+  | "PRICE_ALERT" | "DIVIDEND_CLAIMABLE" | "HELD_CREATOR_IPO"
+  | "HELD_CREATOR_LISTED" | "HELD_CREATOR_DEFAULT" | "PORTFOLIO_MOVE";
+
+export type NotifChannel = "email" | "telegram" | "inapp";
+
+export interface NotificationContact {
+  walletAddress: string;
+  email: string | null;
+  emailVerified: boolean;
+  telegramLinked: boolean;
+  privyDid: string | null;
+  prefs: Partial<Record<NotificationEvent, Partial<Record<NotifChannel, boolean>>>>;
+  kycStatus: string | null;
+  kycVerifiedName: string | null;
+  kycVerifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function getNotificationMe() {
+  return fetchAPI<{ contact: NotificationContact | null }>("/api/notifications/me");
+}
+
+export async function saveNotificationContact(data: { email?: string; privyDid?: string }) {
+  return fetchAPI<{ success: boolean; contact: NotificationContact }>("/api/notifications/contact", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function setNotificationPref(event: NotificationEvent, channel: NotifChannel, enabled: boolean) {
+  return fetchAPI<{ success: boolean; contact: NotificationContact }>("/api/notifications/prefs", {
+    method: "POST",
+    body: JSON.stringify({ event, channel, enabled }),
+  });
+}
+
+export async function getTelegramLink() {
+  return fetchAPI<{ url: string | null; alreadyLinked: boolean }>("/api/notifications/telegram-link");
 }
 
 export { API_BASE, getCsrfToken };

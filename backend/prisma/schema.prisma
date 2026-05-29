@@ -459,3 +459,48 @@ enum ReferralEarningStatus {
   CLAIMED
   FAILED
 }
+
+// ── Notifications (NOTIFICATIONS-PRIVY-PLAN.md §3) ────────────────────────────
+// Identity stays the wallet (no User model). NotificationContact attaches
+// contact channels + per-event preferences to a wallet. NotificationLog
+// enforces per-(wallet,event,channel,dedupeKey) idempotency so periodic
+// jobs (ipoMonitor 30s, dividendDefault 6h, vestingRetry 30min) can't
+// double-send. Phase 3 fields (kyc*) populated by MoonPay/Privy on mainnet.
+
+model NotificationContact {
+  id                String    @id @default(cuid())
+  walletAddress     String    @unique
+  email             String?
+  emailVerified     Boolean   @default(false)
+  emailVerifyToken  String?   @unique
+  telegramChatId    String?   @unique
+  telegramLinkToken String?   @unique
+  privyDid          String?   @unique
+  // Per-event channel toggles, e.g. { "PRICE_ALERT": { "email": true, "telegram": false, "inapp": true }, ... }
+  // Empty object = use defaults from notificationService.resolvePrefs().
+  prefs             Json      @default("{}")
+  // Phase 3 (mainnet) — populated by MoonPay/Privy KYC; null otherwise.
+  kycStatus         String?
+  kycProvider       String?
+  kycVerifiedName   String?
+  kycVerifiedAt     DateTime?
+  // Single token covers all-channels unsubscribe (per-event off goes via prefs).
+  unsubscribeToken  String    @unique @default(cuid())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@index([privyDid])
+  @@index([telegramChatId])
+}
+
+model NotificationLog {
+  id            String   @id @default(cuid())
+  walletAddress String
+  event         String   // NotificationEvent (TS union, see notificationService.ts)
+  channel       String   // "email" | "telegram" | "inapp"
+  dedupeKey     String   // e.g. "verify:<creatorId>", "alert:<alertId>", "vestfail:<creatorId>:<YYYY-MM-DD>"
+  sentAt        DateTime @default(now())
+
+  @@unique([walletAddress, event, channel, dedupeKey])
+  @@index([walletAddress, sentAt])
+}

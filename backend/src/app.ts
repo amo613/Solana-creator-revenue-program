@@ -25,6 +25,7 @@ import { bundleRoutes } from "./routes/bundles";
 import { valuationRoutes } from "./routes/valuation";
 import { platformRoutes } from "./routes/platform";
 import { liquidityRoutes } from "./routes/liquidity";
+import { notificationRoutes } from "./routes/notifications";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -142,6 +143,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(platformRoutes, { prefix: "/api/platform" });
   await app.register(liquidityRoutes, { prefix: "/api/liquidity" });
   await app.register(referralRoutes, { prefix: "/api/referrals" });
+  await app.register(notificationRoutes, { prefix: "/api/notifications" });
 
   return app;
 }

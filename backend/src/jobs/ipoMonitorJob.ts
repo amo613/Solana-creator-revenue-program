@@ -5,6 +5,7 @@ import { getProvider } from "../config/solana";
 import { getCreatorMarketProgram, getCreatorMarketV2Program, endPresaleAndActivateAmmV2 } from "../services/solanaService";
 import { runMigrateToRaydium, splitLpTokens } from "../services/raydiumMigration";
 import { maybeCreateReferralEarning } from "../services/referralService";
+import { notify } from "../services/notificationService";
 
 const IPO_MONITOR_INTERVAL_MS = 30_000;
 
@@ -327,6 +328,11 @@ async function checkAndEndIposOnce(): Promise<void> {
             },
           });
           logger.info("[IpoMonitor] V2 creator %s → LISTED", creator.id);
+
+          notify(creator.walletAddress, "CREATOR_LISTED", {
+            dedupeKey: `listed:${creator.id}`,
+            payload: { handle: creator.handle, displayName: creator.displayName },
+          }).catch(() => {});
 
           // Referral: create the CLAIMABLE earning if this creator was referred.
           // Non-fatal — never block the LISTED transition. presaleSolRaised is the raw

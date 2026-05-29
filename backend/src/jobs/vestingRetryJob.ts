@@ -2,6 +2,7 @@ import { Queue, Worker } from "bullmq";
 import { redisConnectionOpts } from "../config/redis";
 import prisma from "../config/database";
 import { releaseVestingTranche, releaseCreatorFunds } from "../services/solanaService";
+import { notify } from "../services/notificationService";
 import logger from "../config/logger";
 
 const QUEUE_NAME = "vesting-retry";
@@ -55,6 +56,12 @@ export const vestingRetryWorker = new Worker(
           logger.info({ creatorId: creator.id }, "[VestingRetry] Vesting release succeeded");
         } catch (err) {
           logger.error({ err, creatorId: creator.id }, "[VestingRetry] Vesting release still failing");
+          // Date-bucket dedupeKey → max 1 mail/day per creator (NOTIFICATIONS-PRIVY-PLAN.md §4.4)
+          const day = new Date().toISOString().slice(0, 10);
+          notify(creator.walletAddress, "CREATOR_VESTING_FAILED", {
+            dedupeKey: `vestfail:${creator.id}:${day}`,
+            payload: { handle: creator.handle, displayName: creator.displayName },
+          }).catch(() => {});
         }
       }
 

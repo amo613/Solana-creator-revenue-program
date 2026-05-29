@@ -11,6 +11,7 @@ import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
+import { notify, attachNotificationEmail } from "../services/notificationService";
 import axios from "axios";
 
 // TODO: Change the values before mainnet launch
@@ -377,13 +378,16 @@ export async function creatorRoutes(app: FastifyInstance) {
           handle: { type: "string", minLength: 1, maxLength: 50, pattern: "^[a-zA-Z0-9_]+$" },
           displayName: { type: "string", minLength: 1, maxLength: 100 },
           category: { type: "string", maxLength: 50 },
+          notificationEmail: { type: "string", format: "email", maxLength: 255 },
         },
       },
     },
   }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
     const wallet = req.wallet!;
-    const { handle, displayName, category } = request.body;
+    const { handle, displayName, category, notificationEmail } = request.body as {
+      handle: string; displayName: string; category?: string; notificationEmail?: string;
+    };
 
     if (!handle || !displayName) {
       return reply.code(400).send({ error: "Missing required fields" });
@@ -394,7 +398,11 @@ export async function creatorRoutes(app: FastifyInstance) {
     });
 
     if (existing) {
-      // Return existing creator so they can resume onboarding
+      if (notificationEmail) {
+        await attachNotificationEmail(wallet, notificationEmail).catch((err) =>
+          logger.warn({ err, wallet }, "[Creators] notification contact upsert failed on resume")
+        );
+      }
       return existing;
     }
 
@@ -407,6 +415,12 @@ export async function creatorRoutes(app: FastifyInstance) {
         ...(category ? { category } : {}),
       },
     });
+
+    if (notificationEmail) {
+      await attachNotificationEmail(wallet, notificationEmail).catch((err) =>
+        logger.warn({ err, wallet }, "[Creators] notification contact upsert failed at init")
+      );
+    }
 
     return creator;
   });
@@ -1108,6 +1122,11 @@ export async function creatorRoutes(app: FastifyInstance) {
             status: "VERIFIED_READY_FOR_IPO",
           },
         });
+
+        notify(updated.walletAddress, "CREATOR_READY_FOR_IPO", {
+          dedupeKey: `ready:${updated.id}`,
+          payload: { handle: updated.handle, displayName: updated.displayName },
+        }).catch(() => {});
 
         return { success: true, valuation, creator: updated };
       } catch (err: any) {
