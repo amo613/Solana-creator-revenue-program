@@ -21,7 +21,6 @@
 // throws WalletAccountError before Privy is ready). The embedded reconnect lives in
 // PrivyWalletStandardBridge. We never auth a wallet other than the intended one on a
 // fresh login.
-ha
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { usePrivy, useLogin } from "@privy-io/react-auth";
