@@ -6,14 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
-import dynamic from "next/dynamic";
-import { useCreatorMe, usePortfolioValue } from "@/lib/hooks";
+import { usePrivy } from "@privy-io/react-auth";
+import { useAuth, useCreatorMe, usePortfolioValue } from "@/lib/hooks";
 import SearchField from "@/components/SearchField";
-
-const WalletMultiButton = dynamic(
-  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
-  { ssr: false }
-);
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 
@@ -30,8 +25,10 @@ const NAV_LINKS: NavItem[] = [
 export default function TopNav() {
   const pathname  = usePathname();
   const router    = useRouter();
-  const { publicKey }    = useWallet();
+  const { publicKey, disconnect } = useWallet();
   const { connection }   = useConnection();
+  const { ready: privyReady, authenticated: privyAuthed, login: privyLogin, logout: privyLogout } = usePrivy();
+  const { logout: backendLogout } = useAuth();
   const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
   const { totalSol } = usePortfolioValue();
   const [balance, setBalance] = useState<number | null>(null);
@@ -57,6 +54,16 @@ export default function TopNav() {
     router.push(`/creator-onboarding/step-${step}`);
     setMobileOpen(false);
   }, [creatorMe, router]);
+
+  /* Full sign-out across all three layers. The button used to call only
+     privyLogout(), leaving a half-state: Privy out, but wallet still connected
+     and the backend JWT still live. Privy goes first so privyAuthed flips false
+     and PrivyAuthBridge won't try to re-connect the wallet we're dropping. */
+  const handleLogout = useCallback(async () => {
+    try { await privyLogout(); } catch {}
+    try { await disconnect(); } catch {}     // wallet-adapter (also triggers useAuth auto-logout)
+    try { await backendLogout(); } catch {}  // clear backend JWT/CSRF cookie
+  }, [privyLogout, disconnect, backendLogout]);
 
   /* Dynamic links (admin + creator onboarding) */
   const extraLinks = useMemo(() => {
@@ -211,7 +218,55 @@ export default function TopNav() {
           </span>
         )}
 
-        <WalletMultiButton />
+        {/* Connected wallet address chip (replaces the old WalletMultiButton readout) */}
+        {publicKey && (
+          <span
+            className="hidden sm:flex items-center px-2.5 py-1.5 rounded-lg text-[12px] font-mono"
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.10)",
+              color: "rgba(255,255,255,0.55)",
+            }}
+            title={publicKey.toBase58()}
+          >
+            {publicKey.toBase58().slice(0, 4)}…{publicKey.toBase58().slice(-4)}
+          </span>
+        )}
+
+        {/* Privy is the single login surface (WalletMultiButton removed). Always show
+            an escape: Logout whenever ANYTHING is connected/authed (Privy session OR a
+            wallet-adapter wallet that autoConnect restored independently of Privy —
+            otherwise that split-brain state leaves the user with no button at all).
+            Log in only when truly nothing is connected. */}
+        {privyReady && (privyAuthed || publicKey) ? (
+          <button
+            onClick={handleLogout}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition-all hover:opacity-90"
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.10)",
+              color: "rgba(255,255,255,0.6)",
+            }}
+            title="Log out — Privy session, wallet & backend"
+          >
+            <span className="material-symbols-outlined text-[14px]">logout</span>
+            Logout
+          </button>
+        ) : privyReady && !publicKey ? (
+          <button
+            onClick={privyLogin}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition-all hover:opacity-90"
+            style={{
+              background: "rgba(139,92,246,0.10)",
+              border: "1px solid rgba(139,92,246,0.30)",
+              color: "#a78bfa",
+            }}
+            title="Log in or sign up — email, social or an external wallet"
+          >
+            <span className="material-symbols-outlined text-[14px]">login</span>
+            Log in
+          </button>
+        ) : null}
 
         {/* Mobile hamburger */}
         <button

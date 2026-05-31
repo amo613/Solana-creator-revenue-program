@@ -56,6 +56,22 @@ export function useAuth() {
     prevPublicKeyRef.current = currentKey;
   }, [publicKey]);
 
+  // Cross-instance sync: useAuth holds local state per consumer (no shared
+  // context). When one instance changes the session — the Privy auto-login
+  // bridge (PrivyAuthBridge) or a "Sign & Authenticate" button on another page —
+  // re-check getMe here so every mounted consumer reflects the shared backend
+  // cookie instead of being stuck on a stale "not authenticated".
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const recheck = () => {
+      if (connected && publicKey) {
+        api.getMe().then(() => setAuthenticated(true)).catch(() => setAuthenticated(false));
+      }
+    };
+    window.addEventListener("klout:auth-changed", recheck);
+    return () => window.removeEventListener("klout:auth-changed", recheck);
+  }, [connected, publicKey]);
+
   const login = useCallback(async () => {
     if (!publicKey || !signMessage) return;
     setLoading(true);
@@ -67,6 +83,7 @@ export function useAuth() {
       await api.verifySignature(publicKey.toBase58(), Array.from(sig));
       setAuthenticated(true);
       flushPendingReferral(); // bind the referral the moment auth succeeds
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("klout:auth-changed"));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("Auth failed:", msg);
@@ -83,6 +100,7 @@ export function useAuth() {
       console.error("Logout request failed:", err);
     }
     setAuthenticated(false);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("klout:auth-changed"));
   }, []);
 
   return { authenticated, login, logout: logoutFn, loading, error };
@@ -919,14 +937,28 @@ export function useCreatorEarnings(creatorExists: boolean) {
   const [data, setData] = useState<CreatorEarnings | null>(null);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!connected || !creatorExists) { setData(null); return; }
     setLoading(true);
     api.fetchAPI<CreatorEarnings>("/api/creators/earnings")
       .then(setData)
-      .catch(() => setData(null))
+      // Don't wipe on error: /earnings needs the backend JWT, which lands AFTER the
+      // wallet connects. A 401 here just means "not authed yet" — keep what we have
+      // and let the klout:auth-changed listener refetch once the JWT is issued.
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, [connected, creatorExists]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Refetch when the backend session changes (the signature challenge completes after
+  // connect, so the connect-time fetch above can 401).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onAuthChanged = () => load();
+    window.addEventListener("klout:auth-changed", onAuthChanged);
+    return () => window.removeEventListener("klout:auth-changed", onAuthChanged);
+  }, [load]);
 
   return { data, loading };
 }

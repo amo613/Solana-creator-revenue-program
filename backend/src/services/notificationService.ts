@@ -147,12 +147,19 @@ export async function notify(
           await sendEventMail(contact.email, event, opts.payload, unsubscribeUrl);
         } catch (err) {
           logger.error({ err, wallet, event, dedupeKey: opts.dedupeKey }, "[Notify] email send failed");
-          // Rollback the log row so a retry can re-attempt. Swallow the rollback error.
+          // Rollback the log row so a retry can re-attempt. If the rollback ITSELF
+          // fails, the dedupe row survives and this notification is permanently
+          // suppressed (never retried) — so surface it loudly instead of swallowing.
           await prisma.notificationLog
             .deleteMany({
               where: { walletAddress: wallet, event, channel: "email", dedupeKey: opts.dedupeKey },
             })
-            .catch(() => {});
+            .catch((rbErr) =>
+              logger.error(
+                { rbErr, wallet, event, dedupeKey: opts.dedupeKey },
+                "[Notify] log rollback failed after email error — event now permanently deduped (will NOT retry)"
+              )
+            );
         }
       }
     }
@@ -223,7 +230,11 @@ export async function attachNotificationEmail(
     const existing = await prisma.notificationContact.findUnique({
       where: { walletAddress: wallet },
     });
-    if (existing?.email === email && existing.emailVerified) return; // unchanged + already verified
+    // Skip if already verified, OR if this email belongs to a linked Privy identity
+    // (Privy already OTP-verified it). The privyDid clause guards the race where the
+    // privy-link write hasn't flipped emailVerified yet when onboarding /init runs —
+    // otherwise a Privy user gets a redundant "confirm your email" mail.
+    if (existing?.email === email && (existing.emailVerified || !!existing.privyDid)) return;
 
     // alreadyVerified=true (Privy path): trust the upstream, no token, no mail.
     // alreadyVerified=false (manual path): generate a single-use verify token + send mail.

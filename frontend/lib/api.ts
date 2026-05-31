@@ -45,7 +45,9 @@ export async function fetchAPI<T>(
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(error.error || `API error: ${res.status}`);
+    const err = new Error(error.error || `API error: ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
 
   return res.json();
@@ -278,8 +280,12 @@ export async function saveAvatarUrl(avatarUrl: string) {
 export async function getCreatorMe(): Promise<Creator | null> {
   try {
     return await fetchAPI<Creator>("/api/creators/me");
-  } catch {
-    return null;
+  } catch (e) {
+    // 404 = authenticated but not a creator → a real "no creator" answer.
+    // 401/403 (JWT not issued yet) or network → rethrow, so the caller keeps its
+    // cached value and retries once auth lands instead of falsely wiping to "not a creator".
+    if ((e as { status?: number })?.status === 404) return null;
+    throw e;
   }
 }
 
@@ -1068,6 +1074,15 @@ export async function setNotificationPref(event: NotificationEvent, channel: Not
 
 export async function getTelegramLink() {
   return fetchAPI<{ url: string | null; alreadyLinked: boolean }>("/api/notifications/telegram-link");
+}
+
+// Phase 1 — sync the Privy identity token's linked accounts (privyDid + verified email)
+// onto the wallet-keyed NotificationContact. Backend verifies the token via JWKS.
+export async function linkPrivyContact(identityToken: string) {
+  return fetchAPI<{ success: boolean; contact: NotificationContact | null }>("/api/notifications/privy-link", {
+    method: "POST",
+    body: JSON.stringify({ identityToken }),
+  });
 }
 
 export { API_BASE, getCsrfToken };

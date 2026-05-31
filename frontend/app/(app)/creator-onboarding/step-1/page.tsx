@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { usePrivy } from "@privy-io/react-auth";
 import { useAuth } from "@/lib/hooks";
 import * as api from "@/lib/api";
 import OnboardingProgressBar from "@/components/OnboardingProgressBar";
@@ -25,6 +26,7 @@ const CATEGORIES = ["Gaming","Finance","Lifestyle","Fitness","Music","Education"
 export default function OnboardingStep1() {
   const router = useRouter();
   const { publicKey, connected } = useWallet();
+  const { user: privyUser } = usePrivy();
   const { authenticated, login, loading: authLoading } = useAuth();
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -62,6 +64,19 @@ export default function OnboardingStep1() {
       }
     })();
   }, [authenticated]);
+
+  // Prefill the notification email from the Privy login (email or linked Google)
+  // so a Privy user doesn't retype what we already have verified. Fills an empty
+  // field once — never clobbers what the user typed.
+  const prefilledEmail = useRef(false);
+  useEffect(() => {
+    if (prefilledEmail.current) return;
+    const privyEmail = privyUser?.email?.address ?? privyUser?.google?.email ?? null;
+    if (privyEmail && !notificationEmail) {
+      setNotificationEmail(privyEmail);
+      prefilledEmail.current = true;
+    }
+  }, [privyUser, notificationEmail]);
 
   async function submitManualRef() {
     const code = refInput.trim().toUpperCase();

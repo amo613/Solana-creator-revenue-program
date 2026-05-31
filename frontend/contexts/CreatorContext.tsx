@@ -55,11 +55,13 @@ export function CreatorProvider({ children }: { children: ReactNode }) {
     }
     setLoading(true);
     try {
-      const creator = await api.getCreatorMe();
+      const creator = await api.getCreatorMe(); // 404 → null (real "no creator"); 401 → throws
       setCreatorMe(creator);
       writeCache(publicKey, creator);
     } catch {
-      // keep cached value on network error so nav stays visible
+      // Not authenticated yet (401) or a network blip — keep the cached value, DON'T
+      // wipe to null. The klout:auth-changed listener below re-runs this once the
+      // backend JWT lands, so the creator data appears without a page reload.
     } finally {
       setLoading(false);
     }
@@ -76,6 +78,17 @@ export function CreatorProvider({ children }: { children: ReactNode }) {
     if (cached) setCreatorMe(cached);
     refetch();
   }, [connected, publicKey, refetch]);
+
+  // The backend JWT is issued by the signature challenge, which completes AFTER the
+  // wallet connects — so the connect-time refetch above can 401. useAuth dispatches
+  // "klout:auth-changed" whenever the session changes; re-fetch then so the creator
+  // dashboard/nav reflect reality without needing a page reload.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onAuthChanged = () => { refetch(); };
+    window.addEventListener("klout:auth-changed", onAuthChanged);
+    return () => window.removeEventListener("klout:auth-changed", onAuthChanged);
+  }, [refetch]);
 
   return (
     <CreatorContext.Provider value={{ creatorMe, loading, refetch }}>

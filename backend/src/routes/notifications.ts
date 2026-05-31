@@ -11,6 +11,8 @@ import prisma from "../config/database";
 import logger from "../config/logger";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { sendVerifyMail, NotificationEvent } from "../services/resendMailerService";
+import { attachNotificationEmail } from "../services/notificationService";
+import { extractContactFromIdentityToken } from "../services/privyService";
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
 const BACKEND_PUBLIC_URL =
@@ -242,6 +244,67 @@ export async function notificationRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const ok = await applyUnsubscribe(request.params.token, request.query.event);
       return reply.code(ok ? 200 : 404).send({ ok });
+    }
+  );
+
+  // ── POST /api/notifications/privy-link ──────────────────────────────────
+  // Body: { identityToken: string }
+  // Called from the frontend after a Privy login completes. Verifies the
+  // identity token server-side, then attaches privyDid + the verified email
+  // (alreadyVerified=true → no second verify mail) to the wallet-keyed
+  // NotificationContact. Idempotent: re-calling with the same data is a no-op.
+  // See NOTIFICATIONS-PRIVY-PLAN.md §5.3.
+  app.post<{ Body: { identityToken: string } }>(
+    "/privy-link",
+    {
+      preHandler: [requireWalletAuth],
+      schema: {
+        body: {
+          type: "object",
+          required: ["identityToken"],
+          properties: {
+            identityToken: { type: "string", minLength: 1 },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    async (request: AuthenticatedRequest & { body: any }, reply) => {
+      const wallet = request.wallet!;
+      const { identityToken } = request.body;
+
+      let info;
+      try {
+        info = await extractContactFromIdentityToken(identityToken);
+      } catch (err) {
+        logger.warn({ err, wallet }, "[Notifications] privy-link: identity token verify failed");
+        return reply.code(401).send({ error: "Invalid Privy identity token" });
+      }
+
+      // Attach email as already-verified (Privy did OTP for us). No-op if unchanged + already verified.
+      if (info.email) {
+        await attachNotificationEmail(wallet, info.email, { alreadyVerified: true });
+      }
+
+      // Upsert privyDid (and any incoming email even without privyDid — but we don't reset emailVerified here).
+      // If another contact already has this privyDid attached to a different wallet → skip silently
+      // (Privy DID should be unique per wallet in our model; cross-wallet linkage isn't supported yet).
+      try {
+        await prisma.notificationContact.upsert({
+          where: { walletAddress: wallet },
+          create: { walletAddress: wallet, privyDid: info.did },
+          update: { privyDid: info.did },
+        });
+      } catch (err: any) {
+        if (err?.code === "P2002") {
+          logger.warn({ wallet, did: info.did }, "[Notifications] privy-link: DID already linked to another wallet");
+        } else {
+          throw err;
+        }
+      }
+
+      const contact = await prisma.notificationContact.findUnique({ where: { walletAddress: wallet } });
+      return { success: true, contact: contact ? sanitize(contact) : null };
     }
   );
 

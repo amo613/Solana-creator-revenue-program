@@ -42,13 +42,17 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               // unsafe-eval + unsafe-inline required for Solana wallet adapters (WebAssembly + React)
-              "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
+              "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://*.privy.io https://*.privy.systems https://challenges.cloudflare.com",
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com",
-              "img-src 'self' data: https:",
+              "img-src 'self' data: https: blob:",
               isDev
                 ? "connect-src 'self' ws: wss: http: https:"
-                : "connect-src 'self' wss: https:",
+                : "connect-src 'self' wss: https: https://auth.privy.io https://*.privy.io https://*.privy.systems wss://*.privy.systems https://challenges.cloudflare.com",
+              // Privy iframes: CAPTCHA (Cloudflare Turnstile), OAuth popup, embedded-wallet UI.
+              // privy.klout.online is our CNAME alias for the cookie-domain subdomain.
+              "frame-src 'self' https://auth.privy.io https://*.privy.io https://*.privy.systems https://privy.klout.online https://challenges.cloudflare.com",
+              "worker-src 'self' blob:",
               "frame-ancestors 'none'",
             ].join("; "),
           },
