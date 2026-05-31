@@ -96,5 +96,34 @@ export function PrivyAuthBridge() {
     login().catch(() => { didAuth.current = false; });
   }, [ready, privyAuthed, intent, freshTarget, wallet, connected, publicKey, signMessage, backendAuthed, authLoading, login]);
 
+  // Step 3 — reconnect an external wallet that spontaneously dropped mid-session.
+  // Solflare briefly clears its wallet-standard account right after a
+  // signAndSendTransaction → the StandardWalletAdapter emits 'disconnect' →
+  // WalletProvider sets walletName=null → the wallet is fully DESELECTED and does NOT
+  // self-recover (the adapter won't reconnect a null #account). Symptom: after the 1st
+  // tx the address chip empties and nothing else signs. Phantom/MetaMask don't drop.
+  // Privy's own auto-reconnect is off (shouldAutoConnect:false, to avoid the reload
+  // double-connect), so we re-select the wallet here to force ONE clean wallet-adapter
+  // reconnect. Budget-capped so a wallet that genuinely refuses to reconnect can't loop.
+  // Gated on privyAuthed → logout (which calls privyLogout first) is never fought.
+  const lastExternal = useRef<string | null>(null);
+  const reconnectBudget = useRef(0);
+  useEffect(() => {
+    if (connected && wallet && wallet.adapter.name !== EMBEDDED_WALLET) {
+      lastExternal.current = wallet.adapter.name;
+      reconnectBudget.current = 2; // a healthy connection refills the retry budget
+    }
+  }, [connected, wallet]);
+  useEffect(() => {
+    if (!ready || !privyAuthed) return;   // logged out → don't reconnect
+    if (wallet || connected) return;      // still selected/connected → nothing to do
+    const name = lastExternal.current;
+    if (!name || reconnectBudget.current <= 0) return;
+    const target = wallets.find((w) => w.adapter.name === name);
+    if (!target) return; // wallet no longer registered
+    reconnectBudget.current -= 1;
+    select(target.adapter.name); // re-select → wallet-adapter autoConnect brings it back
+  }, [ready, privyAuthed, wallet, connected, wallets, select]);
+
   return null;
 }
