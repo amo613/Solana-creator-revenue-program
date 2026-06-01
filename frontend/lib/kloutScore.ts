@@ -47,10 +47,17 @@ export interface ScoreValuation {
   estimatedMonthlyRevenueUsd: number;
 }
 
+export interface ScoreCategory {
+  key: string;
+  label: string;
+  color: string;
+}
+
 export interface ScorePayload {
   metrics: ScoreMetrics;
   valuation: ScoreValuation;
   score: KloutScore;
+  category?: ScoreCategory;
   generatedAt: string;
 }
 

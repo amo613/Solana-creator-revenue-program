@@ -10,6 +10,7 @@ const PILLAR_LABELS: Record<string, string> = {
   consistency: "Consistency",
   earning: "Earning",
   influence: "Influence",
+  potential: "Potential",
 };
 
 export async function GET(req: NextRequest) {
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
   const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(1000, rawScore)) : 0;
   const tier = searchParams.get("tier") ?? "";
   const color = searchParams.get("color") ?? "#d2ff3a";
+  const category = searchParams.get("category") ?? "";
   const pillarsRaw = searchParams.get("pillars") ?? "";
 
   const pillars = pillarsRaw
@@ -85,6 +87,11 @@ export async function GET(req: NextRequest) {
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <span style={{ fontSize: 34, fontWeight: 900, color: "white", lineHeight: 1.05 }}>{displayName.length > 20 ? displayName.slice(0, 20) + "…" : displayName}</span>
                 <span style={{ fontSize: 18, color: "rgba(255,255,255,0.4)", fontFamily: "monospace" }}>{platformIcon} @{handle}</span>
+                {category ? (
+                  <div style={{ display: "flex", marginTop: 4 }}>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: "rgba(255,255,255,0.55)", textTransform: "uppercase" as const, letterSpacing: 1, padding: "3px 10px", borderRadius: 6, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)" }}>{category}</span>
+                  </div>
+                ) : null}
               </div>
             </div>
 

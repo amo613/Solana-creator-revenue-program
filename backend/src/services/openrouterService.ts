@@ -1,6 +1,7 @@
 import axios from "axios";
 import logger from "../config/logger";
 import type { ScoreResult } from "./scoreService";
+import { CATEGORY_KEYS, keywordClassify, type CreatorCategory } from "./categoryConfig";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AI verdict for the Klout Score, via OpenRouter. Produces a short, punchy
@@ -148,5 +149,90 @@ export async function generateKloutVerdict(
   } catch (err: any) {
     logger.warn({ handle: ctx.handle, err: err?.message }, "[Klout Verdict] OpenRouter call failed, using fallback");
     return fallbackVerdict(ctx);
+  }
+}
+
+// ── Category classification ──────────────────────────────────────────────────
+
+export interface ClassifyContext {
+  displayName: string;
+  handle: string;
+  platform: string;
+  bio?: string;
+  recentTitles?: string[];
+}
+
+/**
+ * Classify a creator into one fixed category via the LLM, with a deterministic
+ * keyword fallback. Fast (tiny output, reasoning disabled). Cached upstream with
+ * the score, so the LLM is hit at most once per handle per cache window.
+ */
+export async function classifyCreatorCategory(ctx: ClassifyContext): Promise<CreatorCategory> {
+  const heuristic = keywordClassify(
+    [ctx.displayName, ctx.bio ?? "", ...(ctx.recentTitles ?? [])].join(" \n ")
+  );
+
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) return heuristic;
+
+  const model = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
+  const system =
+    "You classify a content creator into exactly ONE category. " +
+    `Respond with ONLY the category key, nothing else. Valid keys: ${CATEGORY_KEYS.join(", ")}.`;
+  const user =
+    `Name: ${ctx.displayName}\n` +
+    `Handle: @${ctx.handle}\n` +
+    `Platform: ${ctx.platform}\n` +
+    `Bio: ${ctx.bio || "(none)"}\n` +
+    `Recent titles: ${(ctx.recentTitles ?? []).slice(0, 10).join(" | ") || "(none)"}`;
+
+  try {
+    const res = await axios.post(
+      OPENROUTER_URL,
+      {
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        max_tokens: 200,
+        temperature: 0,
+        reasoning: { enabled: false },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "X-Title": "Klout Category",
+        },
+        timeout: 12_000,
+      }
+    );
+
+    const choice = res.data?.choices?.[0];
+    const rawContent = choice?.message?.content;
+    const content: string = (
+      Array.isArray(rawContent)
+        ? rawContent.map((p: any) => (typeof p === "string" ? p : p?.text ?? "")).join("")
+        : typeof rawContent === "string"
+          ? rawContent
+          : ""
+    )
+      .toLowerCase()
+      .trim();
+
+    const exact = CATEGORY_KEYS.find((k) => content === k);
+    if (exact) return exact;
+    const contained = CATEGORY_KEYS.find((k) => content.includes(k));
+    if (contained) return contained;
+
+    logger.warn(
+      { handle: ctx.handle, finishReason: choice?.finish_reason, rawPreview: content.slice(0, 120) },
+      "[Klout Category] Unparseable category, using keyword heuristic"
+    );
+    return heuristic;
+  } catch (err: any) {
+    logger.warn({ handle: ctx.handle, err: err?.message }, "[Klout Category] classify failed, using keyword heuristic");
+    return heuristic;
   }
 }

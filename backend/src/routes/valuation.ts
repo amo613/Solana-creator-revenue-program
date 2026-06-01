@@ -2,7 +2,8 @@ import { FastifyInstance } from "fastify";
 import axios from "axios";
 import { calculateValuation } from "../services/valuationService";
 import { computeKloutScore, type ScorePlatform } from "../services/scoreService";
-import { generateKloutVerdict } from "../services/openrouterService";
+import { generateKloutVerdict, classifyCreatorCategory } from "../services/openrouterService";
+import { getCategory } from "../services/categoryConfig";
 import redis from "../config/redis";
 import logger from "../config/logger";
 
@@ -30,6 +31,11 @@ interface PublicMetrics {
   verified?: boolean;
   accountAgeDays?: number;
   listedCount?: number; // X only
+  // Category classification (LLM) + Potential pillar inputs.
+  bio?: string;
+  recentTitles?: string[];
+  recentViewsByRecency?: number[]; // newest → oldest
+  lifetimeAvgViews?: number; // YouTube
 }
 
 /** Accepts @handle, /channel/UCxxx, /c/name, or full URL */
@@ -121,10 +127,12 @@ async function resolveYouTube(input: string): Promise<PublicMetrics | null> {
     let avgViews = Math.floor(totalViews / videoCount);
     let avgLikes = 0;
     let avgComments = 0;
+    let recentTitles: string[] = [];
+    let recentViewsByRecency: number[] = []; // newest → oldest (search is ordered by date)
 
     if (videoIds) {
       const statsRes = await axios.get("https://www.googleapis.com/youtube/v3/videos", {
-        params: { part: "statistics", id: videoIds, key: apiKey },
+        params: { part: "statistics,snippet", id: videoIds, key: apiKey },
       });
       const videos = statsRes.data.items || [];
       if (videos.length > 0) {
@@ -139,8 +147,12 @@ async function resolveYouTube(input: string): Promise<PublicMetrics | null> {
         avgViews = Math.floor(totals.views / videos.length);
         avgLikes = Math.floor(totals.likes / videos.length);
         avgComments = Math.floor(totals.comments / videos.length);
+        recentViewsByRecency = videos.map((v: any) => parseInt(v.statistics.viewCount || "0", 10));
+        recentTitles = videos.map((v: any) => v.snippet?.title).filter(Boolean);
       }
     }
+
+    const lifetimeAvgViews = videoCount > 0 ? Math.floor(totalViews / videoCount) : 0;
 
     const engagementRate = avgViews > 0 ? (avgLikes + avgComments) / avgViews : 0;
 
@@ -161,6 +173,10 @@ async function resolveYouTube(input: string): Promise<PublicMetrics | null> {
       engagementRate,
       videosPerMonth,
       accountAgeDays,
+      bio: channel.snippet.description ?? undefined,
+      recentTitles,
+      recentViewsByRecency,
+      lifetimeAvgViews,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] YouTube lookup failed");
@@ -178,7 +194,7 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
   try {
     const userRes = await axios.get(`https://api.twitter.com/2/users/by/username/${handle}`, {
       headers: { Authorization: `Bearer ${bearerToken}` },
-      params: { "user.fields": "public_metrics,profile_image_url,name,created_at,verified,verified_type" },
+      params: { "user.fields": "public_metrics,profile_image_url,name,created_at,verified,verified_type,description" },
     });
 
     const user = userRes.data.data;
@@ -192,11 +208,14 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
     const accountAgeDays: number | undefined = user.created_at
       ? Math.max(0, Math.round((Date.now() - new Date(user.created_at).getTime()) / 86_400_000))
       : undefined;
+    const bio: string | undefined = user.description || undefined;
 
     // Try to get recent tweets for engagement
     let avgLikes = 0;
     let avgComments = 0;
     let avgViews = 0;
+    let recentTitles: string[] = [];
+    let recentViewsByRecency: number[] = []; // newest → oldest (timeline is reverse-chron)
 
     try {
       const tweetsRes = await axios.get(`https://api.twitter.com/2/users/${user.id}/tweets`, {
@@ -221,6 +240,8 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
         avgLikes = Math.round(totals.likes / tweets.length);
         avgComments = Math.round(totals.replies / tweets.length);
         avgViews = Math.round(totals.impressions / tweets.length);
+        recentViewsByRecency = tweets.map((t: any) => t.public_metrics?.impression_count ?? 0);
+        recentTitles = tweets.map((t: any) => t.text).filter(Boolean);
       }
     } catch (tweetErr: any) {
       logger.warn({ err: tweetErr?.message, status: tweetErr?.response?.status, data: tweetErr?.response?.data }, "[Valuation] X tweet fetch failed");
@@ -256,6 +277,9 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
       verified: isVerified,
       listedCount,
       accountAgeDays,
+      bio,
+      recentTitles,
+      recentViewsByRecency,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] X lookup failed");
@@ -334,6 +358,17 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
       }
     }
 
+    // Potential signals + category text — order posts newest → oldest by createTime.
+    const sortedByRecency = [...posts]
+      .filter((p) => typeof p.createTime === "number")
+      .sort((a, b) => b.createTime - a.createTime);
+    const recentViewsByRecency: number[] = sortedByRecency.map((p) => p.playCount ?? 0);
+    const recentTitles: string[] = sortedByRecency
+      .map((p) => p.text)
+      .filter((t: any) => typeof t === "string" && t.length > 0)
+      .slice(0, 12);
+    const bio: string | undefined = m.signature || undefined;
+
     const avgViews    = Math.round(totalViews    / posts.length);
     const avgLikes    = Math.round(totalLikes    / posts.length);
     const avgComments = Math.round(totalComments / posts.length);
@@ -384,6 +419,9 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
       videosPerMonth,
       longVideoPct,
       verified: typeof m.verified === "boolean" ? m.verified : undefined,
+      bio,
+      recentTitles,
+      recentViewsByRecency,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] TikTok lookup failed");
@@ -552,17 +590,34 @@ export async function valuationRoutes(app: FastifyInstance) {
 
     const { estimatedMonthlyRevenueUsd, valuation } = computeRevenueAndValuation(metrics);
 
+    // Classify the creator (LLM + keyword fallback) and apply niche economics to
+    // the Earning input: a view-based multiplier + a fanbase baseline that captures
+    // off-platform income (royalties, LIVE gifts, affiliate/contracts) we can't fetch.
+    const categoryKey = await classifyCreatorCategory({
+      displayName: metrics.displayName,
+      handle: metrics.handle,
+      platform,
+      bio: metrics.bio,
+      recentTitles: metrics.recentTitles,
+    });
+    const cat = getCategory(categoryKey);
+    const adjustedMonthlyRevenueUsd =
+      estimatedMonthlyRevenueUsd * cat.revenueMultiplier +
+      metrics.subscribers * cat.fanbaseUsdPerFollower;
+
     const score = computeKloutScore({
       platform: platform as ScorePlatform,
       subscribers: metrics.subscribers,
       avgViews: metrics.avgViews,
       engagementRate: metrics.engagementRate,
       videosPerMonth: metrics.videosPerMonth,
-      estMonthlyRevenueUsd: estimatedMonthlyRevenueUsd, // RAW — the score is honest
+      estMonthlyRevenueUsd: adjustedMonthlyRevenueUsd, // category-adjusted, still honest
       verified: metrics.verified,
       accountAgeDays: metrics.accountAgeDays,
       listedCount: metrics.listedCount,
       platformCount: 1,
+      recentViewsByRecency: metrics.recentViewsByRecency,
+      lifetimeAvgViews: metrics.lifetimeAvgViews,
     });
 
     const payload = {
@@ -576,6 +631,7 @@ export async function valuationRoutes(app: FastifyInstance) {
         engagementRate: metrics.engagementRate,
         verified: metrics.verified ?? false,
       },
+      category: { key: cat.key, label: cat.label, color: cat.color },
       valuation: {
         // Display only — intentionally inflated, same as /estimate.
         totalValuationUsd: valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd),

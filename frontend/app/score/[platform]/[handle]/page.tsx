@@ -68,6 +68,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   ogUrl.searchParams.set("score", String(score.total));
   ogUrl.searchParams.set("tier", score.tier.name);
   ogUrl.searchParams.set("color", score.tier.color);
+  if (data.category?.label) ogUrl.searchParams.set("category", data.category.label);
   ogUrl.searchParams.set("pillars", score.pillars.map((p) => `${p.key}:${p.value}`).join(","));
 
   const title = `${m.displayName} scored ${score.total} — ${score.tier.name} on Klout`;

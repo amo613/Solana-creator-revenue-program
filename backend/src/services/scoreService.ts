@@ -25,6 +25,9 @@ export interface ScoreInput {
   accountAgeDays?: number;
   listedCount?: number; // X only
   platformCount?: number; // default 1 (single public lookup)
+  // ── Potential / trajectory signals (single-fetch proxies) ──
+  recentViewsByRecency?: number[]; // recent posts' views, ordered newest → oldest
+  lifetimeAvgViews?: number; // YouTube: lifetime views / video count
 }
 
 export interface Pillar {
@@ -52,12 +55,13 @@ export interface ScoreResult {
 // ── Tunable configuration ────────────────────────────────────────────────────
 
 const PILLAR_WEIGHTS = {
-  reach: 0.15,
-  resonance: 0.22,
-  momentum: 0.15,
-  consistency: 0.13,
-  earning: 0.2,
-  influence: 0.15,
+  reach: 0.13,
+  resonance: 0.18,
+  momentum: 0.12,
+  consistency: 0.1,
+  earning: 0.18,
+  influence: 0.12,
+  potential: 0.17,
 } as const;
 
 // "Excellent" engagement rate per platform (engagement at/above this scores ~90+).
@@ -163,6 +167,63 @@ function influencePillar(input: ScoreInput): number {
   return clamp(parts.reduce((a, b) => a + b.v * b.w, 0) / totW);
 }
 
+/** Maps a ratio onto 0..100: 1.0 (steady) = 50, 3× = 100, 1/3× = 0. */
+function ratioToScore(ratio: number): number {
+  if (!Number.isFinite(ratio) || ratio <= 0) return 0;
+  return clamp(50 + (50 * Math.log2(ratio)) / Math.log2(3));
+}
+
+/**
+ * Forward-looking trajectory (the "discover tomorrow's creators" axis), built
+ * from single-fetch proxies — no OAuth/history required:
+ *  - in-sample trend: newest-half vs oldest-half of recent posts' views
+ *  - acceleration: recent avg views vs lifetime avg (YouTube)
+ *  - age-adjusted growth: followers per year of account age
+ *  - viral ceiling: max vs median views (breakout capability)
+ * Adaptive — uses whatever signals are present. Honest caveat: this is a
+ * snapshot proxy, not a true long-term growth curve.
+ */
+function potentialPillar(input: ScoreInput): number {
+  const parts: { w: number; v: number }[] = [];
+  const views = input.recentViewsByRecency?.filter((v) => Number.isFinite(v)) ?? [];
+
+  // (1) In-sample trend
+  if (views.length >= 4) {
+    const half = Math.floor(views.length / 2);
+    const newest = views.slice(0, half);
+    const oldest = views.slice(views.length - half);
+    const avgNew = newest.reduce((a, b) => a + b, 0) / newest.length;
+    const avgOld = oldest.reduce((a, b) => a + b, 0) / oldest.length;
+    if (avgOld > 0) parts.push({ w: 0.4, v: ratioToScore(avgNew / avgOld) });
+  }
+
+  // (2) Acceleration vs lifetime (YouTube)
+  if (input.lifetimeAvgViews && input.lifetimeAvgViews > 0 && input.avgViews > 0) {
+    parts.push({ w: 0.3, v: ratioToScore(input.avgViews / input.lifetimeAvgViews) });
+  }
+
+  // (3) Age-adjusted growth rate
+  if (input.accountAgeDays && input.accountAgeDays > 30 && input.subscribers > 0) {
+    const perYear = input.subscribers / (input.accountAgeDays / 365);
+    parts.push({ w: 0.3, v: logScore(perYear, 1_000, 2_000_000) });
+  }
+
+  // (4) Viral ceiling (breakout capability)
+  if (views.length >= 4) {
+    const sorted = [...views].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)] || 0;
+    const max = sorted[sorted.length - 1] || 0;
+    if (median > 0) parts.push({ w: 0.25, v: clamp(((max / median - 1) / 4) * 100) });
+  }
+
+  // Fallback when no trajectory signal exists: a conservative reach-efficiency read.
+  if (parts.length === 0) {
+    return clamp((reachEfficiency(input) / REACH_EFF_DIV[input.platform]) * 60);
+  }
+  const totW = parts.reduce((a, b) => a + b.w, 0);
+  return clamp(parts.reduce((a, b) => a + b.v * b.w, 0) / totW);
+}
+
 // ── Human-readable blurbs ────────────────────────────────────────────────────
 
 function band(v: number, hi: string, mid: string, low: string, floor: string): string {
@@ -185,6 +246,8 @@ const BLURBS: Record<string, (v: number) => string> = {
     band(v, "Serious, monetizable cashflow.", "Real revenue engine.", "Emerging monetization.", "Monetization is early."),
   influence: (v) =>
     band(v, "Trusted, established authority.", "Credible and recognized.", "Building credibility.", "Authority signals are thin."),
+  potential: (v) =>
+    band(v, "On a breakout trajectory — one to watch.", "Trending upward.", "Steady trajectory.", "Momentum is flat or cooling."),
 };
 
 // ── Public API ─────────────────────────────────────────────────────────────────
@@ -213,6 +276,7 @@ export function computeKloutScore(
     consistency: consistencyPillar(input),
     earning: earningPillar(input),
     influence: influencePillar(input),
+    potential: potentialPillar(input),
   };
 
   const labels: Record<string, string> = {
@@ -222,6 +286,7 @@ export function computeKloutScore(
     consistency: "Consistency",
     earning: "Earning Power",
     influence: "Influence",
+    potential: "Potential",
   };
 
   const pillars: Pillar[] = (Object.keys(values) as (keyof typeof values)[]).map((k) => ({
