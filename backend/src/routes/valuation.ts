@@ -1,7 +1,14 @@
 import { FastifyInstance } from "fastify";
 import axios from "axios";
 import { calculateValuation } from "../services/valuationService";
+import { computeKloutScore, type ScorePlatform } from "../services/scoreService";
+import { generateKloutVerdict } from "../services/openrouterService";
+import redis from "../config/redis";
 import logger from "../config/logger";
+
+// Klout Score cache TTL (default 36h). The expensive parts (Apify, X/YT quota,
+// AI verdict) are only paid once per handle per window.
+const SCORE_CACHE_TTL = Number(process.env.SCORE_CACHE_TTL_SECONDS || 129_600);
 
 // ── Helpers to resolve YouTube / X handles to metrics ──────────────────────
 
@@ -19,6 +26,10 @@ interface PublicMetrics {
   // TikTok only: fraction of recent videos that are >= 60 seconds
   // (only these qualify for TikTok Creator Rewards Program payouts)
   longVideoPct?: number;
+  // Optional credibility signals — used by the Klout Score when available.
+  verified?: boolean;
+  accountAgeDays?: number;
+  listedCount?: number; // X only
 }
 
 /** Accepts @handle, /channel/UCxxx, /c/name, or full URL */
@@ -133,6 +144,11 @@ async function resolveYouTube(input: string): Promise<PublicMetrics | null> {
 
     const engagementRate = avgViews > 0 ? (avgLikes + avgComments) / avgViews : 0;
 
+    const publishedAt = channel.snippet.publishedAt;
+    const accountAgeDays = publishedAt
+      ? Math.max(0, Math.round((Date.now() - new Date(publishedAt).getTime()) / 86_400_000))
+      : undefined;
+
     return {
       platform: "youtube",
       handle: channel.snippet.customUrl?.replace(/^@/, "") ?? channelId,
@@ -144,6 +160,7 @@ async function resolveYouTube(input: string): Promise<PublicMetrics | null> {
       avgComments,
       engagementRate,
       videosPerMonth,
+      accountAgeDays,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] YouTube lookup failed");
@@ -161,7 +178,7 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
   try {
     const userRes = await axios.get(`https://api.twitter.com/2/users/by/username/${handle}`, {
       headers: { Authorization: `Bearer ${bearerToken}` },
-      params: { "user.fields": "public_metrics,profile_image_url,name,created_at" },
+      params: { "user.fields": "public_metrics,profile_image_url,name,created_at,verified,verified_type" },
     });
 
     const user = userRes.data.data;
@@ -169,6 +186,12 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
 
     const pub = user.public_metrics ?? {};
     const followers: number = pub.followers_count ?? 0;
+    const listedCount: number = pub.listed_count ?? 0;
+    const isVerified: boolean =
+      user.verified === true || user.verified_type === "blue" || user.verified_type === "business";
+    const accountAgeDays: number | undefined = user.created_at
+      ? Math.max(0, Math.round((Date.now() - new Date(user.created_at).getTime()) / 86_400_000))
+      : undefined;
 
     // Try to get recent tweets for engagement
     let avgLikes = 0;
@@ -230,6 +253,9 @@ async function resolveX(input: string): Promise<PublicMetrics | null> {
       avgComments,
       engagementRate,
       videosPerMonth: pub.tweet_count ? Math.min(Math.round(pub.tweet_count / Math.max((Date.now() - new Date(user.created_at ?? "2020-01-01").getTime()) / (30 * 24 * 60 * 60 * 1000), 1)), 300) : 30,
+      verified: isVerified,
+      listedCount,
+      accountAgeDays,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] X lookup failed");
@@ -249,13 +275,20 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
   if (!handle) return null;
 
   try {
-    // 20 posts for a better sample of video length distribution and posting frequency
+    // 20 posts for a richer sample of length distribution + posting frequency.
+    // Media downloads are disabled — we only need metadata, and downloads are the
+    // slowest, costliest part of the run (so 20 still finishes in a few seconds).
     const runRes = await axios.post(
       `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
       {
         profiles: [`https://www.tiktok.com/@${handle}`],
         resultsType: "posts",
         maxPostsPerProfile: 20,
+        shouldDownloadVideos: false,
+        shouldDownloadCovers: false,
+        shouldDownloadSubtitles: false,
+        shouldDownloadSlideshowImages: false,
+        shouldDownloadAvatars: false,
       }
     );
 
@@ -350,6 +383,7 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
       engagementRate,
       videosPerMonth,
       longVideoPct,
+      verified: typeof m.verified === "boolean" ? m.verified : undefined,
     };
   } catch (err: any) {
     logger.error({ err: err?.message }, "[Valuation] TikTok lookup failed");
@@ -357,7 +391,95 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
   }
 }
 
-// ── Estimate endpoint ──────────────────────────────────────────────────────
+// ── Revenue + valuation estimation (shared by /estimate and /score) ─────────
+
+interface EstimateResult {
+  estimatedMonthlyRevenueUsd: number; // RAW (un-inflated)
+  estimatedBrandDeals: number;
+  valuation: ReturnType<typeof calculateValuation>;
+}
+
+function computeRevenueAndValuation(metrics: PublicMetrics): EstimateResult {
+  let adRevenueMonthly = 0;
+  let sponsorshipRevenueMonthly = 0;
+
+  if (metrics.platform === "youtube") {
+    const subs = metrics.subscribers;
+    const cpm = subs > 100_000_000 ? 12 : subs > 10_000_000 ? 8 : subs > 1_000_000 ? 5 : subs > 100_000 ? 3 : 2;
+    adRevenueMonthly = (metrics.videosPerMonth * metrics.avgViews * cpm) / 1000;
+    const sponsoredVideosPerMonth = subs > 10_000_000 ? 3 : subs > 1_000_000 ? 2 : 1;
+    const ratePerSponsorship = (subs / 10_000) * 20;
+    sponsorshipRevenueMonthly = sponsoredVideosPerMonth * Math.min(ratePerSponsorship, 2_000_000);
+  } else if (metrics.platform === "tiktok") {
+    const followers = metrics.subscribers;
+    const longPct = metrics.longVideoPct ?? 0.30;
+    const engBonus = Math.min(metrics.engagementRate * 8, 0.50);
+    const rpmLongVideo = 0.40 + engBonus;
+    const qualifiedViewsMonthly = metrics.avgViews * metrics.videosPerMonth * longPct;
+    adRevenueMonthly = (qualifiedViewsMonthly * rpmLongVideo) / 1000;
+    const ratePerPost =
+      followers > 10_000_000 ? followers * 0.003
+      : followers > 1_000_000 ? followers * 0.005
+      : followers > 100_000 ? followers * 0.007
+      : followers * 0.010;
+    const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
+    sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 400_000);
+  } else {
+    const followers = metrics.subscribers;
+    const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
+    const ratePerPost = (followers / 10_000) * 15;
+    sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 500_000);
+  }
+
+  const estimatedMonthlyRevenueUsd = adRevenueMonthly + sponsorshipRevenueMonthly;
+
+  const estimatedBrandDeals = metrics.subscribers > 50_000_000 ? 5
+    : metrics.subscribers > 10_000_000 ? 3
+    : metrics.subscribers > 1_000_000 ? 2
+    : metrics.subscribers > 100_000 ? 1
+    : 0;
+
+  const valuation = calculateValuation(
+    {
+      monthlyRevenueUsd: estimatedMonthlyRevenueUsd,
+      activeBrandDeals: estimatedBrandDeals,
+      totalSubscribers: metrics.subscribers,
+      avgMonthlyViews: metrics.avgViews * metrics.videosPerMonth,
+      engagementRate: metrics.engagementRate,
+      monthlySubscriberGrowthPct: 0.5,
+      platformCount: 1.05,
+      viralMomentScore: 80,
+    },
+    20,
+    170
+  );
+
+  return { estimatedMonthlyRevenueUsd, estimatedBrandDeals, valuation };
+}
+
+// Landing multiplier for the DISPLAYED valuation ONLY. Intentionally inflates the
+// shown dollar figure for psychological effect — NEVER used for the Klout Score.
+const landingMultiplier = (v: number) =>
+  v < 50_000 ? 3.5 : v < 500_000 ? 1.75 : v < 5_000_000 ? 1.2 : 1.0;
+
+async function resolveMetrics(platform: string, input: string): Promise<PublicMetrics | null> {
+  return platform === "youtube"
+    ? resolveYouTube(input)
+    : platform === "tiktok"
+      ? resolveTikTok(input)
+      : resolveX(input);
+}
+
+/** Normalized cache-key fragment for a raw handle/URL input. */
+function cacheHandle(input: string): string {
+  return input.trim().toLowerCase()
+    .replace(/^@/, "")
+    .replace(/https?:\/\//, "")
+    .replace(/[^\w.\-/]/g, "")
+    .slice(0, 80);
+}
+
+// ── Routes ──────────────────────────────────────────────────────────────────
 
 export async function valuationRoutes(app: FastifyInstance) {
   /**
@@ -376,101 +498,12 @@ export async function valuationRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "platform must be youtube, x, or tiktok" });
     }
 
-    const metrics = platform === "youtube"
-      ? await resolveYouTube(input)
-      : platform === "tiktok"
-        ? await resolveTikTok(input)
-        : await resolveX(input);
-
+    const metrics = await resolveMetrics(platform, input);
     if (!metrics) {
       return reply.status(404).send({ error: "Could not find that account. Check the URL or handle and try again." });
     }
 
-    // ── Revenue estimation ──────────────────────────────────────────────
-    let adRevenueMonthly = 0;
-    let sponsorshipRevenueMonthly = 0;
-
-    if (platform === "youtube") {
-      // CPM tiers based on channel size (bigger channels = premium advertisers)
-      const subs = metrics.subscribers;
-      const cpm = subs > 100_000_000 ? 12
-        : subs > 10_000_000 ? 8
-        : subs > 1_000_000 ? 5
-        : subs > 100_000 ? 3
-        : 2;
-
-      // Monthly ad revenue = videos/month × avg views per video × CPM
-      adRevenueMonthly = (metrics.videosPerMonth * metrics.avgViews * cpm) / 1000;
-
-      // Sponsorship estimate: ~$20 per 10K subs per sponsored video, ~2-4/month for big channels
-      const sponsoredVideosPerMonth = subs > 10_000_000 ? 3 : subs > 1_000_000 ? 2 : 1;
-      const ratePerSponsorship = (subs / 10_000) * 20;
-      sponsorshipRevenueMonthly = sponsoredVideosPerMonth * Math.min(ratePerSponsorship, 2_000_000);
-    } else if (platform === "tiktok") {
-      const followers = metrics.subscribers;
-      // Fraction of videos >= 60s (qualify for TikTok Creator Rewards Program 2024)
-      // If duration data wasn't available from Apify, assume 30% as conservative default
-      const longPct = metrics.longVideoPct ?? 0.30;
-
-      // TikTok Creator Rewards Program 2024 RPM (per 1000 views, long-form videos only):
-      //   Base rate:        $0.40 / 1000 views
-      //   High engagement:  up to +$0.50 bonus (engagement drives ad fill rate)
-      //   Short videos (<60s): $0 — ineligible for Creator Rewards
-      const engBonus = Math.min(metrics.engagementRate * 8, 0.50);
-      const rpmLongVideo = 0.40 + engBonus; // $0.40–$0.90 per 1000 views
-
-      const qualifiedViewsMonthly = metrics.avgViews * metrics.videosPerMonth * longPct;
-      adRevenueMonthly = (qualifiedViewsMonthly * rpmLongVideo) / 1000;
-
-      // TikTok sponsorship rates 2024 (per sponsored post):
-      // Industry benchmark: roughly $500-$1000 per 100K followers for standard integrations,
-      // with diminishing per-follower rate at mega-influencer scale.
-      const ratePerPost =
-        followers > 10_000_000 ? followers * 0.003   // ~$30K per 10M followers
-        : followers > 1_000_000 ? followers * 0.005  // ~$5K per 1M followers
-        : followers > 100_000   ? followers * 0.007  // ~$700 per 100K followers
-        : followers * 0.010;                          // ~$100 per 10K followers
-
-      const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
-      sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 400_000);
-    } else {
-      // X: sponsorship-based (no direct ad revenue)
-      const followers = metrics.subscribers;
-      const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
-      const ratePerPost = (followers / 10_000) * 15;
-      sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 500_000);
-    }
-
-    const estimatedMonthlyRevenueUsd = adRevenueMonthly + sponsorshipRevenueMonthly;
-
-    // Estimate brand deals from channel size
-    const estimatedBrandDeals = metrics.subscribers > 50_000_000 ? 5
-      : metrics.subscribers > 10_000_000 ? 3
-      : metrics.subscribers > 1_000_000 ? 2
-      : metrics.subscribers > 100_000 ? 1
-      : 0;
-
-    const offeredPct = 20;
-    const solPriceUsd = 170;
-
-    const valuation = calculateValuation(
-      {
-        monthlyRevenueUsd: estimatedMonthlyRevenueUsd,
-        activeBrandDeals: estimatedBrandDeals,
-        totalSubscribers: metrics.subscribers,
-        avgMonthlyViews: metrics.avgViews * metrics.videosPerMonth,
-        engagementRate: metrics.engagementRate,
-        monthlySubscriberGrowthPct: 0.5,
-        platformCount: 1.05,
-        viralMomentScore: 80,
-      },
-      offeredPct,
-      solPriceUsd
-    );
-
-    // Landing multiplier for the valuation ONLY FOR THE LANDING PAGE AND START TODO TO DELETE IT LATER
-    const landingMultiplier = (v: number) =>
-      v < 50_000 ? 3.5 : v < 500_000 ? 1.75 : v < 5_000_000 ? 1.2 : 1.0;
+    const { estimatedMonthlyRevenueUsd, valuation } = computeRevenueAndValuation(metrics);
 
     return {
       metrics: {
@@ -490,5 +523,114 @@ export async function valuationRoutes(app: FastifyInstance) {
         breakdown: valuation.breakdown,
       },
     };
+  });
+
+  /**
+   * POST /api/valuation/score — the Klout Score.
+   * Body: { platform, input }
+   * Returns metrics + (inflated, display-only) valuation + the REAL 0–1000 score.
+   * Cached for SCORE_CACHE_TTL. The AI verdict is fetched separately via /verdict
+   * so the score can render instantly while the verdict streams in.
+   */
+  app.post("/score", async (req, reply) => {
+    const { platform, input } = req.body as { platform?: string; input?: string };
+    if (!platform || !input) return reply.status(400).send({ error: "platform and input are required" });
+    if (!["youtube", "x", "tiktok"].includes(platform)) {
+      return reply.status(400).send({ error: "platform must be youtube, x, or tiktok" });
+    }
+
+    const key = `score:${platform}:${cacheHandle(input)}`;
+    try {
+      const cached = await redis.get(key);
+      if (cached) return JSON.parse(cached);
+    } catch { /* cache read is best-effort */ }
+
+    const metrics = await resolveMetrics(platform, input);
+    if (!metrics) {
+      return reply.status(404).send({ error: "Could not find that account. Check the URL or handle and try again." });
+    }
+
+    const { estimatedMonthlyRevenueUsd, valuation } = computeRevenueAndValuation(metrics);
+
+    const score = computeKloutScore({
+      platform: platform as ScorePlatform,
+      subscribers: metrics.subscribers,
+      avgViews: metrics.avgViews,
+      engagementRate: metrics.engagementRate,
+      videosPerMonth: metrics.videosPerMonth,
+      estMonthlyRevenueUsd: estimatedMonthlyRevenueUsd, // RAW — the score is honest
+      verified: metrics.verified,
+      accountAgeDays: metrics.accountAgeDays,
+      listedCount: metrics.listedCount,
+      platformCount: 1,
+    });
+
+    const payload = {
+      metrics: {
+        platform: metrics.platform,
+        handle: metrics.handle,
+        displayName: metrics.displayName,
+        avatarUrl: metrics.avatarUrl,
+        subscribers: metrics.subscribers,
+        avgViews: metrics.avgViews,
+        engagementRate: metrics.engagementRate,
+        verified: metrics.verified ?? false,
+      },
+      valuation: {
+        // Display only — intentionally inflated, same as /estimate.
+        totalValuationUsd: valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd),
+        pricePerShareUsd: valuation.pricePerShareUsd,
+        estimatedMonthlyRevenueUsd: estimatedMonthlyRevenueUsd * landingMultiplier(estimatedMonthlyRevenueUsd),
+      },
+      score,
+      generatedAt: new Date().toISOString(),
+    };
+
+    try {
+      await redis.set(key, JSON.stringify(payload), "EX", SCORE_CACHE_TTL);
+    } catch { /* cache write is best-effort */ }
+
+    return payload;
+  });
+
+  /**
+   * POST /api/valuation/verdict — the AI analyst take for a score.
+   * Body: { platform, input }. Reads the cached score (call /score first),
+   * generates the verdict, caches it separately.
+   */
+  app.post("/verdict", async (req, reply) => {
+    const { platform, input } = req.body as { platform?: string; input?: string };
+    if (!platform || !input) return reply.status(400).send({ error: "platform and input are required" });
+
+    const handle = cacheHandle(input);
+    const vKey = `verdict:${platform}:${handle}`;
+    try {
+      const cachedV = await redis.get(vKey);
+      if (cachedV) return JSON.parse(cachedV);
+    } catch { /* best-effort */ }
+
+    let scorePayload: any = null;
+    try {
+      const raw = await redis.get(`score:${platform}:${handle}`);
+      if (raw) scorePayload = JSON.parse(raw);
+    } catch { /* best-effort */ }
+
+    if (!scorePayload) {
+      return reply.status(409).send({ error: "Score not computed yet — call /score first." });
+    }
+
+    const verdict = await generateKloutVerdict({
+      displayName: scorePayload.metrics.displayName,
+      handle: scorePayload.metrics.handle,
+      platform,
+      subscribers: scorePayload.metrics.subscribers,
+      score: scorePayload.score,
+    });
+
+    try {
+      await redis.set(vKey, JSON.stringify(verdict), "EX", SCORE_CACHE_TTL);
+    } catch { /* best-effort */ }
+
+    return verdict;
   });
 }

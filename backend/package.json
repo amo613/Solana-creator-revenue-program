@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "nodemon --exec \"node --max-old-space-size=4096 -r ts-node/register src/server.ts\"",
+    "dev": "nodemon -e ts,json --watch src --exec \"node --max-old-space-size=4096 -r ts-node/register src/server.ts\"",
     "build": "tsc && cp -r src/idl dist/",
     "postinstall": "npx prisma generate",
     "start": "node dist/server.js",
