@@ -27,6 +27,7 @@ import { usePrivy, useLogin } from "@privy-io/react-auth";
 import { useAuth } from "@/lib/hooks";
 
 const EMBEDDED_WALLET = "Privy"; // wallet-adapter adapter name of the Privy embedded wallet
+const MAX_AUTH_ATTEMPTS = 3; // Step 2: stop re-firing the backend challenge after this many fails
 
 type Intent =
   | { mode: "fresh"; embedded: true }
@@ -56,8 +57,16 @@ export function PrivyAuthBridge() {
   const freshTarget = useMemo<string | null>(() => {
     if (!intent || intent.mode !== "fresh") return null;
     if (intent.embedded) return EMBEDDED_WALLET;
-    const m = wallets.find((w) => w.adapter.name.toLowerCase() === intent.clientType);
-    return m?.adapter.name ?? null;
+    const ct = intent.clientType;
+    const exact = wallets.find((w) => w.adapter.name.toLowerCase() === ct);
+    if (exact) return exact.adapter.name;
+    // #4 — Privy's walletClientType isn't guaranteed to be an exact lowercase match of
+    // the adapter name (branding/spacing drift). Fall back to a contains-match either way.
+    const fuzzy = wallets.find((w) => {
+      const n = w.adapter.name.toLowerCase();
+      return ct.length > 1 && (n.includes(ct) || ct.includes(n));
+    });
+    return fuzzy?.adapter.name ?? null;
   }, [intent, wallets]);
 
   // Step 1 — select. Once per session (`acted`), reset on logout.
@@ -86,13 +95,16 @@ export function PrivyAuthBridge() {
   // Step 2 — run the backend challenge once a wallet is connected. Fresh: only the
   // chosen wallet. Restore: whatever was restored/brought up.
   const didAuth = useRef(false);
+  const authAttempts = useRef(0); // #2 — cap retries so a persistent failure can't hammer the backend
   useEffect(() => {
-    if (!ready || !privyAuthed) { didAuth.current = false; return; }
-    if (backendAuthed) { didAuth.current = true; return; }
+    if (!ready || !privyAuthed) { didAuth.current = false; authAttempts.current = 0; return; }
+    if (backendAuthed) { didAuth.current = true; authAttempts.current = 0; return; } // success refills budget
     if (didAuth.current || authLoading) return;
     if (!connected || !publicKey || !signMessage) return;
     if (intent?.mode === "fresh" && freshTarget && wallet?.adapter.name !== freshTarget) return;
+    if (authAttempts.current >= MAX_AUTH_ATTEMPTS) return; // gave up after repeated failures
     didAuth.current = true;
+    authAttempts.current += 1;
     login().catch(() => { didAuth.current = false; });
   }, [ready, privyAuthed, intent, freshTarget, wallet, connected, publicKey, signMessage, backendAuthed, authLoading, login]);
 
@@ -108,22 +120,69 @@ export function PrivyAuthBridge() {
   // Gated on privyAuthed → logout (which calls privyLogout first) is never fought.
   const lastExternal = useRef<string | null>(null);
   const reconnectBudget = useRef(0);
+  const [stuck, setStuck] = useState(false);
+
+  // Remember the connected external wallet; a healthy connection refills the budget.
   useEffect(() => {
     if (connected && wallet && wallet.adapter.name !== EMBEDDED_WALLET) {
       lastExternal.current = wallet.adapter.name;
-      reconnectBudget.current = 2; // a healthy connection refills the retry budget
+      reconnectBudget.current = 2;
+      setStuck(false);
     }
   }, [connected, wallet]);
+
+  // #1 — on logout, clear the session-scoped reconnect state. Otherwise a later login
+  // (even to a different wallet or to email/embedded) could re-select the stale external
+  // wallet, because privyAuthed flips true again while the new wallet isn't connected yet.
   useEffect(() => {
-    if (!ready || !privyAuthed) return;   // logged out → don't reconnect
-    if (wallet || connected) return;      // still selected/connected → nothing to do
+    if (!privyAuthed) { lastExternal.current = null; reconnectBudget.current = 0; setStuck(false); }
+  }, [privyAuthed]);
+
+  // Reconnect on a spontaneous mid-session drop. If the budget is exhausted, surface a
+  // recovery banner (#3) instead of dying silently with an empty chip.
+  useEffect(() => {
+    if (!ready || !privyAuthed) return;
+    if (wallet || connected) { setStuck(false); return; }     // reconnected → clear
     const name = lastExternal.current;
-    if (!name || reconnectBudget.current <= 0) return;
+    if (!name) return;                                         // never had an external wallet
+    if (reconnectBudget.current <= 0) { setStuck(true); return; } // give up → tell the user
     const target = wallets.find((w) => w.adapter.name === name);
-    if (!target) return; // wallet no longer registered
+    if (!target) return;
     reconnectBudget.current -= 1;
-    select(target.adapter.name); // re-select → wallet-adapter autoConnect brings it back
+    select(target.adapter.name);
   }, [ready, privyAuthed, wallet, connected, wallets, select]);
 
+  // #3 — manual recovery from the stuck banner: refill budget + re-attempt once.
+  const retryConnect = () => {
+    const name = lastExternal.current;
+    reconnectBudget.current = 2;
+    setStuck(false);
+    const target = name ? wallets.find((w) => w.adapter.name === name) : undefined;
+    if (target) { reconnectBudget.current -= 1; select(target.adapter.name); }
+  };
+
+  if (stuck) {
+    return (
+      <div
+        style={{
+          position: "fixed", left: "50%", bottom: 20, transform: "translateX(-50%)", zIndex: 9999,
+          display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", borderRadius: 12,
+          background: "rgba(20,20,24,0.95)", border: "1px solid rgba(255,255,255,0.12)",
+          color: "rgba(255,255,255,0.85)", fontSize: 13, boxShadow: "0 8px 30px rgba(0,0,0,0.4)",
+        }}
+      >
+        <span>Wallet disconnected — Connection lost.</span>
+        <button
+          onClick={retryConnect}
+          style={{
+            padding: "5px 10px", borderRadius: 8, background: "#d2ff3a", color: "#0b0b0b",
+            border: "none", fontWeight: 600, fontSize: 12, cursor: "pointer",
+          }}
+        >
+          Reconnect
+        </button>
+      </div>
+    );
+  }
   return null;
 }

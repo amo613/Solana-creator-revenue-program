@@ -61,9 +61,13 @@ export function useAuth() {
   // bridge (PrivyAuthBridge) or a "Sign & Authenticate" button on another page —
   // re-check getMe here so every mounted consumer reflects the shared backend
   // cookie instead of being stuck on a stale "not authenticated".
+  // #7 — the instance that *dispatched* already set its own state, so it skips the
+  // re-check (selfDispatch) to avoid a redundant getMe; other instances still sync.
+  const selfDispatch = useRef(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const recheck = () => {
+      if (selfDispatch.current) { selfDispatch.current = false; return; }
       if (connected && publicKey) {
         api.getMe().then(() => setAuthenticated(true)).catch(() => setAuthenticated(false));
       }
@@ -83,6 +87,7 @@ export function useAuth() {
       await api.verifySignature(publicKey.toBase58(), Array.from(sig));
       setAuthenticated(true);
       flushPendingReferral(); // bind the referral the moment auth succeeds
+      selfDispatch.current = true; // #7 — we already set our own state; skip our own re-check
       if (typeof window !== "undefined") window.dispatchEvent(new Event("klout:auth-changed"));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -100,6 +105,7 @@ export function useAuth() {
       console.error("Logout request failed:", err);
     }
     setAuthenticated(false);
+    selfDispatch.current = true; // #7 — we already set our own state; skip our own re-check
     if (typeof window !== "undefined") window.dispatchEvent(new Event("klout:auth-changed"));
   }, []);
 

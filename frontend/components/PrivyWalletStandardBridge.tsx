@@ -29,6 +29,17 @@ type StdWallet = {
   };
 };
 
+// wallet-adapter persists the last-selected wallet under localStorage "walletName".
+// We only run the embedded reconnect for an embedded/email session (see #5 below).
+function lastSelectedWalletName(): string | null {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem("walletName") : null;
+    return raw ? (JSON.parse(raw) as string) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function PrivyWalletStandardBridge() {
   const { ready, wallets } = useStandardWallets();
   const { authenticated } = usePrivy();
@@ -57,7 +68,13 @@ export function PrivyWalletStandardBridge() {
     // Reload reconnect: authenticated but the embedded wallet has no account yet →
     // connect it at the Privy/standard level so wallet-adapter can use it. Once per
     // session (ref-guarded — no loop). Skipped on fresh login (already has an account).
+    // #5 — only reconnect the EMBEDDED wallet for an embedded/email session. In an
+    // external-wallet session (walletName = "Solflare" etc.) connecting the account-less
+    // embedded wallet just throws WalletAccountError (console noise) + risks adapter churn.
+    const last = lastSelectedWalletName();
+    const embeddedSession = !last || last === "Privy";
     if (
+      embeddedSession &&
       authenticated &&
       !reconnectTried.current &&
       (!privy.accounts || privy.accounts.length === 0) &&

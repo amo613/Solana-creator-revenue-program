@@ -34,6 +34,7 @@
     "fastify": "^4.28.0",
     "googleapis": "^171.4.0",
     "ioredis": "^5.4.1",
+    "jose": "^6.1.0",
     "js-sha3": "^0.9.3",
     "jsonwebtoken": "^9.0.2",
     "merkletreejs": "^0.4.0",
