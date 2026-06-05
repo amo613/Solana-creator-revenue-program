@@ -4,12 +4,14 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { useCreator, useTradingStats, useCountdown } from "@/lib/hooks";
 import { useAuth } from "@/lib/hooks";
 import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTxUrl } from "@/lib/explorer";
-import { sendBuyPresaleTx, sendBuyPresaleTxV2, fetchPresaleRemainingV2 } from "@/lib/solana/buyPresale";
+import { sendBuyPresaleTx, sendBuyPresaleTxV2, fetchPresaleRemainingV2, sendRefundPresaleTxV2 } from "@/lib/solana/buyPresale";
 import { useTradeEffect } from "@/components/TradeSuccessEffect";
 
 function InputWithFocusBorder({ value, onChange, placeholder, min }: {
@@ -66,6 +68,47 @@ export default function IpoParticipationPage({
   const [livePresaleSold, setLivePresaleSold] = useState<number | null>(null);
   const [liveEntries, setLiveEntries] = useState<LiveEntry[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+
+  // ── Failed-IPO refund (NEW-IPO.md) ─────────────────────────────────────────
+  const [refundBalance, setRefundBalance] = useState<number>(0);
+  const [refunding, setRefunding] = useState(false);
+
+  useEffect(() => {
+    if (creator?.status !== "IPO_FAILED" || !creator.tokenMint || !wallet.publicKey) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const ata = getAssociatedTokenAddressSync(
+          new PublicKey(creator.tokenMint!),
+          wallet.publicKey!,
+          true,
+          TOKEN_2022_PROGRAM_ID
+        );
+        const bal = await connection.getTokenAccountBalance(ata);
+        if (!cancelled) setRefundBalance(Number(bal.value.amount));
+      } catch {
+        if (!cancelled) setRefundBalance(0);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [creator?.status, creator?.tokenMint, wallet.publicKey, connection]);
+
+  async function handleClaimRefund() {
+    if (!creator?.tokenMint || refundBalance <= 0) return;
+    setRefunding(true);
+    setTxError(null);
+    try {
+      const sig = await sendRefundPresaleTxV2(connection, wallet, creator.tokenMint, refundBalance);
+      setTxSig(sig);
+      setRefundBalance(0);
+    } catch (e: any) {
+      setTxError(e?.message ?? "Refund failed");
+    } finally {
+      setRefunding(false);
+    }
+  }
 
   useEffect(() => {
     if (!creator?.tokenMint) return;
@@ -297,17 +340,30 @@ export default function IpoParticipationPage({
             </div>
           </div>
 
-          {/* Progress bar */}
-          <div className="relative z-10 px-6 pb-5 pt-3">
-            <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--bg-3)" }}>
+          {/* Progress bar with 70% soft-cap marker */}
+          <div className="relative z-10 px-6 pb-6 pt-3">
+            <div className="relative">
+              <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--bg-3)" }}>
+                <div
+                  className="h-full rounded-full transition-all duration-700"
+                  style={{
+                    width: `${progressPct}%`,
+                    background: "var(--lime)",
+                    boxShadow: "0 0 10px rgba(210,255,58,0.4)",
+                  }}
+                />
+              </div>
+              {/* Soft-cap tick at 70% — the line a presale must cross to list */}
               <div
-                className="h-full rounded-full transition-all duration-700"
-                style={{
-                  width: `${progressPct}%`,
-                  background: "var(--lime)",
-                  boxShadow: "0 0 10px rgba(210,255,58,0.4)",
-                }}
+                className="absolute top-0 h-2 w-0.5 -translate-x-1/2 rounded-full"
+                style={{ left: "70%", background: progressPct >= 70 ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.55)" }}
               />
+              <div
+                className="absolute -translate-x-1/2 text-[8px] font-bold uppercase tracking-wider whitespace-nowrap"
+                style={{ left: "70%", top: "10px", color: progressPct >= 70 ? "var(--lime)" : "var(--ink-3)" }}
+              >
+                soft cap
+              </div>
             </div>
           </div>
         </div>
@@ -331,7 +387,61 @@ export default function IpoParticipationPage({
           </div>
 
           <div className="p-6">
-            {creator.status !== "IPO_ACTIVE" ? (
+            {creator.status === "IPO_FAILED" ? (
+              <div className="text-center py-8 space-y-4">
+                <div
+                  className="w-12 h-12 rounded-full mx-auto flex items-center justify-center"
+                  style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}
+                >
+                  <span className="material-symbols-outlined text-xl text-red-400">undo</span>
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-white mb-1">IPO didn’t reach its minimum</p>
+                  <p className="text-xs leading-relaxed" style={{ color: "var(--ink-2)" }}>
+                    This presale fell short of the 70% soft cap and was cancelled — no payout, no
+                    listing. You can claim your invested SOL back (~99%; the 1% token fee from your
+                    purchase isn’t recoverable).
+                  </p>
+                </div>
+                {!connected ? (
+                  <p className="text-xs font-semibold" style={{ color: "var(--ink-3)" }}>
+                    Connect your wallet to claim your refund.
+                  </p>
+                ) : refundBalance <= 0 ? (
+                  <p className="text-xs font-semibold" style={{ color: "var(--ink-3)" }}>
+                    No refundable shares found for this wallet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    <button
+                      onClick={handleClaimRefund}
+                      disabled={refunding}
+                      className="w-full py-3 rounded-xl font-bold transition-all disabled:opacity-50"
+                      style={{ background: "var(--lime)", color: "#000" }}
+                    >
+                      {refunding
+                        ? "Claiming…"
+                        : `Claim refund · ~${((refundBalance * Number(creator?.ipoPricePerShareLamports ?? 0)) / 1e9).toFixed(4)} SOL`}
+                    </button>
+                    <p className="text-[10px]" style={{ color: "var(--ink-3)" }}>
+                      Returns {refundBalance.toLocaleString()} shares
+                    </p>
+                  </div>
+                )}
+                {txError && <p className="text-xs text-red-400">{txError}</p>}
+                {txSig && (
+                  <a
+                    href={solscanTxUrl(txSig)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block text-xs underline"
+                    style={{ color: "var(--lime)" }}
+                  >
+                    View transaction →
+                  </a>
+                )}
+              </div>
+            ) : creator.status !== "IPO_ACTIVE" ? (
               <div className="text-center py-10">
                 <div
                   className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center"

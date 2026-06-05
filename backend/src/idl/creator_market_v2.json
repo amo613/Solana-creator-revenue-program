@@ -995,6 +995,107 @@
       ]
     },
     {
+      "name": "refund_presale",
+      "docs": [
+        "Permissionless investor refund for a FAILED presale (below MIN_RAISE_BPS at expiry).",
+        "Buyer returns `tokens_to_return` presale tokens and reclaims tokens × presale_price SOL."
+      ],
+      "discriminator": [
+        70,
+        192,
+        242,
+        198,
+        106,
+        202,
+        142,
+        48
+      ],
+      "accounts": [
+        {
+          "name": "buyer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "global_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  118,
+                  50
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pool_state.mint",
+                "account": "PoolState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "buyer_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "tokens_to_return",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "release_creator_funds",
       "docs": [
         "A2 + A4: on a paid dividend round, release the creator's fee escrow + one IPO-retention",
@@ -1858,6 +1959,19 @@
       ]
     },
     {
+      "name": "PresaleRefundEvent",
+      "discriminator": [
+        22,
+        66,
+        101,
+        12,
+        174,
+        128,
+        185,
+        69
+      ]
+    },
+    {
       "name": "TradeEvent",
       "discriminator": [
         189,
@@ -2061,6 +2175,16 @@
       "code": 6037,
       "name": "NotDefaultDistributor",
       "msg": "Distributor is not a default (SOL) distributor"
+    },
+    {
+      "code": 6038,
+      "name": "PresaleBelowSoftCap",
+      "msg": "Presale raised below the minimum soft cap — cannot end/pay out a failed IPO"
+    },
+    {
+      "code": 6039,
+      "name": "PresaleNotFailed",
+      "msg": "Presale did not fail (it sold out or met the soft cap) — refunds are not available"
     }
   ],
   "types": [
@@ -2717,6 +2841,34 @@
           },
           {
             "name": "amm_sol_liquidity",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PresaleRefundEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "buyer",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "tokens_returned",
+            "type": "u64"
+          },
+          {
+            "name": "sol_refunded",
             "type": "u64"
           },
           {

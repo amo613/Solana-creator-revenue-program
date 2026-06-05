@@ -117,4 +117,11 @@ pub enum MarketError {
 
     #[msg("Distributor is not a default (SOL) distributor")]
     NotDefaultDistributor,
+
+    // Soft-cap / refund errors (NEW-IPO.md)
+    #[msg("Presale raised below the minimum soft cap — cannot end/pay out a failed IPO")]
+    PresaleBelowSoftCap,
+
+    #[msg("Presale did not fail (it sold out or met the soft cap) — refunds are not available")]
+    PresaleNotFailed,
 }

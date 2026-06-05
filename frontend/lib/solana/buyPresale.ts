@@ -201,6 +201,65 @@ export async function sendBuyPresaleTxV2(
 }
 
 /**
+ * Reclaim SOL from a FAILED presale (NEW-IPO.md). Returns `tokensToReturn` presale tokens
+ * to the pool and receives tokens × presale_price SOL back. Only valid when the IPO failed
+ * its soft cap (the program enforces this; the UI only shows the button for IPO_FAILED).
+ */
+export async function sendRefundPresaleTxV2(
+  connection: Connection,
+  wallet: WalletContextState,
+  mintAddress: string,
+  tokensToReturn: number
+): Promise<string> {
+  if (!wallet.publicKey) throw new Error("Wallet not connected");
+  if (!wallet.sendTransaction) throw new Error("Wallet does not support sendTransaction");
+
+  const mint = new PublicKey(mintAddress);
+  const buyer = wallet.publicKey;
+
+  const [globalConfigPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("global_v2")],
+    CREATOR_MARKET_V2_PROGRAM_ID
+  );
+  const [poolStatePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool_state_v2"), mint.toBuffer()],
+    CREATOR_MARKET_V2_PROGRAM_ID
+  );
+  const poolVault = getAssociatedTokenAddressSync(mint, poolStatePda, true, TOKEN_2022_PROGRAM_ID);
+  const buyerTokenAccount = getAssociatedTokenAddressSync(mint, buyer, true, TOKEN_2022_PROGRAM_ID);
+
+  const program = getCreatorMarketV2Program(connection, wallet) as any;
+  const ix = await program.methods
+    .refundPresale(new BN(tokensToReturn))
+    .accounts({
+      buyer,
+      globalConfig: globalConfigPda,
+      poolState: poolStatePda,
+      mint,
+      poolVault,
+      buyerTokenAccount,
+      tokenProgram: TOKEN_2022_PROGRAM_ID,
+      systemProgram: new PublicKey("11111111111111111111111111111111"),
+    })
+    .instruction();
+
+  const tx = new Transaction();
+  tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }));
+  tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }));
+  tx.add(ix);
+  tx.feePayer = buyer;
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  const sig = await wallet.sendTransaction!(tx, connection, {
+    skipPreflight: false,
+    preflightCommitment: "confirmed",
+    maxRetries: 3,
+  });
+  await confirmTransaction(connection, sig);
+  return sig;
+}
+
+/**
  * @param slippageBps — slippage in basis points (e.g. 100 = 1%). Pass null for "max" (no protection).
  */
 export async function sendBuyAmmTx(

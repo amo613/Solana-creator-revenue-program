@@ -65,6 +65,23 @@ pub fn handler(ctx: Context<EndPresale>, retained_lamports: u64) -> Result<()> {
         MarketError::PresaleStillActive
     );
 
+    // Soft cap (NEW-IPO.md): a time-expired presale must have reached MIN_RAISE_BPS of its
+    // offered shares to be allowed to pay out + list. A full sell-out always passes
+    // (presale_sold == presale_total ⇒ 100% ≥ any cap). Below the cap, end_presale is
+    // rejected: the presale stays presale_complete=false, the AMM never activates, and
+    // buyers reclaim their SOL via refund_presale. ipoMonitorJob already refuses to call
+    // this on a sub-cap raise; this guard is the on-chain backstop so no buggy or rogue
+    // caller can ever force a payout on a failed IPO.
+    let soft_cap_shares = (presale_total as u128)
+        .checked_mul(MIN_RAISE_BPS as u128)
+        .ok_or(MarketError::MathOverflow)?
+        .checked_div(10_000)
+        .ok_or(MarketError::DivisionByZero)? as u64;
+    require!(
+        presale_sold == presale_total || presale_sold >= soft_cap_shares,
+        MarketError::PresaleBelowSoftCap
+    );
+
     let mut amm_sol_liquidity: u64 = 0;
 
     if total_raised > 0 {

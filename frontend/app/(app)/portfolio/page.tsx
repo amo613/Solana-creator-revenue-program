@@ -26,13 +26,14 @@ import DividendsPanel from "@/components/portfolio/DividendsPanel";
 import WatchlistCards from "@/components/portfolio/WatchlistCards";
 import ActivityList from "@/components/portfolio/ActivityList";
 import ReferralsPanel from "@/components/portfolio/ReferralsPanel";
+import FailedIpoRefunds, { type FailedIpoItem } from "@/components/portfolio/FailedIpoRefunds";
 
 interface TokenHolding {
   mint: string;
   balance: string;
   balanceRaw: string;
   decimals: number;
-  creator?: { handle: string; displayName: string; status: string; avatarUrl?: string | null } | null;
+  creator?: { handle: string; displayName: string; status: string; avatarUrl?: string | null; ipoPricePerShareLamports?: string | null } | null;
 }
 
 function walletGradient(wallet: string): string {
@@ -185,7 +186,7 @@ function LpPositionsTable({ positions, onRefresh }: { positions: LpPortfolioPosi
   );
 }
 
-type Tab = "holdings" | "activity" | "liquidity" | "dividends" | "referrals" | "alerts" | "watchlist";
+type Tab = "holdings" | "refunds" | "activity" | "liquidity" | "dividends" | "referrals" | "alerts" | "watchlist";
 
 /** Live "updated Xs ago" label — isolated so only it re-renders (no network). */
 function UpdatedAgo({ since }: { since: number | null }) {
@@ -345,6 +346,22 @@ export default function PortfolioPage() {
   const solUsd = useSolPrice();
 
   const mints = useMemo(() => holdings.map((h) => h.mint), [holdings]);
+
+  // Failed-IPO refunds (NEW-IPO.md): holdings whose creator's IPO was cancelled below soft cap.
+  const failedIpoHoldings = useMemo<FailedIpoItem[]>(
+    () =>
+      holdings
+        .filter((h) => h.creator?.status === "IPO_FAILED" && Number(h.balanceRaw) > 0)
+        .map((h) => ({
+          mint: h.mint,
+          handle: h.creator!.handle,
+          displayName: h.creator!.displayName,
+          avatarUrl: h.creator!.avatarUrl ?? null,
+          shares: Number(h.balanceRaw),
+          priceLamports: Number(h.creator!.ipoPricePerShareLamports ?? 0),
+        })),
+    [holdings]
+  );
   const { priceSolByMint, loading: marketLoading, updatedAt } = usePortfolioMarket(mints, refreshKey);
 
   // ── Derived portfolio numbers ───────────────────────────────────────────────
@@ -403,6 +420,9 @@ export default function PortfolioPage() {
 
   const tabs: { id: Tab; label: string; count: number }[] = [
     { id: "holdings", label: "Holdings", count: positions.length },
+    ...(failedIpoHoldings.length > 0
+      ? [{ id: "refunds" as Tab, label: "Failed IPO", count: failedIpoHoldings.length }]
+      : []),
     { id: "activity", label: "Activity", count: recentTrades.length },
     { id: "liquidity", label: "Liquidity", count: lpPositions.length },
     { id: "dividends", label: "Dividends", count: calendarRounds.length },
@@ -611,6 +631,10 @@ export default function PortfolioPage() {
               loading={loading}
             />
           )
+        )}
+
+        {activeTab === "refunds" && (
+          <FailedIpoRefunds items={failedIpoHoldings} onClaimed={refresh} />
         )}
 
         {activeTab === "activity" && (

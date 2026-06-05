@@ -34,7 +34,7 @@ export function WalletProviderWrapper({
     const devnetHttp = process.env.NEXT_PUBLIC_SOLANA_RPC || clusterApiUrl("devnet");
     const mainnetHttp = process.env.NEXT_PUBLIC_SOLANA_RPC_MAINNET || "https://api.mainnet-beta.solana.com";
     return {
-      loginMethods: ["email", "google", "twitter", "wallet"],
+      loginMethods: ["email", "google", "twitter", "instagram", "wallet"],
       embeddedWallets: {
         // No Privy "Confirm transaction" modal for embedded wallets — our own UI is the
         // confirmation (web2-friendly). This also unblocks multi-signer txs (e.g. the LP

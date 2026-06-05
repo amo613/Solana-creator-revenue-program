@@ -184,6 +184,7 @@ export interface CreatorByMint {
   tokenMint: string;
   status: string;
   raydiumPoolId: string | null;
+  ipoPricePerShareLamports?: string | null;
 }
 
 export async function getCreatorByMint(mint: string) {

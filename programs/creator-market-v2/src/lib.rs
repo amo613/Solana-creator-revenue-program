@@ -24,6 +24,7 @@ pub use instructions::user::claim_lp_fees::*;
 pub use instructions::user::withdraw_liquidity::*;
 pub use instructions::user::release_creator_funds::*;
 pub use instructions::user::sweep_default_to_distributor::*;
+pub use instructions::user::refund_presale::*;
 
 #[program]
 pub mod creator_market_v2 {
@@ -139,5 +140,11 @@ pub mod creator_market_v2 {
         tranche_lamports: u64,
     ) -> Result<()> {
         instructions::user::sweep_default_to_distributor::handler(ctx, round, year, tranche_lamports)
+    }
+
+    /// Permissionless investor refund for a FAILED presale (below MIN_RAISE_BPS at expiry).
+    /// Buyer returns `tokens_to_return` presale tokens and reclaims tokens × presale_price SOL.
+    pub fn refund_presale(ctx: Context<RefundPresale>, tokens_to_return: u64) -> Result<()> {
+        instructions::user::refund_presale::handler(ctx, tokens_to_return)
     }
 }

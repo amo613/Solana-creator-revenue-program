@@ -210,6 +210,13 @@ export default function CreatorDashboardPage() {
     </EmptyState>
   );
 
+  if (creator.status === "IPO_FAILED") return (
+    <EmptyState
+      icon="undo"
+      text="Your IPO didn't reach its 70% minimum, so it was cancelled — no payout and no listing. The investors who took part can reclaim their SOL on the IPO page. Reach out if you'd like to relaunch."
+    />
+  );
+
   const showCreateToken = creator.status === "REVENUE_VERIFIED" && !creator.tokenMint;
   const showSetPrice = !!creator.tokenMint
     && creator.status !== "VERIFIED_READY_FOR_IPO"

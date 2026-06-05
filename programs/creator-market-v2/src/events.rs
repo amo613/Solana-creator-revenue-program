@@ -20,6 +20,15 @@ pub struct PresaleEndedEvent {
 }
 
 #[event]
+pub struct PresaleRefundEvent {
+    pub buyer: Pubkey,
+    pub mint: Pubkey,
+    pub tokens_returned: u64,
+    pub sol_refunded: u64,
+    pub timestamp: i64,
+}
+
+#[event]
 pub struct AmmActivatedEvent {
     pub mint: Pubkey,
     pub real_token_reserves: u64,

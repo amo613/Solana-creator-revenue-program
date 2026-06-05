@@ -219,6 +219,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           tokenMint: true,
           status: true,
           raydiumPoolId: true,
+          ipoPricePerShareLamports: true,
         },
       });
 

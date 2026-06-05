@@ -5,7 +5,7 @@ import { getProvider } from "../config/solana";
 import { getCreatorMarketProgram, getCreatorMarketV2Program, endPresaleAndActivateAmmV2 } from "../services/solanaService";
 import { runMigrateToRaydium, splitLpTokens } from "../services/raydiumMigration";
 import { maybeCreateReferralEarning } from "../services/referralService";
-import { notify } from "../services/notificationService";
+import { notify, notifyMany } from "../services/notificationService";
 
 const IPO_MONITOR_INTERVAL_MS = 30_000;
 
@@ -284,6 +284,62 @@ async function checkAndEndIposOnce(): Promise<void> {
 
       // Skip only when fully done, or when not yet time to end
       if ((presaleComplete && ammLive) || (!presaleComplete && !shouldEndByTime && !shouldEndBySoldOut)) {
+        continue;
+      }
+
+      // ── Soft cap (NEW-IPO.md): a time-expired V2 presale below MIN_RAISE_BPS is a
+      // FAILED IPO. Do NOT end/activate — end_presale would now reject it on-chain
+      // (PresaleBelowSoftCap) and we'd log that error every 30s. Mark IPO_FAILED so the
+      // frontend shows the refund panel and the creator leaves the IPO_ACTIVE working set.
+      // MUST mirror MIN_RAISE_BPS in programs/creator-market-v2/src/constants.rs.
+      const MIN_RAISE_BPS = 7000n;
+      const softCapShares =
+        presaleTotalShares > 0n ? (presaleTotalShares * MIN_RAISE_BPS) / 10000n : 0n;
+      const belowSoftCap =
+        presaleTotalShares > 0n &&
+        presaleSharesSold < softCapShares &&
+        presaleSharesSold !== presaleTotalShares;
+
+      if (isV2 && !presaleComplete && shouldEndByTime && !shouldEndBySoldOut && belowSoftCap) {
+        logger.warn(
+          "[IpoMonitor] V2 presale FAILED soft cap for creator %s (sold %s / softCap %s / total %s) → IPO_FAILED",
+          creator.id,
+          presaleSharesSold.toString(),
+          softCapShares.toString(),
+          presaleTotalShares.toString()
+        );
+        await prisma.creator.update({
+          where: { id: creator.id },
+          data: { status: "IPO_FAILED" },
+        });
+        notify(creator.walletAddress, "CREATOR_IPO_FAILED", {
+          dedupeKey: `ipofailed:${creator.id}`,
+          payload: { handle: creator.handle, displayName: creator.displayName },
+        }).catch(() => {});
+
+        // Notify every presale buyer that they can claim their refund (money-critical).
+        // NB: TradeEvent has NO `type` column — presale buys are phase="PRESALE" + isBuy=true
+        // (identical query to badgeJob's EARLY_BACKER). notifyMany chunks to 50 in-flight +
+        // allSettled (Resend rate-limits); this branch runs once so batching protects delivery.
+        if (creator.tokenMint) {
+          try {
+            const buyers = await prisma.tradeEvent.findMany({
+              where: { creatorMint: creator.tokenMint, phase: "PRESALE", isBuy: true },
+              distinct: ["traderWallet"],
+              select: { traderWallet: true },
+            });
+            await notifyMany(
+              buyers.map((b) => b.traderWallet),
+              "HELD_CREATOR_IPO_FAILED",
+              (w) => ({
+                dedupeKey: `ipofailed-refund:${creator.id}:${w}`,
+                payload: { handle: creator.handle, displayName: creator.displayName },
+              })
+            );
+          } catch (err: any) {
+            logger.error({ err }, "[IpoMonitor] refund-notify failed for %s", creator.id);
+          }
+        }
         continue;
       }
 

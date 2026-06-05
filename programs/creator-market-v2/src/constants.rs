@@ -15,6 +15,13 @@ pub const PRESALE_PLATFORM_SHARE_BPS: u64 = 250;        // 2.5% → platform tre
 pub const PRESALE_AMM_LIQUIDITY_BPS: u64 = 250;         // 2.5% stays in pool as AMM seed SOL
 // Invariant: 9500 + 250 + 250 = 10000 BPS
 
+// Soft cap (NEW-IPO.md): minimum fraction of offered shares that must be sold for a
+// time-expired presale to be a SUCCESS. A full sell-out is always a success. Below this
+// at expiry → FAILED IPO → no payout, investors refund via refund_presale.
+// 7000 = 70%. Set to 10_000 for "sell-out only". Single source of truth; the backend
+// monitor mirrors this value (ipoMonitorJob.ts) and MUST be kept in sync.
+pub const MIN_RAISE_BPS: u64 = 7000;
+
 // Trading fee split (must sum to 10_000)
 pub const TRADING_FEE_PLATFORM_SHARE_BPS: u64 = 3500;  // 35% → platform treasury
 pub const TRADING_FEE_CREATOR_SHARE_BPS: u64  = 3000;  // 30% → creator wallet

@@ -359,6 +359,7 @@ enum CreatorStatus {
   SUSPENDED
   REVENUE_VERIFIED
   DRAFT
+  IPO_FAILED
 }
 
 enum DividendStatus {

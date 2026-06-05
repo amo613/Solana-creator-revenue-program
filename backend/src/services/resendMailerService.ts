@@ -287,6 +287,7 @@ export type NotificationEvent =
     | "CREATOR_READY_FOR_IPO"
     | "CREATOR_IPO_LIVE"
     | "CREATOR_LISTED"
+    | "CREATOR_IPO_FAILED"
     | "CREATOR_DIVIDEND_DUE"
     | "CREATOR_DEFAULT_WARNING"
     | "CREATOR_DEFAULTED"
@@ -297,11 +298,13 @@ export type NotificationEvent =
     | "HELD_CREATOR_IPO"
     | "HELD_CREATOR_LISTED"
     | "HELD_CREATOR_DEFAULT"
+    | "HELD_CREATOR_IPO_FAILED"
     | "PORTFOLIO_MOVE";
 
 // URL helpers — all centralised on FRONTEND_URL so renderers stay env-agnostic.
 const creatorDashboardUrl = () => `${FRONTEND_URL}/creator`;
 const creatorPageUrl = (handle: string) => `${FRONTEND_URL}/creators/${encodeURIComponent(handle)}`;
+const ipoPageUrl = (handle: string) => `${FRONTEND_URL}/ipo/${encodeURIComponent(handle)}`;
 const dividendPageUrl = (handle: string) => `${FRONTEND_URL}/creators/${encodeURIComponent(handle)}/dividends`;
 const portfolioUrl = () => `${FRONTEND_URL}/portfolio`;
 
@@ -615,6 +618,46 @@ function renderEvent(
                     ctaUrl: portfolioUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
+                }),
+            };
+        }
+        case "CREATOR_IPO_FAILED": {
+            const a = ACCENT_RED;
+            return {
+                subject: `Dein IPO hat das Minimum nicht erreicht — ${atHandle}`,
+                preheader: `Der Presale lag unter 70 % — das IPO wurde abgebrochen.`,
+                html: emailShell({
+                    preheader: `Der Presale lag unter 70 % — das IPO wurde abgebrochen.`,
+                    accent: a,
+                    badge: "IPO FEHLGESCHLAGEN",
+                    heading: "Dein IPO hat das Minimum verfehlt.",
+                    body:
+                        para(`Der Presale für ${highlight(atHandle, a)} hat die ${highlight("70 %-Mindestgrenze", a)} bis zum Ablauf nicht erreicht.`) +
+                        para("Das IPO wurde abgebrochen — keine Auszahlung, kein Listing. Investoren können ihren Einsatz zurückfordern."),
+                    ctaText: "Zum Dashboard →",
+                    ctaUrl: creatorDashboardUrl(),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail als Creator auf Klout.`,
+                }),
+            };
+        }
+        case "HELD_CREATOR_IPO_FAILED": {
+            const a = ACCENT_RED;
+            return {
+                subject: `${atHandle}: IPO gescheitert — hol dir dein SOL zurück`,
+                preheader: `Der Presale hat das 70 %-Minimum verfehlt — du kannst deinen Einsatz zurückfordern.`,
+                html: emailShell({
+                    preheader: `Der Presale hat das 70 %-Minimum verfehlt — du kannst deinen Einsatz zurückfordern.`,
+                    accent: a,
+                    badge: "IPO GESCHEITERT",
+                    heading: "Du kannst dein Investment zurückholen.",
+                    body:
+                        para(`Das IPO von ${highlight(atHandle, a)} hat die ${highlight("70 %-Mindestgrenze", a)} nicht erreicht und wurde abgebrochen.`) +
+                        para(`Dein investiertes SOL ist nicht verloren — du kannst es jederzeit zurückfordern. Öffne die IPO-Seite und klicke auf „Claim refund“.`),
+                    ctaText: "Refund anfordern →",
+                    ctaUrl: ipoPageUrl(handle),
+                    unsubscribeUrl,
+                    footerNote: `Du erhältst diese E-Mail, weil du in diesem Presale Anteile gekauft hast.`,
                 }),
             };
         }

@@ -53,6 +53,7 @@ const DEFAULT_PREFS: Record<NotificationEvent, ResolvedPrefs> = {
   CREATOR_READY_FOR_IPO:    { email: true, telegram: true, inapp: true },
   CREATOR_IPO_LIVE:         { email: true, telegram: true, inapp: true },
   CREATOR_LISTED:           { email: true, telegram: true, inapp: true },
+  CREATOR_IPO_FAILED:       { email: true, telegram: true, inapp: true },
   CREATOR_DIVIDEND_DUE:     { email: true, telegram: true, inapp: true },
   CREATOR_DEFAULT_WARNING:  { email: true, telegram: true, inapp: true },
   CREATOR_DEFAULTED:        { email: true, telegram: true, inapp: true },
@@ -62,6 +63,7 @@ const DEFAULT_PREFS: Record<NotificationEvent, ResolvedPrefs> = {
   HELD_CREATOR_IPO:         { email: false, telegram: false, inapp: true }, // opt-in
   HELD_CREATOR_LISTED:      { email: false, telegram: false, inapp: true }, // opt-in
   HELD_CREATOR_DEFAULT:     { email: false, telegram: false, inapp: true }, // opt-in
+  HELD_CREATOR_IPO_FAILED:  { email: true,  telegram: true,  inapp: true }, // money-critical → default-ON
   PORTFOLIO_MOVE:           { email: false, telegram: false, inapp: true }, // opt-in
 };
 
