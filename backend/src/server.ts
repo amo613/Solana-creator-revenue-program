@@ -6,6 +6,8 @@ import prisma from "./config/database";
 import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
 import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
+import { startCampaignMonitorJob } from "./jobs/campaignMonitorJob";
+import { startQuestTrackingJob } from "./jobs/questTrackingJob";
 import { scheduleSnapshotJob } from "./jobs/snapshotJob";
 import { ensureWebhook, ensureLpWebhook, ensureEscrowWebhook } from "./services/heliusWebhookService";
 import { startPreLaunchJob } from "./jobs/preLaunchJob";
@@ -69,6 +71,14 @@ async function main() {
     await app.listen({ port, host: "0.0.0.0" });
     app.log.info(`Server running on http://0.0.0.0:${port}`);
     setImmediate(() => {
+      if (process.env.MARKETPLACE_ENABLED === "true") {
+        Promise.resolve(startCampaignMonitorJob()).catch((err) => {
+          app.log.error("Failed to start campaign monitor job:", err);
+        });
+        Promise.resolve(startQuestTrackingJob()).catch((err) => {
+          app.log.error("Failed to start quest tracking job:", err);
+        });
+      }
       Promise.resolve(startIpoMonitorJob()).catch((err) => {
         app.log.error("Failed to start IPO monitor job:", err);
       });
