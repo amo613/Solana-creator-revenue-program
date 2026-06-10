@@ -299,7 +299,15 @@ export type NotificationEvent =
     | "HELD_CREATOR_LISTED"
     | "HELD_CREATOR_DEFAULT"
     | "HELD_CREATOR_IPO_FAILED"
-    | "PORTFOLIO_MOVE";
+    | "PORTFOLIO_MOVE"
+    // Marketplace (MARKETPLACE-ESCROW.md T-059)
+    | "MARKET_INVITE"
+    | "MARKET_APPLICATION"
+    | "MARKET_DEAL_OPENED"
+    | "MARKET_MILESTONE_HOLD"
+    | "MARKET_MILESTONE_RELEASED"
+    | "MARKET_QUEST_CLAIMABLE"
+    | "MARKET_DISPUTE";
 
 // URL helpers — all centralised on FRONTEND_URL so renderers stay env-agnostic.
 const creatorDashboardUrl = () => `${FRONTEND_URL}/creator`;
@@ -328,6 +336,34 @@ function renderEvent(
     const atHandle = handle ? `@${handle}` : displayName;
 
     switch (event) {
+        // ── Marketplace (T-059) — one shared Klout layout; the specifics come
+        // via payload: { subject, badge, heading, body, ctaText, ctaUrl }.
+        case "MARKET_INVITE":
+        case "MARKET_APPLICATION":
+        case "MARKET_DEAL_OPENED":
+        case "MARKET_MILESTONE_HOLD":
+        case "MARKET_MILESTONE_RELEASED":
+        case "MARKET_QUEST_CLAIMABLE":
+        case "MARKET_DISPUTE": {
+            const a = event === "MARKET_DISPUTE" ? ACCENT_GREEN : ACCENT_LIME;
+            const subject = (p.subject as string) ?? "Klout Marketplace — Update";
+            const bodyText = (p.body as string) ?? "";
+            return {
+                subject,
+                preheader: bodyText.slice(0, 110),
+                html: emailShell({
+                    preheader: bodyText.slice(0, 110),
+                    accent: a,
+                    badge: (p.badge as string) ?? "MARKETPLACE",
+                    heading: (p.heading as string) ?? subject,
+                    body: para(bodyText),
+                    ctaText: (p.ctaText as string) ?? "Zum Marketplace →",
+                    ctaUrl: (p.ctaUrl as string) ?? `${FRONTEND_URL}/marketplace`,
+                    unsubscribeUrl,
+                    footerNote: "Du erhältst diese E-Mail für Aktivität im Klout-Marketplace.",
+                }),
+            };
+        }
         case "CREATOR_REVENUE_VERIFIED": {
             const a = ACCENT_GREEN;
             return {

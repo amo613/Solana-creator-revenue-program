@@ -26,6 +26,7 @@ import { valuationRoutes } from "./routes/valuation";
 import { platformRoutes } from "./routes/platform";
 import { liquidityRoutes } from "./routes/liquidity";
 import { notificationRoutes } from "./routes/notifications";
+import { marketplaceRoutes } from "./routes/marketplace";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -144,6 +145,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(liquidityRoutes, { prefix: "/api/liquidity" });
   await app.register(referralRoutes, { prefix: "/api/referrals" });
   await app.register(notificationRoutes, { prefix: "/api/notifications" });
+
+  // Brand-escrow marketplace — feature-flagged (T-000: ships dark when off)
+  if (process.env.MARKETPLACE_ENABLED === "true") {
+    await app.register(marketplaceRoutes, { prefix: "/api/marketplace" });
+  }
 
   return app;
 }

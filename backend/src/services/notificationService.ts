@@ -65,6 +65,14 @@ const DEFAULT_PREFS: Record<NotificationEvent, ResolvedPrefs> = {
   HELD_CREATOR_DEFAULT:     { email: false, telegram: false, inapp: true }, // opt-in
   HELD_CREATOR_IPO_FAILED:  { email: true,  telegram: true,  inapp: true }, // money-critical → default-ON
   PORTFOLIO_MOVE:           { email: false, telegram: false, inapp: true }, // opt-in
+  // Marketplace (T-059) — lifecycle alerts are money-/deal-relevant → default-ON
+  MARKET_INVITE:             { email: true, telegram: true, inapp: true },
+  MARKET_APPLICATION:        { email: true, telegram: true, inapp: true },
+  MARKET_DEAL_OPENED:        { email: true, telegram: true, inapp: true },
+  MARKET_MILESTONE_HOLD:     { email: true, telegram: true, inapp: true },
+  MARKET_MILESTONE_RELEASED: { email: true, telegram: true, inapp: true },
+  MARKET_QUEST_CLAIMABLE:    { email: true, telegram: true, inapp: true },
+  MARKET_DISPUTE:            { email: true, telegram: true, inapp: true },
 };
 
 function resolvePrefs(

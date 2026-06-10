@@ -113,16 +113,40 @@ model Creator {
   tiktokRefreshToken          String?
   tiktokTokenExpiry           DateTime?
   tiktokHandle                String?
+  // ── Marketplace (MARKETPLACE-ESCROW.md §9) — decoupled from the IPO gate (L5)
+  canAcceptDeals              Boolean               @default(false)
+  // per-platform OAuth token health for deal delivery: { x: "ready"|"needs_reconnect", ... } (T-021)
+  tokenHealth                 Json?
+  // hire profile (rate card shown on /marketplace/hire)
+  hireRateUsdc                BigInt?
+  hireServices                String[]              @default([])
+  hireBlurb                   String?
+  // combined Klout score + deal reputation (§11A) — distinct from trustScore/dividend axis
+  kloutScore                  Int?
+  kloutScorePillars           Json?
+  kloutScoreTier              String?
+  kloutScoreComputedAt        DateTime?
+  kloutVerdict                String?
+  dealsCompleted              Int                   @default(0)
+  dealsDisputedAgainst        Int                   @default(0)
+  dealsNoShow                 Int                   @default(0)
+  dealReputationModifier      Int                   @default(0)
   bundleItems                 BundleItem[]
   comments                    CreatorComment[]
   metrics                     CreatorMetrics[]
   milestones                  CreatorMilestone[]
   dividendRounds              DividendRound[]
   preLaunchSubscribers        PreLaunchSubscriber[]
+  applications                Application[]
+  deals                       Deal[]
+  submissions                 Submission[]
+  questParticipations         QuestParticipation[]
+  questWins                   QuestWinner[]
 
   @@index([createdAt])
   @@index([preLaunchEnabled, preLaunchAt])
   @@index([status])
+  @@index([canAcceptDeals])
 }
 
 model CreatorAnnouncement {
@@ -263,8 +287,8 @@ model LiquidityPosition {
 }
 
 model MilestoneVote {
-  id          String           @id @default(dbgenerated("(gen_random_uuid())::text"))
-  milestoneId String
+  id            String           @id @default(dbgenerated("(gen_random_uuid())::text"))
+  milestoneId   String
   walletAddress String
   vote          Boolean
   sharesAtVote  BigInt
@@ -497,11 +521,394 @@ model NotificationContact {
 model NotificationLog {
   id            String   @id @default(cuid())
   walletAddress String
-  event         String   // NotificationEvent (TS union, see notificationService.ts)
-  channel       String   // "email" | "telegram" | "inapp"
-  dedupeKey     String   // e.g. "verify:<creatorId>", "alert:<alertId>", "vestfail:<creatorId>:<YYYY-MM-DD>"
+  event         String // NotificationEvent (TS union, see notificationService.ts)
+  channel       String // "email" | "telegram" | "inapp"
+  dedupeKey     String // e.g. "verify:<creatorId>", "alert:<alertId>", "vestfail:<creatorId>:<YYYY-MM-DD>"
   sentAt        DateTime @default(now())
 
   @@unique([walletAddress, event, channel, dedupeKey])
   @@index([walletAddress, sentAt])
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── Brand-Escrow Marketplace (MARKETPLACE-ESCROW.md §9 — additive domain) ────
+// Separate from the equity/dividend domain. Amounts are raw USDC (6 decimals)
+// in BigInt. On-chain refs: program 4wk5snim… (BRAND_ESCROW_PROGRAM_ID).
+// ════════════════════════════════════════════════════════════════════════════
+
+model Brand {
+  id            String     @id @default(cuid())
+  walletAddress String     @unique
+  name          String
+  logoUrl       String?
+  bio           String?
+  category      String?
+  socials       Json       @default("{}")
+  privyDid      String?    @unique
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @default(now()) @updatedAt
+  campaigns     Campaign[]
+
+  @@index([createdAt])
+}
+
+model Campaign {
+  id                      String               @id @default(cuid())
+  brandId                 String
+  // on-chain u64 PDA seed allocated by brand_state at create_campaign (#2);
+  // null until the funding tx confirms. id stays the cuid.
+  campaignIndex           BigInt?
+  mode                    CampaignMode
+  title                   String
+  description             String
+  category                String?
+  platforms               MarketPlatform[]     @default([])
+  budgetUsdc              BigInt
+  // the global fee (500) COPIED at creation for audit — NOT a per-campaign override (L7/#6)
+  feeBpsSnapshot          Int
+  status                  CampaignStatus       @default(DRAFT)
+  chain                   String               @default("SOLANA")
+  currency                String               @default("USDC")
+  startAt                 DateTime?
+  endAt                   DateTime?
+  eligibilityMinFollowers BigInt?
+  eligibilityMinScore     Int?
+  // campaign-level AI brand guidelines (per-task overrides live on CampaignTask)
+  aiGuidelines            String?
+  // Deal mode: also listed publicly for open applications (wizard toggle)
+  openApply               Boolean              @default(true)
+  // Deal mode: wizard-defined milestone split [{title, amountUsdc, deadline?}] —
+  // becomes DealMilestone rows + the on-chain array at open_deal
+  milestonesDef           Json?
+  // Quest mode only
+  questType               QuestType?
+  winnerCount             Int?
+  questClaimWindowEnd     DateTime?
+  merkleRoot              String?
+  // on-chain refs
+  escrowCampaignPda       String?
+  vaultAta                String?
+  fundTx                  String?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @default(now()) @updatedAt
+  brand                   Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  tasks                   CampaignTask[]
+  applications            Application[]
+  deal                    Deal?
+  submissions             Submission[]
+  participations          QuestParticipation[]
+  winners                 QuestWinner[]
+  disputes                Dispute[]
+  escrowEvents            EscrowEvent[]
+
+  @@unique([brandId, campaignIndex])
+  @@index([status, mode])
+  @@index([brandId])
+  @@index([createdAt])
+}
+
+model CampaignTask {
+  id           String         @id @default(cuid())
+  campaignId   String
+  type         MarketTaskType
+  platform     MarketPlatform
+  // predicate params: { hashtag } | { cashtag } | { mention } | { account } | { post } |
+  // { chatId, inviteLink } …; host-uploaded REFERENCE MEDIA (R2 URLs for AI-vision, §19.1)
+  // also live here as { referenceMedia: [...] }
+  params       Json           @default("{}")
+  aiGuidelines String?
+  required     Boolean        @default(true)
+  sortOrder    Int            @default(0)
+  campaign     Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  submissions  Submission[]
+
+  @@index([campaignId])
+}
+
+model Application {
+  id               String               @id @default(cuid())
+  campaignId       String
+  creatorId        String
+  // BRAND = an invite (brand → creator, §5.1); CREATOR = a normal application.
+  // Either direction converges on the same accept → open_deal path.
+  initiatedBy      ApplicationInitiator
+  // the INITIATOR's message — creator's pitch OR the brand's "ask for cooperation" note
+  pitch            String?
+  proposedRateUsdc BigInt?
+  status           ApplicationStatus    @default(SUBMITTED)
+  respondedAt      DateTime?
+  createdAt        DateTime             @default(now())
+  campaign         Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator          Creator              @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, creatorId])
+  @@index([creatorId, status])
+  @@index([campaignId, status])
+}
+
+model Deal {
+  id            String          @id @default(cuid())
+  // 1:1 — one deal per campaign, enforced here AND on-chain (campaign.deal_opened)
+  campaignId    String          @unique
+  creatorId     String
+  totalUsdc     BigInt
+  escrowDealPda String?
+  openTx        String?
+  deadline      DateTime?
+  status        DealStatus      @default(ACTIVE)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @default(now()) @updatedAt
+  campaign      Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator       Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  milestones    DealMilestone[]
+  disputes      Dispute[]
+
+  @@index([creatorId, status])
+}
+
+model DealMilestone {
+  id                String              @id @default(cuid())
+  dealId            String
+  index             Int
+  title             String
+  amountUsdc        BigInt
+  // drives no-show refund (od-a) + dispute SLA (od-b); #7
+  deadline          DateTime?
+  // approval + MILESTONE_RELEASE_HOLD (D1) — campaignMonitorJob fires release_milestone
+  // once this passes with no open dispute
+  releaseEligibleAt DateTime?
+  status            DealMilestoneStatus @default(PENDING)
+  // { kind, url, postId, note } — the submitted deliverable
+  evidence          Json?
+  // { pass, confidence, source, reason, predicates[] } — verificationService output
+  verifyVerdict     Json?
+  // metric milestones: { label, target, current, pct, lastCheckedAt } (§6.4 tracking)
+  metric            Json?
+  releaseTx         String?
+  approvedAt        DateTime?
+  deal              Deal                @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@unique([dealId, index])
+  @@index([status, releaseEligibleAt])
+}
+
+model Submission {
+  id              String           @id @default(cuid())
+  campaignId      String
+  creatorId       String
+  taskId          String
+  platform        MarketPlatform
+  postUrl         String?
+  postId          String?
+  evidenceHandle  String?
+  // snapshot for threshold tasks + the settlement re-check (anti delete-before-payout)
+  metricsSnapshot Json?
+  verdict         Json?
+  status          SubmissionStatus @default(PENDING)
+  lastCheckedAt   DateTime?
+  createdAt       DateTime         @default(now())
+  campaign        Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator         Creator          @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  task            CampaignTask     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, creatorId])
+  @@index([campaignId, status])
+  @@index([status, lastCheckedAt])
+}
+
+model QuestParticipation {
+  id         String                   @id @default(cuid())
+  campaignId String
+  creatorId  String
+  status     QuestParticipationStatus @default(JOINED)
+  createdAt  DateTime                 @default(now())
+  updatedAt  DateTime                 @default(now()) @updatedAt
+  campaign   Campaign                 @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator    Creator                  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, creatorId])
+  @@index([campaignId, status])
+}
+
+model QuestWinner {
+  id          String   @id @default(cuid())
+  campaignId  String
+  creatorId   String
+  amountUsdc  BigInt
+  merkleProof Json
+  claimed     Boolean  @default(false)
+  claimTx     String?
+  createdAt   DateTime @default(now())
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  creator     Creator  @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, creatorId])
+  @@index([creatorId, claimed])
+}
+
+model Dispute {
+  id              String        @id @default(cuid())
+  // EXACTLY ONE of dealId/campaignId is set (Deal dispute vs Quest dispute);
+  // enforced by a DB CHECK added via SQL after db push (#1 — Prisma can't express it)
+  dealId          String?
+  campaignId      String?
+  milestoneIndex  Int?
+  openedBy        String
+  reason          String
+  aiVerdict       Json?
+  adminVerdictBps Int?
+  resolveTx       String?
+  status          DisputeStatus @default(OPEN)
+  slaAt           DateTime?
+  resolvedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  deal            Deal?         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  campaign        Campaign?     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([status, slaAt])
+}
+
+// Helius indexer rows for the brand-escrow program (#[event]s)
+model EscrowEvent {
+  id          String    @id @default(cuid())
+  campaignId  String?
+  kind        String
+  amountUsdc  BigInt?
+  txSignature String    @unique
+  slot        BigInt
+  timestamp   DateTime
+  raw         Json?
+  campaign    Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, timestamp])
+}
+
+// Public discovery directory (§19.1): every creator that went through the
+// valuation/score lookup — shown as "discoverable" (public data), CLEARLY
+// separated from verified/transacted creators. Claimed once they onboard.
+model DiscoveryCreator {
+  id                 String         @id @default(cuid())
+  platform           MarketPlatform
+  handle             String
+  displayName        String?
+  avatarUrl          String?
+  followers          BigInt?
+  category           String?
+  score              Int?
+  scoreTier          String?
+  scoreData          Json?
+  valuationUsd       BigInt?
+  lookupCount        Int            @default(1)
+  lastLookupAt       DateTime       @default(now())
+  claimedByCreatorId String?        @unique
+  createdAt          DateTime       @default(now())
+
+  @@unique([platform, handle])
+  @@index([score])
+  @@index([category])
+}
+
+enum CampaignMode {
+  DEAL
+  QUEST
+}
+
+enum CampaignStatus {
+  DRAFT
+  FUNDED
+  ACTIVE
+  COMPLETING
+  SETTLED
+  DISPUTED
+  REFUNDED
+}
+
+enum QuestType {
+  FCFS
+  RAFFLE
+  LEADERBOARD
+}
+
+enum MarketTaskType {
+  FOLLOW
+  RETWEET
+  QUOTE
+  REPLY
+  POST_HASHTAG
+  POST_CASHTAG
+  POST_MENTION
+  POST_IMAGE
+  POST_LINK
+  POST_VIDEO
+  TELEGRAM_JOIN
+  TELEGRAM_POST
+}
+
+enum MarketPlatform {
+  X
+  INSTAGRAM
+  TIKTOK
+  YOUTUBE
+  TELEGRAM
+}
+
+enum ApplicationInitiator {
+  CREATOR
+  BRAND
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  INVITED
+  ACCEPTED
+  REJECTED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+}
+
+enum DealStatus {
+  ACTIVE
+  COMPLETING
+  SETTLED
+  DISPUTED
+  REFUNDED
+}
+
+enum DealMilestoneStatus {
+  PENDING
+  SUBMITTED
+  VERIFYING
+  TRACKING
+  NEEDS_REVIEW
+  APPROVED_PENDING_RELEASE
+  APPROVED
+  REJECTED
+  DISPUTED
+  REFUNDED
+}
+
+enum SubmissionStatus {
+  PENDING
+  VERIFYING
+  TRACKING
+  PASSED
+  FAILED
+  RECHECK_FAILED
+}
+
+enum QuestParticipationStatus {
+  JOINED
+  QUALIFIED
+  DISQUALIFIED
+  WON
+  CLAIMED
+}
+
+enum DisputeStatus {
+  OPEN
+  AI_REEVAL
+  ADMIN_REVIEW
+  RESOLVED
+  SLA_LAPSED
 }

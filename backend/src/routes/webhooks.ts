@@ -108,6 +108,47 @@ export async function webhookRoutes(app: FastifyInstance) {
     }
   );
 
+  // Brand-escrow marketplace — DEDICATED third webhook (separate from token +
+  // LP-NFT by design). One watched address: the brand-escrow program. Each tx
+  // is loaded and its Anchor events are decoded into EscrowEvent rows.
+  app.post<{ Body: HeliusWebhookEvent[] }>(
+    "/helius-escrow",
+    async (request, reply) => {
+      if (HELIUS_AUTH_TOKEN) {
+        const authHeader = request.headers.authorization ?? "";
+        const expected = `Bearer ${HELIUS_AUTH_TOKEN}`;
+        const maxLen = Math.max(authHeader.length, expected.length);
+        const a = Buffer.alloc(maxLen);
+        const b = Buffer.alloc(maxLen);
+        Buffer.from(authHeader).copy(a);
+        Buffer.from(expected).copy(b);
+        const match = authHeader.length === expected.length && timingSafeEqual(a, b);
+        if (!match) {
+          return reply.code(401).send({ error: "Unauthorized webhook request" });
+        }
+      }
+
+      const events = request.body;
+      if (!Array.isArray(events)) {
+        return reply.code(400).send({ error: "Expected array of events" });
+      }
+
+      try {
+        const { indexEscrowTransaction } = await import("../services/escrowIndexerService");
+        for (const e of events) {
+          if (!e?.signature) continue;
+          await indexEscrowTransaction(e.signature).catch((err) => {
+            request.log.error({ err, signature: e.signature }, "Failed to index escrow tx");
+          });
+        }
+      } catch (err: any) {
+        request.log.error({ err }, "Failed to process escrow events batch");
+      }
+
+      return { received: events.length };
+    }
+  );
+
   app.post<{ Body: HeliusWebhookEvent[] }>(
     "/helius",
     async (request, reply) => {

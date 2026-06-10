@@ -1,0 +1,156 @@
+use anchor_lang::prelude::*;
+use anchor_spl::token::{self, Token, TokenAccount, Transfer};
+
+use crate::constants::*;
+use crate::errors::EscrowError;
+use crate::events::MilestoneReleasedEvent;
+use crate::state::{Campaign, Deal, EscrowConfig, MilestoneRelease};
+
+#[derive(Accounts)]
+#[instruction(milestone_index: u8)]
+pub struct ReleaseMilestone<'info> {
+    /// Phase 1: admin-signed. The BACKEND calls this automatically once the
+    /// verification engine passed AND the 48h challenge window elapsed with no
+    /// dispute (D1) — "admin-gated" = on-chain authority check, not a human click.
+    /// NOT paused-gated: paying out owed money is a money-out path.
+    #[account(mut)]
+    pub admin: Signer<'info>,
+
+    #[account(
+        seeds = [ESCROW_CONFIG_SEED],
+        bump = escrow_config.bump,
+        constraint = escrow_config.admin == admin.key() @ EscrowError::Unauthorized,
+    )]
+    pub escrow_config: Box<Account<'info, EscrowConfig>>,
+
+    #[account(
+        mut,
+        seeds = [
+            CAMPAIGN_SEED,
+            campaign.brand.as_ref(),
+            &campaign.index.to_le_bytes(),
+        ],
+        bump = campaign.bump,
+    )]
+    pub campaign: Box<Account<'info, Campaign>>,
+
+    #[account(
+        mut,
+        seeds = [DEAL_SEED, campaign.key().as_ref(), deal.creator.as_ref()],
+        bump = deal.bump,
+        constraint = deal.campaign == campaign.key() @ EscrowError::Unauthorized,
+    )]
+    pub deal: Box<Account<'info, Deal>>,
+
+    /// Replay guard + receipt: init makes a second release of the same index
+    /// (or a release after a dispute-resolution of it) impossible.
+    #[account(
+        init,
+        payer = admin,
+        space = MilestoneRelease::LEN,
+        seeds = [MILESTONE_RELEASE_SEED, deal.key().as_ref(), &[milestone_index]],
+        bump,
+    )]
+    pub milestone_release: Box<Account<'info, MilestoneRelease>>,
+
+    /// The pinned vault — a single pubkey compare (no inlined ATA derivation).
+    #[account(
+        mut,
+        constraint = campaign_vault.key() == campaign.vault @ EscrowError::Unauthorized,
+    )]
+    pub campaign_vault: Box<Account<'info, TokenAccount>>,
+
+    /// Destination is HARD-BOUND to the deal's creator (anti-wrongful-seizure): a
+    /// USDC account owned by exactly `deal.creator`. The backend packs the
+    /// ATA-create into the release tx if missing (no in-program init → lean).
+    #[account(
+        mut,
+        constraint = creator_usdc.owner == deal.creator @ EscrowError::OwnerMismatch,
+        constraint = creator_usdc.mint == escrow_config.usdc_mint @ EscrowError::MintMismatch,
+    )]
+    pub creator_usdc: Box<Account<'info, TokenAccount>>,
+
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+pub fn handler(ctx: Context<ReleaseMilestone>, milestone_index: u8) -> Result<()> {
+    let deal = &ctx.accounts.deal;
+    require!(
+        (milestone_index as usize) < deal.milestone_count as usize,
+        EscrowError::InvalidMilestoneIndex
+    );
+
+    // Amount comes from ON-CHAIN state — not a caller argument (review fix #1).
+    let amount = deal.milestone_amounts[milestone_index as usize];
+
+    let campaign = &ctx.accounts.campaign;
+    let brand_key = campaign.brand;
+    let index_bytes = campaign.index.to_le_bytes();
+    let seeds: &[&[u8]] = &[
+        CAMPAIGN_SEED,
+        brand_key.as_ref(),
+        &index_bytes,
+        &[campaign.bump],
+    ];
+
+    token::transfer(
+        CpiContext::new(
+            ctx.accounts.token_program.to_account_info(),
+            Transfer {
+                from: ctx.accounts.campaign_vault.to_account_info(),
+                to: ctx.accounts.creator_usdc.to_account_info(),
+                authority: ctx.accounts.campaign.to_account_info(),
+            },
+        )
+        .with_signer(&[seeds]),
+        amount,
+    )?;
+
+    // Bookkeeping — preserves INV-escrow: vault == total - released.
+    let campaign = &mut ctx.accounts.campaign;
+    campaign.released_amount = campaign
+        .released_amount
+        .checked_add(amount)
+        .ok_or(EscrowError::MathOverflow)?;
+    require!(
+        campaign.released_amount <= campaign.total_amount,
+        EscrowError::ExceedsAvailable
+    );
+
+    let deal = &mut ctx.accounts.deal;
+    deal.released_total = deal
+        .released_total
+        .checked_add(amount)
+        .ok_or(EscrowError::MathOverflow)?;
+    deal.released_count = deal
+        .released_count
+        .checked_add(1)
+        .ok_or(EscrowError::MathOverflow)?;
+
+    let clock = Clock::get()?;
+    let receipt = &mut ctx.accounts.milestone_release;
+    receipt.deal = deal.key();
+    receipt.index = milestone_index;
+    receipt.amount_to_creator = amount;
+    receipt.amount_to_brand = 0;
+    receipt.timestamp = clock.unix_timestamp;
+    receipt.bump = ctx.bumps.milestone_release;
+
+    emit!(MilestoneReleasedEvent {
+        campaign: ctx.accounts.campaign.key(),
+        deal: deal.key(),
+        creator: deal.creator,
+        milestone_index,
+        amount,
+        timestamp: clock.unix_timestamp,
+    });
+
+    msg!(
+        "milestone {} released: {} USDC -> {}",
+        milestone_index,
+        amount,
+        deal.creator
+    );
+    Ok(())
+}

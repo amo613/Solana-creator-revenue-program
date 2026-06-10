@@ -7,7 +7,7 @@ import { buildApp } from "./app";
 import { startTradeSubscriptions } from "./services/tradeSubscriptions";
 import { startIpoMonitorJob } from "./jobs/ipoMonitorJob";
 import { scheduleSnapshotJob } from "./jobs/snapshotJob";
-import { ensureWebhook, ensureLpWebhook } from "./services/heliusWebhookService";
+import { ensureWebhook, ensureLpWebhook, ensureEscrowWebhook } from "./services/heliusWebhookService";
 import { startPreLaunchJob } from "./jobs/preLaunchJob";
 import { startBadgeJob } from "./jobs/badgeJob";
 import { startVestingRetryJob } from "./jobs/vestingRetryJob";
@@ -115,6 +115,24 @@ async function main() {
         .catch((err) => {
           app.log.warn({ err }, "Helius LP NFT webhook ensure failed");
         });
+
+      // Brand-escrow marketplace — separate third webhook (token / LP / escrow)
+      if (process.env.MARKETPLACE_ENABLED === "true") {
+        ensureEscrowWebhook()
+          .then((r) => {
+            if (r.ok) {
+              app.log.info(
+                { webhookID: r.webhookID, created: r.created, updated: r.updated },
+                "Helius escrow webhook ready"
+              );
+            } else {
+              app.log.warn({ error: r.error }, "Helius escrow webhook skip or failed");
+            }
+          })
+          .catch((err) => {
+            app.log.warn({ err }, "Helius escrow webhook ensure failed");
+          });
+      }
     });
   } catch (err) {
     app.log.error(err);

@@ -1,0 +1,2222 @@
+{
+  "address": "4wk5snimHXu4XYNWTQTnwX4ktb9Rx4goPpT4iHwsSizG",
+  "metadata": {
+    "name": "brand_escrow",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Brand <> Creator campaign marketplace escrow (Deal milestones + Quest merkle pools) for Creator Economy"
+  },
+  "docs": [
+    "brand-escrow — Brand ↔ Creator campaign marketplace escrow (MARKETPLACE-ESCROW.md).",
+    "",
+    "Two modes per campaign: Deal (1:1 milestone escrow) and Quest (pool ÷ winners,",
+    "merkle claim). USDC only (mint pinned in config). Phase 1: fund-moving admin",
+    "instructions are admin-signed and driven by the backend after off-chain",
+    "verification; Phase 2 makes release/refund permissionless vs on-chain conditions.",
+    "",
+    "Pause semantics (deliberate, KNOWN-ISSUES 28A lesson): `paused` blocks NEW",
+    "business only (create_campaign, open_deal). Every money-out path stays open."
+  ],
+  "instructions": [
+    {
+      "name": "claim_quest",
+      "docs": [
+        "Winner pulls their share with a merkle proof (permissionless, replay-guarded)."
+      ],
+      "discriminator": [
+        38,
+        197,
+        33,
+        123,
+        0,
+        108,
+        206,
+        161
+      ],
+      "accounts": [
+        {
+          "name": "claimant",
+          "docs": [
+            "Winner-signed, PERMISSIONLESS — and deliberately NOT paused-gated:",
+            "winners must always be able to reach their money (28A philosophy)."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "quest_distributor",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  113,
+                  117,
+                  101,
+                  115,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "quest_claim_status",
+          "docs": [
+            "Replay guard: one claim per (distributor, claimant), ever."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  113,
+                  117,
+                  101,
+                  115,
+                  116,
+                  95,
+                  99,
+                  108,
+                  97,
+                  105,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "quest_distributor"
+              },
+              {
+                "kind": "account",
+                "path": "claimant"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "docs": [
+            "The pinned vault — a single pubkey compare (no inlined ATA derivation)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "claimant_usdc",
+          "docs": [
+            "Destination is HARD-BOUND to the claimant (the signer) — a USDC account",
+            "owned by exactly `claimant`. The winner packs the ATA-create into their",
+            "claim tx (pull model, §19.1 — they pay their own rent); no in-program init."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_campaign",
+      "docs": [
+        "Brand funds a campaign: pool → vault, fee (on top) → treasury.",
+        "Campaign index is allocated on-chain (brand_state counter)."
+      ],
+      "discriminator": [
+        111,
+        131,
+        187,
+        98,
+        160,
+        193,
+        114,
+        244
+      ],
+      "accounts": [
+        {
+          "name": "brand",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "brand_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  114,
+                  97,
+                  110,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "brand"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "brand"
+              },
+              {
+                "kind": "account",
+                "path": "brand_state.next_campaign_index",
+                "account": "BrandState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "docs": [
+            "The campaign's escrow vault = a USDC token account OWNED by the campaign PDA.",
+            "The CLIENT creates the campaign PDA's ATA in the same tx (deterministic,",
+            "permissionless); the program validates owner + mint (cheap field checks, no",
+            "inlined ATA derivation) and PINS this exact account in `campaign.vault`, so",
+            "every later money-out path is a single pubkey compare. `mut` for the deposit."
+          ],
+          "writable": true
+        },
+        {
+          "name": "brand_usdc",
+          "docs": [
+            "Brand pays pool + fee from here."
+          ],
+          "writable": true
+        },
+        {
+          "name": "treasury_usdc",
+          "docs": [
+            "Fee destination — MUST be a USDC account owned by the configured treasury",
+            "(bound to config key, not caller-chosen — anti-wrongful-seizure discipline)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "mode",
+          "type": "u8"
+        },
+        {
+          "name": "total_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "initialize_config",
+      "docs": [
+        "One-time global config: admin + treasury + pinned USDC mint + fixed fee (L7)."
+      ],
+      "discriminator": [
+        208,
+        127,
+        21,
+        1,
+        194,
+        190,
+        196,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "platform_treasury"
+        },
+        {
+          "name": "usdc_mint",
+          "docs": [
+            "The one-and-only payment mint (USDC). Pinned forever."
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "fee_bps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "open_deal",
+      "docs": [
+        "Binds ONE creator + the milestone split to a Deal campaign (1:1 enforced)."
+      ],
+      "discriminator": [
+        9,
+        105,
+        52,
+        78,
+        105,
+        158,
+        187,
+        9
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Phase 1: admin-signed (the backend calls this automatically after the",
+            "off-chain accept — application OR invite — converged; see §5.1)."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator",
+          "docs": [
+            "later used to derive the ONLY allowed release destination (their ATA)."
+          ]
+        },
+        {
+          "name": "deal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "milestone_amounts",
+          "type": {
+            "vec": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reclaim_quest_expired",
+      "docs": [
+        "Brand reclaims everything unclaimed after the window (L12 — never forfeits)."
+      ],
+      "discriminator": [
+        114,
+        207,
+        0,
+        105,
+        39,
+        86,
+        9,
+        196
+      ],
+      "accounts": [
+        {
+          "name": "brand",
+          "docs": [
+            "BRAND-signed (L12): after the claim window, the unclaimed remainder goes",
+            "back to the brand — never forfeits to the treasury. NOT paused-gated."
+          ],
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "quest_distributor",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  113,
+                  117,
+                  101,
+                  115,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "docs": [
+            "The pinned vault — a single pubkey compare (no inlined ATA derivation)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "brand_usdc",
+          "docs": [
+            "Reclaim destination is HARD-BOUND to the brand (the signer) — a USDC",
+            "account owned by exactly `brand`."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "refund",
+      "docs": [
+        "Returns UNRELEASED pool to the brand (no-show / unfilled expiry — od-a).",
+        "Admin-only; the deadline gate is off-chain (AD-6). No brand cancel (L11)."
+      ],
+      "discriminator": [
+        2,
+        96,
+        183,
+        251,
+        63,
+        208,
+        46,
+        46
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Admin-signed ONLY (Phase 1). A brand can NOT self-call — that would be a",
+            "cancel backdoor (L11). The deadline/no-show gate is OFF-CHAIN: only",
+            "campaignMonitorJob calls this, after deadline + grace (AD-6).",
+            "NOT paused-gated: returning money is a money-out path (28A philosophy)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "quest_distributor",
+          "docs": [
+            "For QUEST campaigns a refund is only allowed while NO quest distributor",
+            "exists (unfilled/aborted quest). Once winners are set, money moves only",
+            "via claim_quest / reclaim_quest_expired — refund could otherwise pull",
+            "winners' committed funds. (Deal campaigns: the released-accounting and",
+            "the off-chain deadline gate protect milestones.)"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  113,
+                  117,
+                  101,
+                  115,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign_vault",
+          "docs": [
+            "The pinned vault — a single pubkey compare (no inlined ATA derivation)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "brand_usdc",
+          "docs": [
+            "Refund destination is HARD-BOUND to the campaign's brand — a USDC account",
+            "owned by exactly `campaign.brand` (never caller-chosen)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "release_milestone",
+      "docs": [
+        "Pays out one milestone (amount read from on-chain state) to the deal's",
+        "creator ATA. Replay-guarded by the milestone_release PDA."
+      ],
+      "discriminator": [
+        56,
+        2,
+        199,
+        164,
+        184,
+        108,
+        167,
+        222
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Phase 1: admin-signed. The BACKEND calls this automatically once the",
+            "verification engine passed AND the 48h challenge window elapsed with no",
+            "dispute (D1) — \"admin-gated\" = on-chain authority check, not a human click.",
+            "NOT paused-gated: paying out owed money is a money-out path."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "deal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "account",
+                "path": "deal.creator",
+                "account": "Deal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "milestone_release",
+          "docs": [
+            "Replay guard + receipt: init makes a second release of the same index",
+            "(or a release after a dispute-resolution of it) impossible."
+          ],
+          "writable": true
+        },
+        {
+          "name": "campaign_vault",
+          "docs": [
+            "The pinned vault — a single pubkey compare (no inlined ATA derivation)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "creator_usdc",
+          "docs": [
+            "Destination is HARD-BOUND to the deal's creator (anti-wrongful-seizure): a",
+            "USDC account owned by exactly `deal.creator`. The backend packs the",
+            "ATA-create into the release tx if missing (no in-program init → lean)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "milestone_index",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "resolve_dispute",
+      "docs": [
+        "Splits a DISPUTED milestone brand/creator per the admin verdict (L4/L15).",
+        "Shares the milestone_release PDA with release_milestone → mutually exclusive."
+      ],
+      "discriminator": [
+        231,
+        6,
+        202,
+        6,
+        96,
+        103,
+        12,
+        230
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Admin = the platform admin/treasury wallet (L15). NOT paused-gated —",
+            "resolving a dispute moves owed money, a money-out path."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "deal",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              },
+              {
+                "kind": "account",
+                "path": "deal.creator",
+                "account": "Deal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "milestone_release",
+          "docs": [
+            "SAME PDA as release_milestone's receipt → a milestone can be EITHER",
+            "released OR dispute-resolved, exactly once (mutual exclusion + replay guard)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "campaign_vault",
+          "docs": [
+            "The pinned vault — a single pubkey compare (no inlined ATA derivation)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "creator_usdc",
+          "docs": [
+            "Both destinations are HARD-BOUND to the rightful parties (anti-wrongful-",
+            "seizure): USDC accounts owned by exactly `deal.creator` / `campaign.brand`.",
+            "The admin packs ATA-creates into the tx if missing (no in-program init)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "brand_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "milestone_index",
+          "type": "u8"
+        },
+        {
+          "name": "split_bps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "set_paused",
+      "docs": [
+        "Emergency brake (new business only — money-out stays open)."
+      ],
+      "discriminator": [
+        91,
+        60,
+        125,
+        192,
+        176,
+        225,
+        166,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_quest_winners",
+      "docs": [
+        "Commits the quest winners' merkle root + dual caps (one-shot per campaign)."
+      ],
+      "discriminator": [
+        198,
+        212,
+        23,
+        106,
+        109,
+        226,
+        195,
+        174
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "docs": [
+            "Admin-signed: the backend settles the quest (winner selection happened",
+            "off-chain via campaignSettlementService + merkleService) and commits the",
+            "root + BOTH caps here (dividend-distributor parity, review fix #4)."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign.brand",
+                "account": "Campaign"
+              },
+              {
+                "kind": "account",
+                "path": "campaign.index",
+                "account": "Campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "quest_distributor",
+          "docs": [
+            "init = winners can only ever be set ONCE per campaign."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  113,
+                  117,
+                  101,
+                  115,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "merkle_root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "max_total_claim",
+          "type": "u64"
+        },
+        {
+          "name": "max_num_nodes",
+          "type": "u64"
+        },
+        {
+          "name": "claim_window_end",
+          "type": "i64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "BrandState",
+      "discriminator": [
+        77,
+        56,
+        47,
+        231,
+        214,
+        91,
+        19,
+        183
+      ]
+    },
+    {
+      "name": "Campaign",
+      "discriminator": [
+        50,
+        40,
+        49,
+        11,
+        157,
+        220,
+        229,
+        192
+      ]
+    },
+    {
+      "name": "Deal",
+      "discriminator": [
+        125,
+        223,
+        160,
+        234,
+        71,
+        162,
+        182,
+        219
+      ]
+    },
+    {
+      "name": "EscrowConfig",
+      "discriminator": [
+        138,
+        174,
+        227,
+        187,
+        239,
+        148,
+        1,
+        44
+      ]
+    },
+    {
+      "name": "MilestoneRelease",
+      "discriminator": [
+        196,
+        234,
+        13,
+        221,
+        63,
+        4,
+        191,
+        24
+      ]
+    },
+    {
+      "name": "QuestClaimStatus",
+      "discriminator": [
+        152,
+        15,
+        105,
+        217,
+        81,
+        157,
+        27,
+        44
+      ]
+    },
+    {
+      "name": "QuestDistributor",
+      "discriminator": [
+        37,
+        23,
+        75,
+        218,
+        48,
+        229,
+        174,
+        156
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "CampaignCreatedEvent",
+      "discriminator": [
+        188,
+        13,
+        70,
+        164,
+        174,
+        39,
+        50,
+        153
+      ]
+    },
+    {
+      "name": "DealOpenedEvent",
+      "discriminator": [
+        202,
+        182,
+        59,
+        171,
+        127,
+        249,
+        35,
+        144
+      ]
+    },
+    {
+      "name": "DisputeResolvedEvent",
+      "discriminator": [
+        152,
+        37,
+        98,
+        245,
+        229,
+        39,
+        150,
+        78
+      ]
+    },
+    {
+      "name": "MilestoneReleasedEvent",
+      "discriminator": [
+        232,
+        117,
+        63,
+        24,
+        141,
+        213,
+        188,
+        14
+      ]
+    },
+    {
+      "name": "PausedSetEvent",
+      "discriminator": [
+        210,
+        246,
+        187,
+        173,
+        5,
+        193,
+        142,
+        20
+      ]
+    },
+    {
+      "name": "QuestClaimEvent",
+      "discriminator": [
+        71,
+        85,
+        29,
+        19,
+        13,
+        137,
+        244,
+        225
+      ]
+    },
+    {
+      "name": "QuestReclaimEvent",
+      "discriminator": [
+        49,
+        45,
+        21,
+        105,
+        70,
+        48,
+        23,
+        17
+      ]
+    },
+    {
+      "name": "QuestWinnersSetEvent",
+      "discriminator": [
+        62,
+        179,
+        246,
+        19,
+        215,
+        44,
+        182,
+        36
+      ]
+    },
+    {
+      "name": "RefundEvent",
+      "discriminator": [
+        176,
+        159,
+        218,
+        59,
+        94,
+        213,
+        129,
+        218
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Paused",
+      "msg": "Platform is paused — new campaigns/deals are blocked (money-out paths stay open)"
+    },
+    {
+      "code": 6001,
+      "name": "Unauthorized",
+      "msg": "Unauthorized — admin signer required"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidFee",
+      "msg": "Fee exceeds the sanity cap"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidMode",
+      "msg": "Invalid campaign mode (0 = Deal, 1 = Quest)"
+    },
+    {
+      "code": 6004,
+      "name": "BelowMinimum",
+      "msg": "Campaign is below the $50 USDC minimum"
+    },
+    {
+      "code": 6005,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6006,
+      "name": "MathOverflow",
+      "msg": "Math overflow"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidMilestoneCount",
+      "msg": "A deal needs between 1 and 10 milestones"
+    },
+    {
+      "code": 6008,
+      "name": "ZeroMilestoneAmount",
+      "msg": "Every milestone amount must be greater than zero"
+    },
+    {
+      "code": 6009,
+      "name": "MilestoneSumExceedsTotal",
+      "msg": "Sum of milestone amounts exceeds the campaign pool"
+    },
+    {
+      "code": 6010,
+      "name": "DealAlreadyOpened",
+      "msg": "This campaign already has a deal (1:1 — one deal per campaign)"
+    },
+    {
+      "code": 6011,
+      "name": "WrongMode",
+      "msg": "Wrong campaign mode for this instruction"
+    },
+    {
+      "code": 6012,
+      "name": "InvalidMilestoneIndex",
+      "msg": "Invalid milestone index"
+    },
+    {
+      "code": 6013,
+      "name": "ExceedsAvailable",
+      "msg": "Amount exceeds the campaign's unreleased balance"
+    },
+    {
+      "code": 6014,
+      "name": "InvalidSplit",
+      "msg": "Split must be between 0 and 10000 bps"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidRoot",
+      "msg": "Merkle root must not be empty"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidWindow",
+      "msg": "Claim window end must be in the future"
+    },
+    {
+      "code": 6017,
+      "name": "MaxClaimExceedsPool",
+      "msg": "Max total claim exceeds the campaign's unreleased balance"
+    },
+    {
+      "code": 6018,
+      "name": "InvalidMaxNodes",
+      "msg": "Max num nodes must be at least 1"
+    },
+    {
+      "code": 6019,
+      "name": "QuestAlreadySet",
+      "msg": "Quest winners already set for this campaign"
+    },
+    {
+      "code": 6020,
+      "name": "ClaimWindowEnded",
+      "msg": "Claim window has ended"
+    },
+    {
+      "code": 6021,
+      "name": "ClaimWindowNotExpired",
+      "msg": "Claim window has not expired yet"
+    },
+    {
+      "code": 6022,
+      "name": "InvalidProof",
+      "msg": "Invalid Merkle proof"
+    },
+    {
+      "code": 6023,
+      "name": "ExceededMaxClaim",
+      "msg": "Exceeded the quest's max total claim"
+    },
+    {
+      "code": 6024,
+      "name": "ExceededMaxNumNodes",
+      "msg": "Exceeded the quest's max number of claimants"
+    },
+    {
+      "code": 6025,
+      "name": "OwnerMismatch",
+      "msg": "Token account owner mismatch"
+    },
+    {
+      "code": 6026,
+      "name": "MintMismatch",
+      "msg": "Mint mismatch — only the configured USDC mint is accepted"
+    }
+  ],
+  "types": [
+    {
+      "name": "BrandState",
+      "docs": [
+        "Per-brand campaign counter. PDA [\"brand\", brand_pubkey]. Lazily created on the",
+        "brand's first campaign; the index is allocated + incremented ON-CHAIN so two",
+        "concurrent creates can never collide on the same campaign PDA (review fix #2)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "brand",
+            "type": "pubkey"
+          },
+          {
+            "name": "next_campaign_index",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Campaign",
+      "docs": [
+        "One campaign (Deal or Quest). PDA [\"campaign\", brand, index_le].",
+        "The campaign PDA is also the authority of its USDC vault (ATA)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "brand",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u64"
+          },
+          {
+            "name": "vault",
+            "docs": [
+              "The campaign's USDC vault (the campaign PDA's token account). Pinned ONCE",
+              "at create_campaign (validated there: owner == campaign PDA, mint == USDC),",
+              "then every money-out path checks `campaign_vault.key() == campaign.vault` —",
+              "a single pubkey compare instead of an inlined ATA derivation (keeps the",
+              "program lean; the derivation is the bloat). Still anti-wrongful-seizure:",
+              "only this exact account is ever the source, and only the program (signing",
+              "as the campaign PDA) can move funds out of it."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "mode",
+            "docs": [
+              "0 = Deal (1:1 milestone escrow), 1 = Quest (pool ÷ winners, merkle claim)"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "total_amount",
+            "docs": [
+              "The pool (fee NOT included — the fee went straight to the treasury)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "released_amount",
+            "docs": [
+              "Everything that has LEFT the vault: milestone releases, dispute splits,",
+              "refunds, quest claims, reclaims. INVARIANT (INV-escrow):",
+              "vault.amount == total_amount - released_amount at all times."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "fee_paid",
+            "docs": [
+              "Fee paid to the treasury at creation (audit trail; non-refundable, L18)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "deal_opened",
+            "docs": [
+              "1:1 guard — set once by open_deal; a second open_deal reverts (review fix #2)."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CampaignCreatedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "brand",
+            "type": "pubkey"
+          },
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u64"
+          },
+          {
+            "name": "mode",
+            "type": "u8"
+          },
+          {
+            "name": "total_amount",
+            "type": "u64"
+          },
+          {
+            "name": "fee_paid",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Deal",
+      "docs": [
+        "Deal mode: binds ONE creator + the milestone split. PDA [\"deal\", campaign, creator]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "milestone_count",
+            "type": "u8"
+          },
+          {
+            "name": "milestone_amounts",
+            "docs": [
+              "Amounts are persisted ON-CHAIN at open_deal; release_milestone reads from",
+              "here (NOT from a caller arg) → over-release is impossible (review fix #1)."
+            ],
+            "type": {
+              "array": [
+                "u64",
+                10
+              ]
+            }
+          },
+          {
+            "name": "released_count",
+            "type": "u8"
+          },
+          {
+            "name": "total",
+            "docs": [
+              "Σ milestone_amounts (≤ campaign.total_amount)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "released_total",
+            "docs": [
+              "Σ paid out via release_milestone + resolve_dispute for this deal."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DealOpenedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "milestone_count",
+            "type": "u8"
+          },
+          {
+            "name": "total",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DisputeResolvedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "deal",
+            "type": "pubkey"
+          },
+          {
+            "name": "milestone_index",
+            "type": "u8"
+          },
+          {
+            "name": "amount_to_creator",
+            "type": "u64"
+          },
+          {
+            "name": "amount_to_brand",
+            "type": "u64"
+          },
+          {
+            "name": "split_bps",
+            "type": "u16"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EscrowConfig",
+      "docs": [
+        "Global program config. PDA [\"escrow_config\"]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "platform_treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc_mint",
+            "docs": [
+              "The ONLY accepted payment mint (USDC). Pinned at init — prevents fake-mint games."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_bps",
+            "docs": [
+              "Fixed platform fee in bps, charged ON TOP of the pool at create_campaign (L7)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "paused",
+            "docs": [
+              "Emergency brake. Blocks NEW business (create_campaign / open_deal) only.",
+              "Money-out paths (release, refund, claim, reclaim, resolve) deliberately stay",
+              "open — users must always be able to reach their funds (KNOWN-ISSUES 28A lesson)."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MilestoneRelease",
+      "docs": [
+        "Per-milestone replay guard + receipt. PDA [\"ms_rel\", deal, [index]].",
+        "Created by EITHER release_milestone OR resolve_dispute — the shared PDA makes",
+        "the two mutually exclusive and each a one-shot (replay-safe)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "deal",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u8"
+          },
+          {
+            "name": "amount_to_creator",
+            "type": "u64"
+          },
+          {
+            "name": "amount_to_brand",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MilestoneReleasedEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "deal",
+            "type": "pubkey"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "milestone_index",
+            "type": "u8"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PausedSetEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "QuestClaimEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "QuestClaimStatus",
+      "docs": [
+        "Per-winner replay guard. PDA [\"quest_claim\", quest_distributor, claimant]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claimant",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "claimed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "QuestDistributor",
+      "docs": [
+        "Quest mode: merkle distributor over the campaign vault. PDA [\"quest\", campaign].",
+        "Mirrors dividend-distributor's dual caps (max_total_claim AND max_num_nodes)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "merkle_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_total_claim",
+            "type": "u64"
+          },
+          {
+            "name": "max_num_nodes",
+            "type": "u64"
+          },
+          {
+            "name": "total_amount_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "num_nodes_claimed",
+            "type": "u64"
+          },
+          {
+            "name": "claim_window_end",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "QuestReclaimEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "brand",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "QuestWinnersSetEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "merkle_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "max_total_claim",
+            "type": "u64"
+          },
+          {
+            "name": "max_num_nodes",
+            "type": "u64"
+          },
+          {
+            "name": "claim_window_end",
+            "type": "i64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RefundEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign",
+            "type": "pubkey"
+          },
+          {
+            "name": "brand",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ]
+}

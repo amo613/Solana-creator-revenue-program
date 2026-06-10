@@ -4,7 +4,8 @@ members = [
     "programs/creator-market",
     "programs/creator-market-v2",
     "programs/dividend-distributor",
-    "programs/vesting"
+    "programs/vesting",
+    "programs/brand-escrow"
 ]
 resolver = "2"
 

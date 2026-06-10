@@ -817,6 +817,8 @@ export async function creatorRoutes(app: FastifyInstance) {
           offeredShares,
           retainedShares,
           status: "PENDING_VERIFICATION",
+          // Marketplace (L5): onboarding complete ⇒ dealable, independent of the IPO gate
+          canAcceptDeals: true,
         },
       });
 

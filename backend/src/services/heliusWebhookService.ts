@@ -25,6 +25,7 @@ const WEBHOOK_BASE_URL = getWebhookBaseUrl();
 
 export const WEBHOOK_PATH = "/api/webhooks/helius";
 export const LP_WEBHOOK_PATH = "/api/webhooks/helius-lp";
+export const ESCROW_WEBHOOK_PATH = "/api/webhooks/helius-escrow";
 
 export type WebhookType = "enhanced" | "raw" | "enhancedDevnet" | "rawDevnet";
 
@@ -243,6 +244,65 @@ export async function ensureLpWebhook(): Promise<{
 
     if (existing) {
       // Always force-update so the address list is always in sync with the DB
+      await updateWebhook(existing.webhookID, {
+        webhookURL,
+        accountAddresses,
+        webhookType,
+        ...WEBHOOK_BODY_DEFAULTS,
+      });
+      return { ok: true, webhookID: existing.webhookID, created: false, updated: true };
+    }
+
+    const created = await createWebhook({
+      webhookURL,
+      accountAddresses,
+      webhookType,
+      ...WEBHOOK_BODY_DEFAULTS,
+    });
+    return { ok: true, webhookID: created.webhookID, created: true, updated: false };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
+
+/**
+ * Ensure the SEPARATE brand-escrow webhook exists (third webhook — deliberately
+ * NOT merged into the token or LP-NFT webhooks). Watches exactly one address:
+ * the brand-escrow program, so every campaign/deal/quest tx lands on
+ * ESCROW_WEBHOOK_PATH and gets indexed into EscrowEvent rows.
+ */
+export async function ensureEscrowWebhook(): Promise<{
+  ok: boolean;
+  webhookID?: string;
+  created?: boolean;
+  updated?: boolean;
+  error?: string;
+}> {
+  if (!HELIUS_API_KEY) {
+    return { ok: false, error: "HELIUS_API_KEY not set" };
+  }
+  const programId = process.env.BRAND_ESCROW_PROGRAM_ID;
+  if (!programId) {
+    return { ok: false, error: "BRAND_ESCROW_PROGRAM_ID not set" };
+  }
+
+  const webhookURL = `${WEBHOOK_BASE_URL}${ESCROW_WEBHOOK_PATH}`;
+  if (WEBHOOK_BASE_URL.includes("localhost")) {
+    return {
+      ok: true,
+      error: "Skipped (localhost); set WEBHOOK_BASE_URL for real escrow webhook",
+    };
+  }
+
+  try {
+    const webhookType = getWebhookType();
+    const accountAddresses = [programId];
+
+    const list = await getAllWebhooks();
+    const existing = list.find((w) => w.webhookURL === webhookURL);
+
+    if (existing) {
       await updateWebhook(existing.webhookID, {
         webhookURL,
         accountAddresses,

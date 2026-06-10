@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Klout Score — a universal, measurable 0–1000 creator score.
 //
-// Six pillars (each 0–100) are combined by weight into a single headline number,
+// Seven pillars (each 0–100) are combined by weight into a single headline number,
 // then mapped to a named tier. Unlike the landing-page USD valuation (which is
 // intentionally inflated for psychological effect — see valuation.ts
 // `landingMultiplier`), the Klout Score uses REAL numbers only. It is meant to be

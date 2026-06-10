@@ -35,6 +35,14 @@ const EVENT_VALUES = [
   "HELD_CREATOR_DEFAULT",
   "HELD_CREATOR_IPO_FAILED",
   "PORTFOLIO_MOVE",
+  // Marketplace (T-059)
+  "MARKET_INVITE",
+  "MARKET_APPLICATION",
+  "MARKET_DEAL_OPENED",
+  "MARKET_MILESTONE_HOLD",
+  "MARKET_MILESTONE_RELEASED",
+  "MARKET_QUEST_CLAIMABLE",
+  "MARKET_DISPUTE",
 ] as const satisfies readonly NotificationEvent[];
 
 const CHANNEL_VALUES = ["email", "telegram", "inapp"] as const;

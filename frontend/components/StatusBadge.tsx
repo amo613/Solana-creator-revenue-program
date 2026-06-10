@@ -7,6 +7,7 @@ const STATUS_MAP: Record<string, { label: string; className: string }> = {
   VERIFIED_READY_FOR_IPO: { label: "Ready for IPO", className: "badge-blue" },
   IPO_ACTIVE: { label: "IPO Live", className: "badge-green" },
   LISTED: { label: "Trading", className: "badge-purple" },
+  IPO_FAILED: { label: "IPO Failed", className: "badge-red" },
   SUSPENDED: { label: "Suspended", className: "badge-red" },
   PENDING: { label: "Pending", className: "badge-yellow" },
   SNAPSHOT_DONE: { label: "Snapshot", className: "badge-blue" },

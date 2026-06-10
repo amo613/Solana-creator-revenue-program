@@ -8,6 +8,7 @@ creator_market = "CEKhhXWgi1pKrEpkr5MC8jpv1xn3FmWBRyeveYarTDrT"
 creator_market_v2 = "5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED"
 dividend_distributor = "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"
 vesting = "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt"
+brand_escrow = "4wk5snimHXu4XYNWTQTnwX4ktb9Rx4goPpT4iHwsSizG"
 
 [programs.devnet]
 token_factory = "GQMffNVUcTZRVuqDZJrpYdPWopN7qEZsBs5wiYjXRGc6"
@@ -15,6 +16,7 @@ creator_market = "CEKhhXWgi1pKrEpkr5MC8jpv1xn3FmWBRyeveYarTDrT"
 creator_market_v2 = "5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED"
 dividend_distributor = "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"
 vesting = "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt"
+brand_escrow = "4wk5snimHXu4XYNWTQTnwX4ktb9Rx4goPpT4iHwsSizG"
 
 [registry]
 url = "https://api.apr.dev"

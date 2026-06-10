@@ -52,7 +52,7 @@ function getTfConfigPda(programId: PublicKey): PublicKey {
   return pda;
 }
 
-async function sendAndConfirmPolling(
+export async function sendAndConfirmPolling(
   connection: Connection,
   tx: Transaction,
   signers: Keypair[],
@@ -346,7 +346,7 @@ export async function launchIpo(
 }
 
 
-function getUsdcMint(): PublicKey {
+export function getUsdcMint(): PublicKey {
   const mintStr = process.env.USDC_MINT!;
   if (!mintStr) {
         throw new Error("USDC_MINT environment variable is not set");
