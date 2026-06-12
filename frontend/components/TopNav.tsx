@@ -16,6 +16,10 @@ type NavItem = { href?: string; label: string; action?: () => void };
 
 const NAV_LINKS: NavItem[] = [
   { href: "/creators",   label: "Creators"    },
+  // Marketplace world (brand ↔ creator deals) — flag-gated, ships dark when off
+  ...(process.env.NEXT_PUBLIC_MARKETPLACE_ENABLED === "true"
+    ? [{ href: "/marketplace", label: "Marketplace" }]
+    : []),
   { href: "/ipo",        label: "IPOs"        },
   { href: "/leaderboard",label: "Leaderboard" },
   { href: "/portfolio",  label: "Portfolio"   },

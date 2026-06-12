@@ -9,6 +9,7 @@ import { requireWalletAuth, requireAdmin, AuthenticatedRequest } from "../middle
 import { notify } from "../services/notificationService";
 import {
   buildCreateCampaignInstructions,
+  buildCampaignBundleInstructions,
   buildClaimQuestInstructions,
   buildReclaimQuestInstructions,
   fetchCampaignOnChain,
@@ -16,7 +17,11 @@ import {
   resolveDisputeOnChain,
   campaignPda as deriveCampaignPda,
 } from "../services/escrowService";
+import { randomUUID } from "crypto";
 import { indexEscrowTransaction } from "../services/escrowIndexerService";
+import { resolveDiscoveryEmail } from "../services/emailFinder/resolver";
+import { sendBrandOutreachEmail } from "../services/resendMailerService";
+import { getPresignedUploadUrl } from "../config/r2";
 import { PublicKey } from "@solana/web3.js";
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -272,8 +277,108 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     return rows.map((d) => ({
       platform: d.platform, handle: d.handle, displayName: d.displayName, avatarUrl: d.avatarUrl,
       followers: s(d.followers), category: d.category, score: d.score, scoreTier: d.scoreTier,
-      discoverable: true,
+      hasEmail: !!d.resolvedEmail, discoverable: true,
     }));
+  });
+
+  // ═══ DISCOVERY OUTREACH (§22.2) — contact a creator who is NOT on the platform ══
+  // Resolve a discovery creator's PUBLIC e-mail (cache → static → headless). Brand-only.
+  app.post<{ Params: { platform: string; handle: string } }>("/discovery/:platform/:handle/resolve-email", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const brand = await prisma.brand.findUnique({ where: { walletAddress: req.wallet! } });
+    if (!brand) return reply.code(403).send({ error: "Brand only" });
+    const r = await resolveDiscoveryEmail(request.params.platform, request.params.handle);
+    return { email: r.email, source: r.source, fromCache: r.fromCache, usedHeadless: r.usedHeadless };
+  });
+
+  // Invite a discovery creator: resolve e-mail → PendingInvite (+ Resend mail if found),
+  // else return ready-to-send deep links the BRAND sends itself (zero ToS risk).
+  app.post<{ Params: { platform: string; handle: string }; Body: { offerUsdc?: string; message?: string } }>(
+    "/discovery/:platform/:handle/invite",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const brand = await prisma.brand.findUnique({ where: { walletAddress: req.wallet! } });
+      if (!brand) return reply.code(403).send({ error: "Brand only" });
+      const platform = request.params.platform.toUpperCase() as any;
+      const handle = request.params.handle;
+      const b = request.body ?? {};
+
+      // ensure a DiscoveryCreator row exists (lookups create it; create a stub if not)
+      let disc = await prisma.discoveryCreator.findUnique({ where: { platform_handle: { platform, handle } } });
+      if (!disc) disc = await prisma.discoveryCreator.create({ data: { platform, handle } });
+      if (disc.claimedByCreatorId) return reply.code(409).send({ error: "Creator already on the platform — invite them directly" });
+
+      const resolved = await resolveDiscoveryEmail(request.params.platform, handle);
+      const claimUrl = `${FRONTEND_URL}/marketplace/claim/${platform}/${encodeURIComponent(handle)}`;
+
+      const invite = await prisma.pendingInvite.create({
+        data: {
+          brandId: brand.id, discoveryId: disc.id, platform, handle,
+          offerUsdc: b.offerUsdc ? BigInt(b.offerUsdc) : null, message: b.message ?? null,
+          contactEmail: resolved.email, status: resolved.email ? "EMAILED" : "PENDING",
+          emailSentAt: resolved.email ? new Date() : null,
+        },
+      });
+
+      let emailed = false;
+      if (resolved.email) {
+        try {
+          await sendBrandOutreachEmail({
+            email: resolved.email, brandName: brand.name, creatorHandle: handle, platform: String(platform),
+            offerText: b.offerUsdc ? `Angebot: ${(Number(b.offerUsdc) / 1e6).toLocaleString()} USDC` : (b.message ?? undefined),
+            claimUrl,
+          });
+          emailed = true;
+        } catch (err) {
+          logger.warn({ err }, "[Discovery] outreach email failed");
+        }
+      }
+
+      // brand-self-send deep links (always provided as a fallback / alternative)
+      const text = `Hi @${handle}, ${brand.name} möchte mit dir arbeiten — Angebot ansehen: ${claimUrl}`;
+      const selfSend = {
+        x: `https://x.com/messages/compose?text=${encodeURIComponent(text)}`,
+        mailto: resolved.email ? `mailto:${resolved.email}?subject=${encodeURIComponent(`${brand.name} × @${handle}`)}&body=${encodeURIComponent(text)}` : null,
+        copy: text,
+      };
+      return { inviteId: invite.id, email: resolved.email, emailed, emailSource: resolved.source, claimUrl, selfSend };
+    }
+  );
+
+  // Claim a discovery profile: a REGISTERED creator proves the handle is theirs via
+  // their OAuth-connected account → becomes a real creator + pending invites convert.
+  app.post<{ Body: { platform: string; handle: string } }>("/discovery/claim", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const me = await creatorByWallet(req.wallet!);
+    if (!me) return reply.code(404).send({ error: "Register + connect the platform first" });
+    const platform = String(request.body?.platform || "").toUpperCase();
+    const handle = String(request.body?.handle || "");
+    if (!platform || !handle) return reply.code(400).send({ error: "platform and handle required" });
+
+    // ownership proof: the creator's OAuth-connected handle for that platform must match
+    const owns =
+      (platform === "X" && (me.xHandle ?? "").replace(/^@/, "").toLowerCase() === handle.replace(/^@/, "").toLowerCase()) ||
+      (platform === "TIKTOK" && (me.tiktokHandle ?? "").replace(/^@/, "").toLowerCase() === handle.replace(/^@/, "").toLowerCase()) ||
+      (platform === "YOUTUBE" && ((me.youtubeChannelId ?? "") === handle || (me.handle ?? "").toLowerCase() === handle.toLowerCase()));
+    if (!owns) return reply.code(403).send({ error: `Connect the ${platform} account @${handle} (OAuth) to claim this profile` });
+
+    const disc = await prisma.discoveryCreator.findUnique({ where: { platform_handle: { platform: platform as any, handle } } });
+    if (!disc) return reply.code(404).send({ error: "Discovery profile not found" });
+    if (disc.claimedByCreatorId && disc.claimedByCreatorId !== me.id) return reply.code(409).send({ error: "Already claimed" });
+
+    await prisma.discoveryCreator.update({ where: { id: disc.id }, data: { claimedByCreatorId: me.id } });
+    // convert any pending invites into real INVITED applications on funded campaigns
+    const pending = await prisma.pendingInvite.findMany({ where: { discoveryId: disc.id, status: { in: ["PENDING", "EMAILED"] } } });
+    let converted = 0;
+    for (const p of pending) {
+      if (p.campaignId) {
+        await prisma.application.create({ data: { campaignId: p.campaignId, creatorId: me.id, initiatedBy: "BRAND", pitch: p.message, proposedRateUsdc: p.offerUsdc, status: "INVITED" } }).catch(() => null);
+        converted++;
+      }
+      await prisma.pendingInvite.update({ where: { id: p.id }, data: { status: "CLAIMED" } });
+    }
+    return { ok: true, claimed: true, invitesConverted: converted };
   });
 
   // Hire profile
@@ -345,6 +450,16 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
   // ════ BRAND (wallet-auth) ═══════════════════════════════════════════════
 
+  // logoUrl may only point at our own R2 origins (mirrors creators PATCH /avatar —
+  // upload-only, never an arbitrary external URL → no XSS/SSRF surface)
+  const r2LogoOrigins = (): string[] =>
+    [
+      process.env.R2_PUBLIC_URL,
+      process.env.R2_ACCOUNT_ID
+        ? `https://${process.env.R2_BUCKET_NAME || "creator-economy-uploads"}.${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
+        : null,
+    ].filter(Boolean) as string[];
+
   app.post<{ Body: { name: string; logoUrl?: string; bio?: string; category?: string; socials?: Record<string, string> } }>(
     "/brands",
     { preHandler: [requireWalletAuth] },
@@ -352,12 +467,47 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       const req = request as AuthenticatedRequest;
       const { name, logoUrl, bio, category, socials } = request.body;
       if (!name?.trim()) return reply.code(400).send({ error: "name required" });
+      const allowed = r2LogoOrigins();
+      if (logoUrl && allowed.length > 0 && !allowed.some((o) => logoUrl.startsWith(o))) {
+        return reply.code(400).send({ error: "Invalid logo URL origin" });
+      }
       const brand = await prisma.brand.upsert({
         where: { walletAddress: req.wallet! },
         create: { walletAddress: req.wallet!, name: name.trim(), logoUrl, bio, category, socials: socials ?? {} },
         update: { name: name.trim(), logoUrl, bio, category, ...(socials ? { socials } : {}) },
       });
       return brand;
+    }
+  );
+
+  // Presigned R2 upload for the brand logo (mirrors creators /avatar-upload-url).
+  // Wallet-keyed — no Brand row required yet, so the onboard form can upload
+  // BEFORE the profile exists; the upsert above then persists the logoUrl.
+  app.get<{ Querystring: { contentType?: string } }>(
+    "/brands/logo-upload-url",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const contentType = request.query.contentType || "";
+      const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
+      if (!allowed.has(contentType)) {
+        return reply.code(400).send({ error: "Only JPG, PNG and WebP images are allowed" });
+      }
+      const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      const key = `brand-logos/${req.wallet!.slice(0, 6)}_${Date.now()}.${ext}`;
+      try {
+        const uploadUrl = await getPresignedUploadUrl(key, contentType);
+        const publicBase = process.env.R2_PUBLIC_URL;
+        const accountId = process.env.R2_ACCOUNT_ID;
+        const bucket = process.env.R2_BUCKET_NAME || "creator-economy-uploads";
+        const logoUrl = publicBase
+          ? `${publicBase}/${key}`
+          : `https://${bucket}.${accountId}.r2.cloudflarestorage.com/${key}`;
+        return { uploadUrl, logoUrl };
+      } catch (err: any) {
+        logger.error({ err }, "[Marketplace] presigned logo upload URL failed");
+        return reply.code(500).send({ error: err.message || "Failed to create upload URL" });
+      }
     }
   );
 
@@ -506,6 +656,131 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       return { ok: true, status: "FUNDED" };
     }
   );
+
+  // ═══ MULTI-CREATOR BUNDLE (§22.1) — N 1:1 DEAL campaigns under one brief ═════
+  // Create N DRAFT DEAL campaigns sharing a briefGroupId, each invited to one creator.
+  app.post<{ Body: any }>("/campaigns/bundle", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const brand = await prisma.brand.findUnique({ where: { walletAddress: req.wallet! } });
+    if (!brand) return reply.code(400).send({ error: "Create your brand profile first" });
+    const b = (request.body ?? {}) as any;
+    if (!b.title?.trim() || !b.description?.trim()) return reply.code(400).send({ error: "title and description required" });
+    const legs: any[] = Array.isArray(b.legs) ? b.legs : [];
+    if (legs.length < 2) return reply.code(400).send({ error: "a bundle needs ≥2 creators (use the normal flow for 1)" });
+    if (legs.length > 4) return reply.code(400).send({ error: "max 4 creators per single-signature bundle (split into two bundles for more)" });
+
+    // validate every leg up-front (all-or-nothing) — creator exists, dealable, budget ok
+    const prepared: { creatorId: string; handle: string; budget: bigint; milestones: any[]; message?: string }[] = [];
+    for (const leg of legs) {
+      const ms: { title: string; amountUsdc: string; deadline?: string }[] = Array.isArray(leg.milestones) ? leg.milestones : [];
+      if (ms.length < 1 || ms.length > 10) return reply.code(400).send({ error: `leg @${leg.handle}: 1-10 milestones required` });
+      const budget = ms.reduce((acc, m) => acc + BigInt(m.amountUsdc || "0"), 0n);
+      if (ms.some((m) => BigInt(m.amountUsdc || "0") <= 0n)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amounts must be > 0` });
+      if (budget < MIN_DEAL_USDC) return reply.code(400).send({ error: `leg @${leg.handle}: minimum ${MIN_DEAL_USDC} raw USDC` });
+      const cr = await prisma.creator.findUnique({ where: { handle: leg.handle } });
+      if (!cr || !cr.canAcceptDeals) return reply.code(400).send({ error: `leg @${leg.handle}: creator not found or not dealable` });
+      prepared.push({ creatorId: cr.id, handle: leg.handle, budget, milestones: ms, message: leg.message });
+    }
+
+    const briefGroupId = randomUUID();
+    const created: { campaignId: string; handle: string; budgetUsdc: string }[] = [];
+    for (const p of prepared) {
+      const campaign = await prisma.campaign.create({
+        data: {
+          brandId: brand.id, mode: "DEAL", briefGroupId,
+          title: b.title.trim(), description: b.description.trim(), category: b.category ?? null,
+          platforms: Array.isArray(b.platforms) ? b.platforms : [],
+          budgetUsdc: p.budget, feeBpsSnapshot: FEE_BPS, status: "DRAFT",
+          endAt: b.endAt ? new Date(b.endAt) : null,
+          eligibilityMinFollowers: b.eligibilityMinFollowers ? BigInt(b.eligibilityMinFollowers) : null,
+          eligibilityMinScore: b.eligibilityMinScore ? Number(b.eligibilityMinScore) : null,
+          openApply: false, // bundle legs are invite-only (a specific creator each)
+          milestonesDef: p.milestones,
+          tasks: { create: (b.tasks ?? []).map((t: any, i: number) => ({ type: t.type, platform: t.platform, params: t.params ?? {}, required: t.required !== false, sortOrder: i })) },
+          applications: { create: { creatorId: p.creatorId, initiatedBy: "BRAND", pitch: p.message ?? b.inviteMsg ?? null, status: "INVITED" } },
+        },
+      });
+      created.push({ campaignId: campaign.id, handle: p.handle, budgetUsdc: p.budget.toString() });
+    }
+    const totalPool = prepared.reduce((acc, p) => acc + p.budget, 0n);
+    return { briefGroupId, legs: created, totalPoolUsdc: totalPool.toString(), feeUsdc: ((totalPool * BigInt(FEE_BPS)) / 10000n).toString() };
+  });
+
+  // Bundle funding step 1: one instruction set for ALL legs → brand signs ONCE
+  app.post<{ Params: { groupId: string } }>("/campaigns/bundle/:groupId/fund-init", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const camps = await prisma.campaign.findMany({ where: { briefGroupId: request.params.groupId }, include: { brand: true }, orderBy: { createdAt: "asc" } });
+    if (camps.length === 0) return reply.code(404).send({ error: "Bundle not found" });
+    if (camps[0].brand.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your bundle" });
+    const draft = camps.filter((c) => c.status === "DRAFT");
+    if (draft.length === 0) return reply.code(400).send({ error: "Bundle already funded" });
+
+    const built = await buildCampaignBundleInstructions({
+      brandWallet: req.wallet!,
+      legs: draft.map((c) => ({ campaignId: c.id, totalAmount: c.budgetUsdc })),
+    });
+    // persist each leg's on-chain refs
+    for (const leg of built.legs) {
+      await prisma.campaign.update({
+        where: { id: leg.campaignId },
+        data: { campaignIndex: BigInt(leg.campaignIndex), escrowCampaignPda: leg.campaignPda, vaultAta: leg.vaultAta },
+      });
+    }
+    const pool = draft.reduce((acc, c) => acc + c.budgetUsdc, 0n);
+    const fee = (pool * BigInt(FEE_BPS)) / 10000n;
+    return { instructions: built.instructions, legs: built.legs, poolUsdc: pool.toString(), feeUsdc: fee.toString(), totalToFundUsdc: (pool + fee).toString() };
+  });
+
+  // Bundle funding step 2: verify EVERY leg on-chain → all FUNDED + invites out
+  app.post<{ Params: { groupId: string }; Body: { signature?: string } }>("/campaigns/bundle/:groupId/fund-confirm", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const camps = await prisma.campaign.findMany({ where: { briefGroupId: request.params.groupId }, include: { brand: true, applications: { include: { creator: true } } }, orderBy: { createdAt: "asc" } });
+    if (camps.length === 0) return reply.code(404).send({ error: "Bundle not found" });
+    if (camps[0].brand.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your bundle" });
+
+    let confirmed = 0;
+    for (const c of camps) {
+      if (c.status !== "DRAFT" || !c.escrowCampaignPda) continue;
+      const onChain = await fetchCampaignOnChain(c.escrowCampaignPda);
+      if (!onChain || onChain.totalAmount !== c.budgetUsdc) continue; // this leg not on-chain yet
+      await prisma.campaign.update({ where: { id: c.id }, data: { status: "FUNDED", startAt: new Date(), fundTx: request.body?.signature ?? null } });
+      confirmed++;
+      for (const a of c.applications.filter((x) => x.status === "INVITED")) {
+        notify(a.creator.walletAddress, "MARKET_INVITE", {
+          dedupeKey: `mkt-invite:${a.id}`,
+          payload: {
+            subject: `${c.brand.name} möchte mit dir arbeiten — ${c.title}`,
+            badge: "EINLADUNG", heading: `${c.brand.name} lädt dich zu einem Deal ein`,
+            body: `"${a.pitch ?? c.title}" — Budget ${(Number(c.budgetUsdc) / 1e6).toLocaleString()} USDC in Escrow. Annehmen/ablehnen in My Deals.`,
+            ctaText: "Einladung ansehen →", ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
+          },
+        }).catch(() => null);
+      }
+    }
+    if (request.body?.signature) await indexEscrowTransaction(request.body.signature).catch(() => 0);
+    return { ok: true, confirmed, total: camps.length };
+  });
+
+  // Bundle group view — all legs + their status (brand dashboard)
+  app.get<{ Params: { groupId: string } }>("/campaigns/bundle/:groupId", async (request) => {
+    const camps = await prisma.campaign.findMany({
+      where: { briefGroupId: request.params.groupId },
+      include: { brand: true, deal: { include: { creator: true, milestones: true } }, applications: { include: { creator: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    if (camps.length === 0) return { legs: [] };
+    return {
+      briefGroupId: request.params.groupId,
+      title: camps[0].title, brand: camps[0].brand.name,
+      totalPoolUsdc: camps.reduce((acc, c) => acc + c.budgetUsdc, 0n).toString(),
+      legs: camps.map((c) => ({
+        campaignId: c.id, status: c.status, budgetUsdc: s(c.budgetUsdc),
+        creator: c.deal?.creator?.handle ?? c.applications[0]?.creator?.handle ?? null,
+        dealStatus: c.deal?.status ?? null,
+        milestones: c.deal?.milestones.map((m) => ({ index: m.index, title: m.title, amountUsdc: s(m.amountUsdc), status: m.status })) ?? [],
+      })),
+    };
+  });
 
   // Brand invites a creator to an EXISTING funded campaign (hire flow)
   app.post<{ Params: { id: string }; Body: { handle: string; message?: string; rateUsdc?: string } }>(
@@ -761,7 +1036,10 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       if (!me) return reply.code(404).send({ error: "No creator profile" });
       const m = await prisma.dealMilestone.findUnique({ where: { id: request.params.milestoneId }, include: { deal: true } });
       if (!m || m.deal.creatorId !== me.id) return reply.code(404).send({ error: "Milestone not found" });
-      if (!["PENDING", "REJECTED"].includes(m.status)) return reply.code(400).send({ error: `Milestone is ${m.status}` });
+      // VERIFYING is deliberately resubmittable (§20.6 Bug-2 fix, symmetric to the
+      // quest upsert): a hung verification must never trap the creator. Fresh
+      // evidence also resets the fetch-attempt counter.
+      if (!["PENDING", "REJECTED", "VERIFYING"].includes(m.status)) return reply.code(400).send({ error: `Milestone is ${m.status}` });
       const url = request.body?.url?.trim();
       if (!url) return reply.code(400).send({ error: "url required" });
 
@@ -769,14 +1047,29 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         where: { id: m.id },
         data: { status: "VERIFYING", evidence: { kind: "url", url, submittedAt: new Date().toISOString() } },
       });
-      // async verification (engine = EPIC F); failures land in NEEDS_REVIEW
+      // async deterministic verification; a crash REJECTS with reason so the
+      // creator can resubmit — nothing ever lands with the admin (directive 2)
       setImmediate(async () => {
         try {
           const { verifyDealMilestone } = await import("../services/verificationService");
           await verifyDealMilestone(m.id);
         } catch (err) {
           logger.error({ err, milestoneId: m.id }, "[Marketplace] milestone verification crashed");
-          await prisma.dealMilestone.update({ where: { id: m.id }, data: { status: "NEEDS_REVIEW" } }).catch(() => null);
+          await prisma.dealMilestone
+            .update({
+              where: { id: m.id },
+              data: {
+                status: "REJECTED",
+                verifyVerdict: {
+                  pass: false,
+                  retryable: true,
+                  source: "system",
+                  reason: "Technical error during verification — please resubmit.",
+                  predicates: [],
+                } as any,
+              },
+            })
+            .catch(() => null);
         }
       });
       return { ok: true, status: "VERIFYING" };
@@ -816,6 +1109,60 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         }
       });
       return { ok: true, submissionId: sub.id, status: "VERIFYING" };
+    }
+  );
+
+  // Telegram account linking (deep link to the bot, binds telegramChatId)
+  app.get("/me/telegram-link", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const { getTelegramLinkForWallet } = await import("../services/telegramService");
+    return getTelegramLinkForWallet(req.wallet!);
+  });
+
+  // Deterministic TELEGRAM_JOIN verification (no URL — bot getChatMember check)
+  app.post<{ Params: { taskId: string } }>(
+    "/tasks/:taskId/verify-telegram",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const me = await creatorByWallet(req.wallet!);
+      if (!me) return reply.code(404).send({ error: "No creator profile" });
+      const task = await prisma.campaignTask.findUnique({ where: { id: request.params.taskId }, include: { campaign: true } });
+      if (!task || task.type !== "TELEGRAM_JOIN") return reply.code(400).send({ error: "Not a Telegram join task" });
+      if (!["FUNDED", "ACTIVE"].includes(task.campaign.status)) return reply.code(400).send({ error: "Quest not open" });
+      const joined = await prisma.questParticipation.findUnique({
+        where: { campaignId_creatorId: { campaignId: task.campaignId, creatorId: me.id } },
+      });
+      if (!joined) return reply.code(400).send({ error: "Join the quest first" });
+
+      const { getTelegramLinkForWallet, checkTelegramJoin } = await import("../services/telegramService");
+      const contact = await prisma.notificationContact.findUnique({ where: { walletAddress: req.wallet! } });
+      if (!contact?.telegramChatId) {
+        const { link } = await getTelegramLinkForWallet(req.wallet!);
+        return reply.code(409).send({ error: "Telegram not linked yet", telegramLink: link });
+      }
+
+      const groupRef = String((task.params as any)?.account ?? (task.params as any)?.inviteLink ?? "");
+      if (!groupRef) return reply.code(400).send({ error: "Task has no group configured" });
+      const result = await checkTelegramJoin(groupRef, contact.telegramChatId);
+
+      const verdict = {
+        pass: result.joined,
+        retryable: false,
+        source: "telegram getChatMember",
+        reason: result.joined ? `Membership confirmed (${result.detail}).` : `Not a member of ${groupRef} (${result.detail}).`,
+        predicates: [{ label: `Member of ${groupRef}`, pass: result.joined, detail: result.detail }],
+      };
+      await prisma.submission.upsert({
+        where: { taskId_creatorId: { taskId: task.id, creatorId: me.id } },
+        create: { campaignId: task.campaignId, creatorId: me.id, taskId: task.id, platform: "TELEGRAM", status: result.joined ? "PASSED" : "FAILED", verdict: verdict as any, lastCheckedAt: new Date() },
+        update: { status: result.joined ? "PASSED" : "FAILED", verdict: verdict as any, lastCheckedAt: new Date() },
+      });
+      if (result.joined) {
+        const { promoteIfQualified } = await import("../services/verificationService");
+        await promoteIfQualified(task.campaignId, me.id);
+      }
+      return { ok: true, joined: result.joined, detail: result.detail };
     }
   );
 
@@ -881,7 +1228,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
   app.get("/admin/disputes", { preHandler: [requireAdmin] }, async () => {
     const disputes = await prisma.dispute.findMany({
-      where: { status: { in: ["OPEN", "AI_REEVAL", "ADMIN_REVIEW"] } },
+      where: { status: { in: ["OPEN", "ADMIN_REVIEW"] } },
       include: {
         deal: { include: { creator: { select: { handle: true, displayName: true } }, campaign: { include: { brand: true } }, milestones: true } },
         campaign: { include: { brand: true } },
@@ -896,7 +1243,8 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         campaignId: camp?.id, campaignTitle: camp?.title, brand: camp?.brand?.name,
         creator: d.deal?.creator ?? null, milestoneIndex: d.milestoneIndex,
         amountUsdc: milestone ? s(milestone.amountUsdc) : null,
-        aiVerdict: d.aiVerdict ?? milestone?.verifyVerdict ?? null,
+        // deterministic auto-check result of the disputed milestone (context for the admin)
+        verdict: milestone?.verifyVerdict ?? null,
       };
     });
   });

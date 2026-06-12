@@ -145,12 +145,5 @@ pub fn handler(ctx: Context<ReleaseMilestone>, milestone_index: u8) -> Result<()
         amount,
         timestamp: clock.unix_timestamp,
     });
-
-    msg!(
-        "milestone {} released: {} USDC -> {}",
-        milestone_index,
-        amount,
-        deal.creator
-    );
     Ok(())
 }

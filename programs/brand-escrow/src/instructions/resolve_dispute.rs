@@ -180,13 +180,5 @@ pub fn handler(
         split_bps,
         timestamp: clock.unix_timestamp,
     });
-
-    msg!(
-        "dispute on milestone {} resolved: {} to creator / {} to brand (split {} bps)",
-        milestone_index,
-        to_creator,
-        to_brand,
-        split_bps
-    );
     Ok(())
 }

@@ -332,8 +332,10 @@ export async function refundOnChain(params: {
 }
 
 /**
- * set_quest_winners — admin sets merkle root + dual caps + claim window.
- * Idempotent: existing quest_distributor PDA → alreadyDone (one-shot on-chain).
+ * set_quest_winners — admin sets/UPDATES merkle root + dual caps + claim window.
+ * ROLLING (user directive 2026-06-11): called every time a participant
+ * qualifies so winners can claim immediately; on-chain enforces that caps
+ * never drop below what was already claimed.
  */
 export async function setQuestWinnersOnChain(params: {
   campaignPda: string;
@@ -347,11 +349,6 @@ export async function setQuestWinnersOnChain(params: {
   const program = getBrandEscrowProgram(provider);
   const campaign = new PublicKey(params.campaignPda);
   const quest = questPda(campaign);
-
-  if (await accountExists(quest)) {
-    logger.info(`[Escrow] quest winners already set for ${campaign.toBase58()}`);
-    return { sig: null, alreadyDone: true };
-  }
 
   const root = Buffer.from(params.merkleRootHex, "hex");
   if (root.length !== 32) throw new Error("merkle root must be 32 bytes hex");
@@ -516,6 +513,85 @@ export async function buildCreateCampaignInstructions(params: {
     vaultAta: vault.toBase58(),
     instructions: [serializeIx(ataIx), serializeIx(ix)],
   };
+}
+
+/**
+ * Multi-creator bundle (§22.1): build N create_campaign instructions with
+ * SEQUENTIAL indices in ONE list → the brand signs ONCE. Each on-chain
+ * instruction reads brand_state fresh and sees the prior increment, so indices
+ * n, n+1, … resolve correctly within a single transaction. Caller is responsible
+ * for keeping the count within one tx's size budget (≈4 DEAL legs; larger → split).
+ */
+export async function buildCampaignBundleInstructions(params: {
+  brandWallet: string;
+  legs: { campaignId: string; totalAmount: bigint }[];
+}): Promise<{
+  legs: { campaignId: string; campaignIndex: string; campaignPda: string; vaultAta: string }[];
+  instructions: SerializedIx[];
+}> {
+  const provider = getProvider();
+  const program = getBrandEscrowProgram(provider);
+  const brand = new PublicKey(params.brandWallet);
+  const mint = getUsdcMint();
+  const treasury = getAdminKeypair().publicKey;
+  const start = await getNextCampaignIndex(params.brandWallet);
+
+  const instructions: SerializedIx[] = [];
+  const outLegs: { campaignId: string; campaignIndex: string; campaignPda: string; vaultAta: string }[] = [];
+  let idx = start;
+  for (const leg of params.legs) {
+    const campaign = campaignPda(brand, idx);
+    const vault = campaignVaultAta(campaign);
+    const ataIx = createAssociatedTokenAccountIdempotentInstruction(brand, vault, campaign, mint);
+    const ix: TransactionInstruction = await (program as any).methods
+      .createCampaign(0, new BN(leg.totalAmount.toString())) // bundle = DEAL only (1:1)
+      .accountsPartial({
+        brand,
+        escrowConfig: escrowConfigPda(),
+        brandState: brandStatePda(brand),
+        campaign,
+        campaignVault: vault,
+        brandUsdc: usdcAta(brand),
+        treasuryUsdc: usdcAta(treasury),
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+    instructions.push(serializeIx(ataIx), serializeIx(ix));
+    outLegs.push({ campaignId: leg.campaignId, campaignIndex: idx.toString(), campaignPda: campaign.toBase58(), vaultAta: vault.toBase58() });
+    idx = idx + 1n;
+  }
+  return { legs: outLegs, instructions };
+}
+
+// ── x402 C′ — on-chain VERIFICATION ANCHOR (§21.3 C′) ────────────────────────
+// The deterministic verdict + its checked VALUES are written on-chain as a memo
+// BEFORE a deal milestone may release. The release gate requires this anchor tx,
+// so "values match → release, values don't → withheld" is enforced by its
+// presence/absence. Memo program: MemoSq4… (data = UTF-8, optional signer key).
+const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+
+/**
+ * Anchor a milestone's verification result on-chain. Returns the signature; the
+ * caller persists it as `verifyTx`. memo = `klout-vrfy:v1:<msId>:<pass>:<amount>:<hash16>`
+ * — carries the checked VALUES (pass flag + amount) plus a keccak anchor of the
+ * full verdict JSON (tamper-evident). Admin-signed via polling (never .rpc()).
+ */
+export async function anchorVerificationOnChain(params: {
+  milestoneId: string;
+  pass: boolean;
+  amountUsdc: bigint;
+  verdictHash16: string; // first 16 hex chars of keccak256(verdict JSON)
+}): Promise<{ sig: string }> {
+  const admin = getAdminKeypair();
+  const memo = `klout-vrfy:v1:${params.milestoneId}:${params.pass ? 1 : 0}:${params.amountUsdc.toString()}:${params.verdictHash16}`;
+  const ix = new TransactionInstruction({
+    programId: MEMO_PROGRAM_ID,
+    keys: [{ pubkey: admin.publicKey, isSigner: true, isWritable: false }], // signer attribution
+    data: Buffer.from(memo, "utf8"),
+  });
+  const sig = await sendAndConfirmPolling(connection, new Transaction().add(ix), [admin], `verify-anchor ${params.milestoneId}`);
+  return { sig };
 }
 
 /** claim_quest — WINNER-signed pull (they pay their own ATA rent, §19.1). */

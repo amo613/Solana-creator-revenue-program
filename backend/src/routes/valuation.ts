@@ -5,6 +5,7 @@ import { computeKloutScore, type ScorePlatform } from "../services/scoreService"
 import { generateKloutVerdict, classifyCreatorCategory } from "../services/openrouterService";
 import { getCategory } from "../services/categoryConfig";
 import redis from "../config/redis";
+import prisma from "../config/database";
 import logger from "../config/logger";
 
 // Klout Score cache TTL (default 36h). The expensive parts (Apify, X/YT quota,
@@ -645,6 +646,42 @@ export async function valuationRoutes(app: FastifyInstance) {
     try {
       await redis.set(key, JSON.stringify(payload), "EX", SCORE_CACHE_TTL);
     } catch { /* cache write is best-effort */ }
+
+    // Marketplace discovery directory (MARKETPLACE-ESCROW.md §19.1): persist every
+    // score-looked-up creator as "discoverable" (public data) — best effort.
+    try {
+      const mktPlatform = platform === "youtube" ? "YOUTUBE" : platform === "x" ? "X" : "TIKTOK";
+      const s: any = score as any;
+      await prisma.discoveryCreator.upsert({
+        where: { platform_handle: { platform: mktPlatform as any, handle: metrics.handle } },
+        create: {
+          platform: mktPlatform as any,
+          handle: metrics.handle,
+          displayName: metrics.displayName,
+          avatarUrl: metrics.avatarUrl ?? null,
+          followers: BigInt(Math.round(metrics.subscribers || 0)),
+          category: cat.label,
+          score: typeof s?.total === "number" ? Math.round(s.total) : null,
+          scoreTier: s?.tier?.name ?? null,
+          scoreData: s ?? undefined,
+          valuationUsd: BigInt(Math.round(valuation.totalValuationUsd || 0)),
+        },
+        update: {
+          displayName: metrics.displayName,
+          avatarUrl: metrics.avatarUrl ?? null,
+          followers: BigInt(Math.round(metrics.subscribers || 0)),
+          category: cat.label,
+          score: typeof s?.total === "number" ? Math.round(s.total) : null,
+          scoreTier: s?.tier?.name ?? null,
+          scoreData: s ?? undefined,
+          valuationUsd: BigInt(Math.round(valuation.totalValuationUsd || 0)),
+          lookupCount: { increment: 1 },
+          lastLookupAt: new Date(),
+        },
+      });
+    } catch (err) {
+      req.log.warn({ err }, "discovery upsert failed (best effort)");
+    }
 
     return payload;
   });

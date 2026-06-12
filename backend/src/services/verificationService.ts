@@ -1,44 +1,48 @@
-// verificationService — EPIC F (§6.1): predicate router + platform checkers.
+// verificationService — 100% DETERMINISTIC verification (user directive
+// 2026-06-11: AI is COMPLETELY out of every decision; admin exists ONLY for
+// disputes; no NEEDS_REVIEW path, no confidence thresholds).
 //
-// SECURITY POSTURE: money only moves on a verdict whose confidence ≥
-// AI_AUTOAPPROVE_CONFIDENCE from REAL checks — and even then only after the D1
-// hold. Anything un-fetchable / unimplemented routes to NEEDS_REVIEW (admin),
-// NEVER an auto-pass. Predicate misses are hard FAILs.
+// A submission passes when ALL of these binary, API-verifiable facts hold:
+//   1. evidence is a valid URL on the task's platform        (string check)
+//   2. the post is fetchable via the platform API            (real API)
+//   3. every required content predicate matches (tag/mention) (string check)
+//   4. author_bound mode only: post author == bound handle    (string check)
+//   5. metric tasks: threshold reached                        (number check)
+// Anything false → FAILED with the exact failing predicate (creator fixes and
+// resubmits). Transient fetch errors → stays VERIFYING and is retried
+// (questTrackingJob); after MAX_FETCH_ATTEMPTS → FAILED ("could not fetch").
 //
-// Checkers (public-data lane, per §6.1 + cost decisions):
-//   YOUTUBE  — Data API videos.list (YOUTUBE_API_KEY): title/description/stats
-//   X        — twitterapi.io GET /twitter/tweets (TWITTER_API_IO_KEY): text/author/metrics
-//   X FOLLOW — twitterapi.io followings page-1 of the CREATOR (cheap, newest-first)
-//   TIKTOK   — Apify clockworks~tiktok-scraper (APIFY_API_TOKEN): desc/stats
-//   AI       — OpenRouter content-vs-guidelines verdict (post-authenticity rule:
-//              content predicates are checked BEFORE any AI/metric judgement)
-//
-// VERIFICATION_MODE: content_only (test phase — any public link that satisfies
-// the content predicates) | author_bound (post must come from the creator's
-// OAuth-bound / known handle; unknown handle → NEEDS_REVIEW).
+// Checkers: YOUTUBE Data API · X twitterapi.io (+follow via creator followings
+// page-1) · TIKTOK Apify clockworks · TELEGRAM_JOIN via bot getChatMember.
+// INSTAGRAM + TELEGRAM_POST are NOT offered in the wizard until their checkers
+// exist (never an unverifiable task in the system).
 
 import axios from "axios";
+import { keccak256 } from "js-sha3";
 import prisma from "../config/database";
 import logger from "../config/logger";
 
 const HOLD_HOURS = Number(process.env.MILESTONE_RELEASE_HOLD_HOURS || "48");
-const AUTO_CONF = Number(process.env.AI_AUTOAPPROVE_CONFIDENCE || "0.8");
 const MODE = (process.env.VERIFICATION_MODE || "content_only") as "content_only" | "author_bound";
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const MAX_FETCH_ATTEMPTS = 5;
 
 export type Predicate = { label: string; pass: boolean; detail: string };
 export type Verdict = {
   pass: boolean;
-  confidence: number;
+  retryable: boolean; // true = transient fetch problem, not a creator failure
   source: string;
   reason: string;
   predicates: Predicate[];
+  // V2: NON-BINDING AI opinion on the media (display only — never affects `pass`)
+  visionOpinion?: { checked: boolean; match: boolean | null; opinion: string | null; scope: string | null };
 };
 
 export type FetchedContent = {
   text: string;
   authorHandle: string | null;
   metrics: Record<string, number>;
+  // V1 deterministic media presence + a still image for the V2 vision opinion
+  media?: { hasImage: boolean; hasVideo: boolean; imageUrl: string | null };
   raw?: unknown;
 };
 
@@ -78,7 +82,7 @@ export function extractTweetId(url: string): string | null {
   return m ? m[1] : null;
 }
 
-// ── platform fetchers (public data) ──────────────────────────────────────────
+// ── platform fetchers (public data, deterministic) ───────────────────────────
 
 export async function fetchYouTubeContent(url: string): Promise<FetchedContent | null> {
   const key = process.env.YOUTUBE_API_KEY;
@@ -90,6 +94,7 @@ export async function fetchYouTubeContent(url: string): Promise<FetchedContent |
   });
   const item = res.data?.items?.[0];
   if (!item) return null;
+  const thumb = item.snippet?.thumbnails?.high?.url ?? item.snippet?.thumbnails?.default?.url ?? null;
   return {
     text: `${item.snippet?.title ?? ""}\n${item.snippet?.description ?? ""}`,
     authorHandle: item.snippet?.channelTitle ?? item.snippet?.channelId ?? null,
@@ -98,6 +103,7 @@ export async function fetchYouTubeContent(url: string): Promise<FetchedContent |
       likes: Number(item.statistics?.likeCount ?? 0),
       comments: Number(item.statistics?.commentCount ?? 0),
     },
+    media: { hasImage: false, hasVideo: true, imageUrl: thumb }, // a YouTube post IS a video
     raw: { channelId: item.snippet?.channelId },
   };
 }
@@ -113,6 +119,11 @@ export async function fetchXContent(url: string): Promise<FetchedContent | null>
   });
   const t = res.data?.tweets?.[0] ?? res.data?.data?.[0];
   if (!t) return null;
+  // media presence (V1): extendedEntities.media[].type = photo | video | animated_gif
+  const mediaArr: any[] = t.extendedEntities?.media ?? t.entities?.media ?? [];
+  const hasVideo = mediaArr.some((mm) => mm?.type === "video" || mm?.type === "animated_gif");
+  const hasImage = mediaArr.some((mm) => mm?.type === "photo");
+  const imageUrl = mediaArr.find((mm) => mm?.media_url_https)?.media_url_https ?? null;
   return {
     text: t.text ?? "",
     authorHandle: t.author?.userName ?? t.author?.username ?? null,
@@ -122,13 +133,13 @@ export async function fetchXContent(url: string): Promise<FetchedContent | null>
       retweets: Number(t.retweetCount ?? 0),
       replies: Number(t.replyCount ?? 0),
     },
+    media: { hasImage, hasVideo, imageUrl },
   };
 }
 
 export async function fetchTikTokContent(url: string): Promise<FetchedContent | null> {
   const token = process.env.APIFY_API_TOKEN;
   if (!token) return null;
-  // run-sync against the same actor the platform already uses (tiktokApiService)
   const res = await axios.post(
     `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items?token=${token}&timeout=90`,
     { postURLs: [url], resultsPerPage: 1, shouldDownloadVideos: false, shouldDownloadCovers: false },
@@ -137,6 +148,7 @@ export async function fetchTikTokContent(url: string): Promise<FetchedContent | 
   const item = Array.isArray(res.data) ? res.data[0] : null;
   // the actor returns {error, errorCode, url} items for unscrapeable posts
   if (!item || item.error || item.errorCode) return null;
+  const cover = item.videoMeta?.coverUrl ?? item.covers?.[0] ?? item.coverUrl ?? null;
   return {
     text: item.text ?? item.desc ?? "",
     authorHandle: item.authorMeta?.name ?? item["authorMeta.name"] ?? null,
@@ -146,11 +158,11 @@ export async function fetchTikTokContent(url: string): Promise<FetchedContent | 
       shares: Number(item.shareCount ?? 0),
       comments: Number(item.commentCount ?? 0),
     },
+    media: { hasImage: false, hasVideo: true, imageUrl: cover }, // a TikTok post IS a video
   };
 }
 
-/** X follow-check (L14 cost decision): page-1 of the CREATOR's followings is
- *  newest-first — a campaign follow shows up there. ~1 call, then cacheable. */
+/** X follow-check: page-1 of the CREATOR's followings is newest-first (L14). */
 export async function checkXFollows(creatorHandle: string, targetHandle: string): Promise<boolean | null> {
   const key = process.env.TWITTER_API_IO_KEY;
   if (!key) return null;
@@ -174,14 +186,14 @@ export async function fetchContent(platform: string, url: string): Promise<Fetch
     if (platform === "YOUTUBE") return await fetchYouTubeContent(url);
     if (platform === "X") return await fetchXContent(url);
     if (platform === "TIKTOK") return await fetchTikTokContent(url);
-    return null; // INSTAGRAM / TELEGRAM checkers: phase 2 lane
+    return null; // INSTAGRAM/TELEGRAM_POST are not offered until checkers exist
   } catch (err) {
     logger.warn({ err: (err as Error).message, platform, url }, "[Verify] content fetch failed");
     return null;
   }
 }
 
-// ── content predicates (post-authenticity rule: ALWAYS checked, §19.1) ───────
+// ── content predicates (post-authenticity rule, §19.1) ───────────────────────
 
 export function checkContentPredicates(
   text: string,
@@ -202,125 +214,76 @@ export function checkContentPredicates(
   return preds;
 }
 
-// ── AI verdict (OpenRouter, same call pattern as openrouterService) ──────────
-
-export async function aiContentVerdict(
-  text: string,
-  guidelines: string,
-  briefContext: string
-): Promise<{ pass: boolean; confidence: number; reason: string } | null> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey || !guidelines.trim()) return null;
-  try {
-    const res = await axios.post(
-      OPENROUTER_URL,
-      {
-        model: process.env.OPENROUTER_MODEL || "google/gemini-2.5-flash",
-        messages: [
-          {
-            role: "system",
-            content:
-              "You verify creator-marketplace deliverables against brand guidelines. " +
-              "Judge ONLY whether the post content complies. Be strict but fair; spam, " +
-              "off-topic or guideline-violating content fails. Respond ONLY with minified JSON: " +
-              '{"pass": boolean, "confidence": number, "reason": string} where confidence is 0..1 ' +
-              "(your certainty in the verdict) and reason is one specific sentence.",
-          },
-          {
-            role: "user",
-            content: `Brand guidelines:\n${guidelines}\n\nCampaign brief:\n${briefContext}\n\nSubmitted post content:\n${text.slice(0, 4000)}`,
-          },
-        ],
-        max_tokens: 300,
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        reasoning: { enabled: false },
-      },
-      {
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "X-Title": "Klout Marketplace Verify" },
-        timeout: 15_000,
-      }
-    );
-    const content = res.data?.choices?.[0]?.message?.content;
-    const parsed = JSON.parse(typeof content === "string" ? content : "{}");
-    if (typeof parsed.pass !== "boolean" || typeof parsed.confidence !== "number") return null;
-    return { pass: parsed.pass, confidence: Math.max(0, Math.min(1, parsed.confidence)), reason: String(parsed.reason ?? "") };
-  } catch (err) {
-    logger.warn({ err: (err as Error).message }, "[Verify] AI verdict failed");
-    return null;
-  }
-}
-
-// ── core: build a verdict for one piece of evidence ──────────────────────────
+// ── core: deterministic verdict for one piece of evidence ────────────────────
 
 export async function buildVerdict(opts: {
   url: string;
   platform: string;
   params: Record<string, unknown>;
-  aiGuidelines?: string | null;
-  briefContext?: string;
-  boundHandle?: string | null; // creator's OAuth/known handle on that platform
+  boundHandle?: string | null;
+  requireMedia?: "image" | "video"; // V1: POST_IMAGE / POST_VIDEO tasks
+  visionWant?: string | null;       // V2: brand's wished content (non-binding opinion)
 }): Promise<Verdict> {
   const { url, platform, params } = opts;
   const structural = structuralCheck(url, platform);
   if (!structural.ok) {
-    return { pass: false, confidence: 0.95, source: "structural", reason: "Evidence URL is invalid or on the wrong platform.", predicates: structural.predicates };
+    return { pass: false, retryable: false, source: "structural", reason: "Evidence URL is invalid or on the wrong platform.", predicates: structural.predicates };
   }
 
   const content = await fetchContent(platform, url);
   if (!content) {
-    // cannot read the post → NEVER pass automatically
+    // transient or wrong link — retried; after MAX attempts the caller fails it
     return {
-      pass: false, confidence: 0.4, source: "fetch",
-      reason: `Could not fetch the ${platform} post for automatic verification — routed to admin review.`,
-      predicates: [...structural.predicates, { label: "Post fetched", pass: false, detail: "fetch failed / unsupported" }],
+      pass: false, retryable: true, source: "fetch",
+      reason: `Could not fetch the ${platform} post — will retry; check the link if this persists.`,
+      predicates: [...structural.predicates, { label: "Post fetched", pass: false, detail: "fetch failed" }],
     };
   }
 
   const predicates: Predicate[] = [...structural.predicates, { label: "Post fetched", pass: true, detail: platform }];
 
-  // author binding (author_bound mode; in content_only this is informational)
   if (MODE === "author_bound") {
     const bound = (opts.boundHandle ?? "").replace(/^@/, "").toLowerCase();
     const author = (content.authorHandle ?? "").replace(/^@/, "").toLowerCase();
     const match = !!bound && !!author && (author === bound || author.includes(bound) || bound.includes(author));
     predicates.push({ label: "Posted by bound account", pass: match, detail: content.authorHandle ?? "unknown" });
-    if (!bound) {
-      return { pass: false, confidence: 0.4, source: "author-binding", reason: "No OAuth-bound handle on file for this platform — routed to admin review.", predicates };
-    }
     if (!match) {
-      return { pass: false, confidence: 0.9, source: "author-binding", reason: `Post author @${content.authorHandle} does not match the bound account @${opts.boundHandle}.`, predicates };
+      return { pass: false, retryable: false, source: "author-binding", reason: bound ? `Post author @${content.authorHandle} is not the connected account @${opts.boundHandle}.` : "No connected account for this platform — connect it in settings, then resubmit.", predicates };
     }
   }
 
-  // content predicates — the post-authenticity rule: these must ALL pass
   const contentPreds = checkContentPredicates(content.text, params);
   predicates.push(...contentPreds);
   if (contentPreds.some((p) => !p.pass)) {
-    return { pass: false, confidence: 0.92, source: "content-predicates", reason: "Required content tag/mention is missing from the post.", predicates };
+    const missing = contentPreds.filter((p) => !p.pass).map((p) => p.label).join(", ");
+    return { pass: false, retryable: false, source: "content-predicates", reason: `Required content missing from the post: ${missing}.`, predicates };
   }
 
-  // AI guidelines check (when the campaign defines them)
-  let confidence = 0.85; // real fetch + all predicates passed
-  let source = `${platform} API`;
-  let reason = "Post fetched; all required content predicates satisfied.";
-  if (opts.aiGuidelines?.trim()) {
-    const ai = await aiContentVerdict(content.text, opts.aiGuidelines, opts.briefContext ?? "");
-    if (!ai) {
-      predicates.push({ label: "On-brand vs AI guidelines", pass: false, detail: "AI unavailable" });
-      return { pass: false, confidence: 0.5, source: `${platform} API + AI`, reason: "Predicates passed but the AI guideline check is unavailable — routed to admin review.", predicates };
+  // V1 deterministic media-PRESENCE check (POST_IMAGE / POST_VIDEO tasks)
+  const requireMedia = opts.requireMedia;
+  if (requireMedia) {
+    const m = content.media ?? { hasImage: false, hasVideo: false, imageUrl: null };
+    const present = requireMedia === "image" ? m.hasImage : m.hasVideo;
+    predicates.push({ label: requireMedia === "image" ? "Post contains an image" : "Post contains a video", pass: present, detail: present ? "present" : "not found" });
+    if (!present) {
+      return { pass: false, retryable: false, source: "media-presence", reason: `The post does not contain a ${requireMedia}.`, predicates };
     }
-    predicates.push({ label: "On-brand vs AI guidelines", pass: ai.pass, detail: `AI · conf ${ai.confidence.toFixed(2)}` });
-    source = `${platform} API + AI`;
-    reason = ai.reason || reason;
-    confidence = ai.pass ? Math.min(confidence, ai.confidence) : ai.confidence;
-    if (!ai.pass) return { pass: false, confidence, source, reason, predicates };
   }
 
-  return { pass: true, confidence, source, reason, predicates };
+  // V2 (NON-BINDING): a vision opinion on the brand's wished content. Never gates
+  // `pass` — directive 1. Only runs on the success path (so it's the hold-window
+  // hint). Scope = the post image, or a video's thumbnail/cover frame.
+  let visionOpinion: Verdict["visionOpinion"];
+  if (opts.visionWant && content.media?.imageUrl) {
+    const { getVisionOpinion } = await import("./visionService");
+    const v = await getVisionOpinion({ imageUrl: content.media.imageUrl, want: opts.visionWant, isVideoFrame: content.media.hasVideo });
+    if (v.checked) visionOpinion = v;
+  }
+
+  return { pass: true, retryable: false, source: `${platform} API`, reason: "All required checks passed (deterministic).", predicates, ...(visionOpinion ? { visionOpinion } : {}) };
 }
 
-// ── entry points used by routes + jobs ───────────────────────────────────────
+// ── entry points ─────────────────────────────────────────────────────────────
 
 function boundHandleFor(creator: { xHandle: string | null; tiktokHandle: string | null; youtubeChannelId: string | null }, platform: string): string | null {
   if (platform === "X") return creator.xHandle;
@@ -329,14 +292,15 @@ function boundHandleFor(creator: { xHandle: string | null; tiktokHandle: string 
   return null;
 }
 
-/** Deal milestone: verify the submitted deliverable, then hold (D1) or escalate. */
+/** Deal milestone: deterministic verify → D1 hold (brand can dispute) or FAILED. */
 export async function verifyDealMilestone(milestoneId: string): Promise<void> {
   const m = await prisma.dealMilestone.findUnique({
     where: { id: milestoneId },
-    include: { deal: { include: { campaign: true, creator: true } } },
+    include: { deal: { include: { campaign: { include: { brand: true } }, creator: true } } },
   });
   if (!m || m.status !== "VERIFYING") return;
-  const url = (m.evidence as any)?.url as string | undefined;
+  const evidence = (m.evidence as any) ?? {};
+  const url = evidence.url as string | undefined;
   const campaign = m.deal.campaign;
   const platform = (campaign.platforms?.[0] as string) ?? "X";
 
@@ -344,34 +308,84 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
     url: url ?? "",
     platform,
     params: {},
-    aiGuidelines: campaign.aiGuidelines,
-    briefContext: `${campaign.title} — ${campaign.description}\nMilestone: ${m.title}`,
     boundHandle: boundHandleFor(m.deal.creator, platform),
+    // brand's wished content (free text) → non-binding V2 opinion shown in the hold window
+    visionWant: campaign.aiGuidelines ?? null,
   });
 
-  let status: "REJECTED" | "NEEDS_REVIEW" | "APPROVED_PENDING_RELEASE" | "TRACKING";
-  let extra: Record<string, unknown> = {};
-  if (verdict.pass && verdict.confidence >= AUTO_CONF) {
-    if (m.metric) {
-      status = "TRACKING"; // metric milestones pay only once the threshold holds
-    } else {
-      status = "APPROVED_PENDING_RELEASE";
-      extra = { releaseEligibleAt: new Date(Date.now() + HOLD_HOURS * 3600_000), approvedAt: new Date() };
+  if (verdict.retryable) {
+    const attempts = Number(evidence.attempts ?? 0) + 1;
+    if (attempts < MAX_FETCH_ATTEMPTS) {
+      await prisma.dealMilestone.update({
+        where: { id: m.id },
+        data: { evidence: { ...evidence, attempts, lastTriedAt: new Date().toISOString() } as any, verifyVerdict: verdict as any },
+      });
+      return; // stays VERIFYING — questTrackingJob's VERIFYING re-poll re-runs this (§20.6)
     }
-  } else if (!verdict.pass && verdict.confidence >= AUTO_CONF) {
-    status = "REJECTED"; // confidently wrong (bad URL / wrong author / missing tag)
-  } else {
-    status = "NEEDS_REVIEW"; // uncertain → admin
+    await prisma.dealMilestone.update({
+      where: { id: m.id },
+      data: { status: "REJECTED", verifyVerdict: { ...verdict, retryable: false, reason: "Post could not be fetched after multiple attempts — check the link and resubmit." } as any },
+    });
+    return;
+  }
+
+  if (!verdict.pass) {
+    await prisma.dealMilestone.update({ where: { id: m.id }, data: { status: "REJECTED", verifyVerdict: verdict as any } });
+    return;
+  }
+
+  if (m.metric) {
+    await prisma.dealMilestone.update({ where: { id: m.id }, data: { status: "TRACKING", verifyVerdict: verdict as any } });
+    return;
+  }
+
+  // x402 C′ (§21.3): anchor the verification result + its checked VALUES on-chain
+  // BEFORE the hold starts. The release gate requires this verifyTx → "values
+  // match → release, else withheld". Anchor failure ⇒ stay VERIFYING (retry).
+  const { anchorVerificationOnChain } = await import("./escrowService");
+  const verdictHash16 = keccak256(JSON.stringify(verdict)).slice(0, 16);
+  let verifyTx: string;
+  try {
+    const anchored = await anchorVerificationOnChain({ milestoneId: m.id, pass: true, amountUsdc: m.amountUsdc, verdictHash16 });
+    verifyTx = anchored.sig;
+  } catch (err) {
+    // Anchor failure = infra problem (RPC/signer), NOT a creator failure — it
+    // does NOT count toward MAX_FETCH_ATTEMPTS and retries indefinitely
+    // (fail-closed: no anchor ⇒ no hold ⇒ no release). §20.6.
+    logger.error({ err, milestoneId: m.id }, "[Verify] on-chain anchor failed — staying VERIFYING");
+    await prisma.dealMilestone.update({ where: { id: m.id }, data: { evidence: { ...evidence, lastTriedAt: new Date().toISOString() } as any } }).catch(() => null);
+    return; // re-driven by questTrackingJob's VERIFYING re-poll
   }
 
   await prisma.dealMilestone.update({
     where: { id: m.id },
-    data: { status, verifyVerdict: verdict as any, ...extra },
+    data: {
+      status: "APPROVED_PENDING_RELEASE",
+      verifyVerdict: { ...verdict, verifyTx, verdictHash16 } as any,
+      releaseEligibleAt: new Date(Date.now() + HOLD_HOURS * 3600_000),
+      approvedAt: new Date(),
+    },
   });
-  logger.info(`[Verify] milestone ${m.id} → ${status} (pass=${verdict.pass} conf=${verdict.confidence.toFixed(2)} src=${verdict.source})`);
+
+  // D1: tell the BRAND the challenge window started (their only action: dispute)
+  const { notify } = await import("./notificationService");
+  const frontend = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
+  const amount = (Number(m.amountUsdc) / 1e6).toLocaleString();
+  notify(campaign.brand.walletAddress, "MARKET_MILESTONE_HOLD", {
+    dedupeKey: `mkt-hold:${m.id}`,
+    payload: {
+      subject: `Challenge-Window gestartet — ${campaign.title}`,
+      badge: "CHALLENGE-WINDOW",
+      heading: `"${m.title}" wurde verifiziert`,
+      body: `Alle deterministischen Checks bestanden. ${amount} USDC werden nach Ablauf des ${HOLD_HOURS}h-Fensters automatisch freigegeben — Einspruch ist deine einzige Aktion (im Studio).`,
+      ctaText: "Im Studio ansehen →",
+      ctaUrl: `${frontend}/marketplace/studio/${campaign.id}`,
+    },
+  }).catch(() => null);
+  logger.info(`[Verify] milestone ${m.id} → hold (deterministic pass)`);
 }
 
-/** Quest submission: on-submit verify (§6.4); thresholds re-poll via questTrackingJob. */
+/** Quest submission: deterministic verify; on full qualification → ROLLING settle (instant claim). */
 export async function verifyQuestSubmission(submissionId: string): Promise<void> {
   const sub = await prisma.submission.findUnique({
     where: { id: submissionId },
@@ -380,29 +394,37 @@ export async function verifyQuestSubmission(submissionId: string): Promise<void>
   if (!sub || sub.status !== "VERIFYING") return;
 
   const params = (sub.task.params as Record<string, unknown>) ?? {};
+  const requireMedia = sub.task.type === "POST_IMAGE" ? "image" : sub.task.type === "POST_VIDEO" ? "video" : undefined;
   const verdict = await buildVerdict({
     url: sub.postUrl ?? "",
     platform: sub.platform,
     params,
-    aiGuidelines: sub.task.aiGuidelines ?? sub.campaign.aiGuidelines,
-    briefContext: `${sub.campaign.title} — ${sub.campaign.description}`,
     boundHandle: boundHandleFor(sub.creator, sub.platform),
+    requireMedia,
+    visionWant: (params.visionWant as string) ?? null,
   });
 
-  const hasThreshold = !!(params as any).minMetric;
-  let status: "PASSED" | "TRACKING" | "FAILED" | "PENDING";
-  if (verdict.pass && verdict.confidence >= AUTO_CONF) {
-    status = hasThreshold ? "TRACKING" : "PASSED";
-  } else if (!verdict.pass && verdict.confidence >= AUTO_CONF) {
-    status = "FAILED";
-  } else {
-    status = "PENDING"; // uncertain → stays pending for admin/settlement re-check
+  if (verdict.retryable) {
+    const snap = (sub.metricsSnapshot as any) ?? {};
+    const attempts = Number(snap._attempts ?? 0) + 1;
+    if (attempts < MAX_FETCH_ATTEMPTS) {
+      await prisma.submission.update({
+        where: { id: sub.id },
+        data: { metricsSnapshot: { ...snap, _attempts: attempts } as any, verdict: verdict as any, lastCheckedAt: new Date() },
+      });
+      return; // stays VERIFYING — questTrackingJob's VERIFYING re-poll re-runs this (§20.6)
+    }
+    await prisma.submission.update({
+      where: { id: sub.id },
+      data: { status: "FAILED", verdict: { ...verdict, retryable: false, reason: "Post could not be fetched after multiple attempts — check the link and resubmit." } as any, lastCheckedAt: new Date() },
+    });
+    return;
   }
 
-  const content = verdict.predicates.find((p) => p.label === "Post fetched")?.pass
-    ? await fetchContent(sub.platform, sub.postUrl ?? "").catch(() => null)
-    : null;
+  const hasThreshold = !!(params as any).minMetric;
+  const status: "PASSED" | "TRACKING" | "FAILED" = !verdict.pass ? "FAILED" : hasThreshold ? "TRACKING" : "PASSED";
 
+  const content = verdict.pass ? await fetchContent(sub.platform, sub.postUrl ?? "").catch(() => null) : null;
   await prisma.submission.update({
     where: { id: sub.id },
     data: {
@@ -413,18 +435,34 @@ export async function verifyQuestSubmission(submissionId: string): Promise<void>
     },
   });
 
-  // QUALIFIED only when ALL required tasks have a passing submission
-  if (status === "PASSED" || status === "TRACKING") {
-    const required = await prisma.campaignTask.count({ where: { campaignId: sub.campaignId, required: true } });
-    const passed = await prisma.submission.count({
-      where: { campaignId: sub.campaignId, creatorId: sub.creatorId, status: { in: ["TRACKING", "PASSED"] }, task: { required: true } },
-    });
-    if (passed >= required) {
-      await prisma.questParticipation.updateMany({
-        where: { campaignId: sub.campaignId, creatorId: sub.creatorId, status: "JOINED" },
-        data: { status: "QUALIFIED" },
-      });
-    }
+  if (status === "PASSED") {
+    await promoteIfQualified(sub.campaignId, sub.creatorId);
   }
-  logger.info(`[Verify] submission ${sub.id} → ${status} (conf=${verdict.confidence.toFixed(2)} src=${verdict.source})`);
+  logger.info(`[Verify] submission ${sub.id} → ${status} (deterministic)`);
+}
+
+/** QUALIFIED when ALL required tasks pass → trigger the rolling on-chain settle. */
+export async function promoteIfQualified(campaignId: string, creatorId: string): Promise<void> {
+  const required = await prisma.campaignTask.count({ where: { campaignId, required: true } });
+  // TRACKING counts as NOT passed — a metric threshold must actually be reached
+  // before anyone qualifies (questTrackingJob flips TRACKING→PASSED and re-calls this)
+  const passed = await prisma.submission.count({
+    where: { campaignId, creatorId, status: "PASSED", task: { required: true } },
+  });
+  if (passed < required) return;
+  const res = await prisma.questParticipation.updateMany({
+    where: { campaignId, creatorId, status: "JOINED" },
+    data: { status: "QUALIFIED" },
+  });
+  if (res.count > 0) {
+    // instant-claim model: roll the winner set on-chain right away
+    setImmediate(async () => {
+      try {
+        const { rollQuestWinners } = await import("../jobs/campaignMonitorJob");
+        await rollQuestWinners(campaignId);
+      } catch (err) {
+        logger.error({ err, campaignId }, "[Verify] rolling settle failed (will retry on next tick)");
+      }
+    });
+  }
 }

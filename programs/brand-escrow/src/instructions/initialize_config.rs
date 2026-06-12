@@ -38,13 +38,5 @@ pub fn handler(ctx: Context<InitializeConfig>, fee_bps: u16) -> Result<()> {
     config.fee_bps = fee_bps;
     config.paused = false;
     config.bump = ctx.bumps.escrow_config;
-
-    msg!(
-        "brand-escrow config initialized: admin={} treasury={} mint={} fee_bps={}",
-        config.admin,
-        config.platform_treasury,
-        config.usdc_mint,
-        fee_bps
-    );
     Ok(())
 }

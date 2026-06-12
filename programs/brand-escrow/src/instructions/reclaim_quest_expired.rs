@@ -109,7 +109,5 @@ pub fn handler(ctx: Context<ReclaimQuestExpired>) -> Result<()> {
         amount: remaining,
         timestamp: clock.unix_timestamp,
     });
-
-    msg!("quest reclaim: {} USDC -> brand {}", remaining, campaign.brand);
     Ok(())
 }

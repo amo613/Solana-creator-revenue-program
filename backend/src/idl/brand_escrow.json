@@ -1178,9 +1178,8 @@
         {
           "name": "admin",
           "docs": [
-            "Admin-signed: the backend settles the quest (winner selection happened",
-            "off-chain via campaignSettlementService + merkleService) and commits the",
-            "root + BOTH caps here (dividend-distributor parity, review fix #4)."
+            "Admin-signed: the backend commits the winner merkle root + BOTH caps",
+            "(dividend-distributor parity, review fix #4)."
           ],
           "writable": true,
           "signer": true
@@ -1243,7 +1242,10 @@
         {
           "name": "quest_distributor",
           "docs": [
-            "init = winners can only ever be set ONCE per campaign."
+            "ROLLING winners (Dopamyn model — user directive 2026-06-11): the backend",
+            "updates root + caps every time a participant qualifies, so winners can",
+            "claim IMMEDIATELY instead of waiting for quest end. init_if_needed:",
+            "first call creates, later calls update. Claim counters NEVER reset."
           ],
           "writable": true,
           "pda": {

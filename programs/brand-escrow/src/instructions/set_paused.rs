@@ -28,6 +28,5 @@ pub fn handler(ctx: Context<SetPaused>, paused: bool) -> Result<()> {
         paused,
         timestamp: Clock::get()?.unix_timestamp,
     });
-    msg!("brand-escrow paused = {}", paused);
     Ok(())
 }

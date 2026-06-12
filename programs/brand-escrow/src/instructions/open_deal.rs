@@ -94,13 +94,5 @@ pub fn handler(ctx: Context<OpenDeal>, milestone_amounts: Vec<u64>) -> Result<()
         total,
         timestamp: Clock::get()?.unix_timestamp,
     });
-
-    msg!(
-        "deal opened on campaign {} for creator {}: {} milestones, total {}",
-        campaign.key(),
-        deal.creator,
-        count,
-        total
-    );
     Ok(())
 }

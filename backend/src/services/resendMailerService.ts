@@ -268,6 +268,41 @@ export async function sendLiveNotification(
     });
 }
 
+// Brand → unregistered creator outreach (§22.2): "Brand X wants to work with you
+// — claim your Klout profile". Sent to a PUBLIC business e-mail resolved from
+// public sources. Includes a claim link + a List-Unsubscribe header (one-click).
+export async function sendBrandOutreachEmail(opts: {
+    email: string;
+    brandName: string;
+    creatorHandle: string;
+    platform: string;
+    offerText?: string;
+    claimUrl: string;
+}): Promise<void> {
+    const a = ACCENT_LIME;
+    const offer = opts.offerText ? para(highlight(opts.offerText, a)) : "";
+    await sendMail({
+        from: { email: FROM_EMAIL, name: FROM_NAME },
+        to: [{ email: opts.email }],
+        subject: `${opts.brandName} möchte mit dir auf Klout zusammenarbeiten`,
+        headers: { "List-Unsubscribe": `<mailto:${FROM_EMAIL}?subject=unsubscribe>` },
+        html: emailShell({
+            preheader: `${opts.brandName} hat dir ein Kooperationsangebot hinterlegt.`,
+            accent: a,
+            badge: "BRAND-ANFRAGE",
+            heading: `${opts.brandName} will mit dir arbeiten.`,
+            body:
+                para(`Hi @${opts.creatorHandle}, <strong style="color:${INK_0};">${opts.brandName}</strong> hat dir über Klout (deine ${opts.platform}-Präsenz) ein Kooperationsangebot hinterlegt.`) +
+                offer +
+                para("Klicke unten, um dein Profil zu beanspruchen und das Angebot mit on-chain-gesichertem Escrow anzusehen — kein Risiko, Zahlung erst nach geprüfter Lieferung."),
+            ctaText: "Profil beanspruchen & Angebot ansehen →",
+            ctaUrl: opts.claimUrl,
+            unsubscribeUrl: `mailto:${FROM_EMAIL}?subject=unsubscribe`,
+            footerNote: `Du erhältst diese einmalige B2B-Anfrage, weil deine Geschäftsadresse öffentlich auf deinem ${opts.platform}-Profil hinterlegt ist.`,
+        }),
+    });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Generic event mailer (NOTIFICATIONS-PRIVY-PLAN.md §4.2)
 // Used by notificationService.notify(). The 3 functions above stay untouched

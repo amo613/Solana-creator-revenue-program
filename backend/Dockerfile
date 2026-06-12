@@ -16,7 +16,16 @@ FROM node:20-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+# openssl (prisma) + headless Chromium for the discovery email-finder B2 fallback
+# (emailFinder/headless.ts). Chromium pulls most libs itself; the extras are the
+# ones headless Chrome still needs on Debian slim. Only launched when
+# EMAIL_HEADLESS_ENABLED=true AND B1 static found nothing → idle cost = 0.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      openssl \
+      chromium \
+      libnss3 libatk-bridge2.0-0 libgbm1 libasound2 libxshmfence1 \
+      libpango-1.0-0 libcairo2 fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
 RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 
 COPY --from=builder /app/dist ./dist

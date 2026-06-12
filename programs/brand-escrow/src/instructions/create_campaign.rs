@@ -154,14 +154,5 @@ pub fn handler(ctx: Context<CreateCampaign>, mode: u8, total_amount: u64) -> Res
         fee_paid: fee,
         timestamp: Clock::get()?.unix_timestamp,
     });
-
-    msg!(
-        "campaign #{} created by {}: mode={} pool={} fee={}",
-        index,
-        campaign.brand,
-        mode,
-        total_amount,
-        fee
-    );
     Ok(())
 }

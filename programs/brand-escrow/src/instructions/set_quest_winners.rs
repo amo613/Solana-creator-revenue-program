@@ -7,9 +7,8 @@ use crate::state::{Campaign, EscrowConfig, QuestDistributor};
 
 #[derive(Accounts)]
 pub struct SetQuestWinners<'info> {
-    /// Admin-signed: the backend settles the quest (winner selection happened
-    /// off-chain via campaignSettlementService + merkleService) and commits the
-    /// root + BOTH caps here (dividend-distributor parity, review fix #4).
+    /// Admin-signed: the backend commits the winner merkle root + BOTH caps
+    /// (dividend-distributor parity, review fix #4).
     #[account(mut)]
     pub admin: Signer<'info>,
 
@@ -31,9 +30,12 @@ pub struct SetQuestWinners<'info> {
     )]
     pub campaign: Box<Account<'info, Campaign>>,
 
-    /// init = winners can only ever be set ONCE per campaign.
+    /// ROLLING winners (Dopamyn model — user directive 2026-06-11): the backend
+    /// updates root + caps every time a participant qualifies, so winners can
+    /// claim IMMEDIATELY instead of waiting for quest end. init_if_needed:
+    /// first call creates, later calls update. Claim counters NEVER reset.
     #[account(
-        init,
+        init_if_needed,
         payer = admin,
         space = QuestDistributor::LEN,
         seeds = [QUEST_SEED, campaign.key().as_ref()],
@@ -57,26 +59,51 @@ pub fn handler(
     let clock = Clock::get()?;
     require!(claim_window_end > clock.unix_timestamp, EscrowError::InvalidWindow);
 
-    // Winners can never claim more than what is still in the vault.
     let campaign = &ctx.accounts.campaign;
-    let available = campaign
+    let distributor = &mut ctx.accounts.quest_distributor;
+    let is_update = distributor.campaign != Pubkey::default();
+
+    if is_update {
+        // rolling update: caps may never drop below what was already claimed
+        require!(
+            distributor.campaign == campaign.key(),
+            EscrowError::Unauthorized
+        );
+        require!(
+            max_total_claim >= distributor.total_amount_claimed,
+            EscrowError::ExceededMaxClaim
+        );
+        require!(
+            max_num_nodes >= distributor.num_nodes_claimed,
+            EscrowError::ExceededMaxNumNodes
+        );
+    } else {
+        distributor.campaign = campaign.key();
+        distributor.total_amount_claimed = 0;
+        distributor.num_nodes_claimed = 0;
+        distributor.bump = ctx.bumps.quest_distributor;
+    }
+
+    // The CUMULATIVE cap can never exceed the pool minus non-quest outflows
+    // (refunds that happened before any winners existed). With claims being the
+    // only other outflow, released - claimed = those refunds.
+    let non_quest_out = campaign
+        .released_amount
+        .checked_sub(distributor.total_amount_claimed)
+        .ok_or(EscrowError::MathOverflow)?;
+    let cap_room = campaign
         .total_amount
-        .checked_sub(campaign.released_amount)
+        .checked_sub(non_quest_out)
         .ok_or(EscrowError::MathOverflow)?;
     require!(
-        max_total_claim > 0 && max_total_claim <= available,
+        max_total_claim > 0 && max_total_claim <= cap_room,
         EscrowError::MaxClaimExceedsPool
     );
 
-    let distributor = &mut ctx.accounts.quest_distributor;
-    distributor.campaign = campaign.key();
     distributor.merkle_root = merkle_root;
     distributor.max_total_claim = max_total_claim;
     distributor.max_num_nodes = max_num_nodes;
-    distributor.total_amount_claimed = 0;
-    distributor.num_nodes_claimed = 0;
     distributor.claim_window_end = claim_window_end;
-    distributor.bump = ctx.bumps.quest_distributor;
 
     emit!(QuestWinnersSetEvent {
         campaign: campaign.key(),
@@ -86,13 +113,5 @@ pub fn handler(
         claim_window_end,
         timestamp: clock.unix_timestamp,
     });
-
-    msg!(
-        "quest winners set on campaign {}: max_claim={} max_nodes={} window_end={}",
-        campaign.key(),
-        max_total_claim,
-        max_num_nodes,
-        claim_window_end
-    );
     Ok(())
 }

@@ -128,6 +128,11 @@ async function main() {
 
       // Brand-escrow marketplace — separate third webhook (token / LP / escrow)
       if (process.env.MARKETPLACE_ENABLED === "true") {
+        import("./services/telegramService").then(({ ensureTelegramWebhook }) =>
+          ensureTelegramWebhook().then((r) =>
+            r.ok ? app.log.info("Telegram bot webhook ready") : app.log.warn({ error: r.error }, "Telegram webhook skip/failed")
+          )
+        ).catch((err) => app.log.warn({ err }, "Telegram webhook ensure failed"));
         ensureEscrowWebhook()
           .then((r) => {
             if (r.ok) {

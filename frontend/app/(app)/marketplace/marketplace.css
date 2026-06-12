@@ -1,0 +1,147 @@
+/* Klout Marketplace — ported 1:1 from the approved prototype design system
+   (Klout-Market-10_06-version/styles.css), SCOPED under .mkt so the existing
+   app design is untouched. */
+
+.mkt {
+  /* Surface hierarchy — near-black to lifted */
+  --bg-0: #07080a;
+  --bg-1: #0c0e12;
+  --bg-2: #12151a;
+  --bg-3: #1a1e25;
+  --bg-4: #252a33;
+
+  /* Lines */
+  --line-1: rgba(255, 255, 255, 0.06);
+  --line-2: rgba(255, 255, 255, 0.10);
+  --line-3: rgba(255, 255, 255, 0.18);
+
+  /* Text */
+  --ink-0: #f2f4f7;
+  --ink-1: #d4d8df;
+  --ink-2: #8b909a;
+  --ink-3: #585d68;
+  --ink-4: #393d46;
+
+  /* Accent — electric lime */
+  --lime: #d2ff3a;
+  --lime-dim: #a5cc2b;
+  --lime-glow: rgba(210, 255, 58, 0.14);
+  --lime-soft: rgba(210, 255, 58, 0.08);
+
+  /* Semantic */
+  --up: #3ddc97;
+  --up-soft: rgba(61, 220, 151, 0.12);
+  --down: #ff5a6a;
+  --down-soft: rgba(255, 90, 106, 0.12);
+  --warn: #ffb547;
+  --info: #6aa0ff;
+
+  /* Category chips */
+  --cat-1: #c084fc;
+  --cat-2: #f472b6;
+  --cat-3: #60a5fa;
+  --cat-4: #fb923c;
+
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-serif: 'Instrument Serif', 'Times New Roman', serif;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  background: var(--bg-0);
+  color: var(--ink-0);
+  font-family: var(--font-sans);
+  font-feature-settings: 'ss01', 'cv11';
+  letter-spacing: -0.01em;
+  min-height: 100vh;
+}
+
+.mkt * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+
+.mkt .mono { font-family: var(--font-mono); font-feature-settings: 'zero'; letter-spacing: -0.02em; }
+.mkt .serif { font-family: var(--font-serif); letter-spacing: 0; }
+.mkt .tabular { font-variant-numeric: tabular-nums; }
+
+.mkt ::selection { background: var(--lime); color: var(--bg-0); }
+
+.mkt .grid-bg {
+  background-image:
+    linear-gradient(to right, var(--line-1) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line-1) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.mkt .grid-bg-sm {
+  background-image:
+    linear-gradient(to right, var(--line-1) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line-1) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@keyframes mkt-live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(1.15); }
+}
+.mkt .live-dot { animation: mkt-live-pulse 1.8s ease-in-out infinite; }
+
+.mkt .btn {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+}
+.mkt .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mkt .btn-primary { background: var(--lime); color: var(--bg-0); font-weight: 600; }
+.mkt .btn-primary:hover:not(:disabled) { background: #dfff5a; box-shadow: 0 0 24px var(--lime-glow); }
+.mkt .btn-ghost { background: transparent; border-color: var(--line-2); color: var(--ink-0); }
+.mkt .btn-ghost:hover:not(:disabled) { background: var(--bg-2); border-color: var(--line-3); }
+.mkt .btn-dark { background: var(--bg-2); color: var(--ink-0); border-color: var(--line-1); }
+.mkt .btn-dark:hover { background: var(--bg-3); }
+
+.mkt .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-family: var(--font-mono);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--ink-1);
+}
+.mkt .chip-lime { background: var(--lime-soft); border-color: rgba(210, 255, 58, 0.25); color: var(--lime); }
+
+.mkt .panel { background: var(--bg-1); border: 1px solid var(--line-1); border-radius: var(--radius-lg); }
+
+.mkt .avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--bg-3), var(--bg-4));
+  border: 1px solid var(--line-2);
+  color: var(--ink-0);
+  overflow: hidden;
+}
+
+.mkt input, .mkt textarea, .mkt select { font-family: var(--font-sans); }
+.mkt a { color: inherit; }

@@ -149,6 +149,22 @@ export async function webhookRoutes(app: FastifyInstance) {
     }
   );
 
+  // Telegram bot webhook (marketplace TELEGRAM_JOIN linking) — secret derived
+  // from the bot token (X-Telegram-Bot-Api-Secret-Token header).
+  app.post("/telegram", async (request, reply) => {
+    const { telegramWebhookSecret, handleTelegramUpdate } = await import("../services/telegramService");
+    const got = (request.headers["x-telegram-bot-api-secret-token"] as string) ?? "";
+    if (got !== telegramWebhookSecret()) {
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
+    try {
+      await handleTelegramUpdate(request.body as any);
+    } catch (err) {
+      request.log.error({ err }, "telegram update failed");
+    }
+    return { ok: true };
+  });
+
   app.post<{ Body: HeliusWebhookEvent[] }>(
     "/helius",
     async (request, reply) => {

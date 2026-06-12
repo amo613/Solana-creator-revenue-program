@@ -119,7 +119,5 @@ pub fn handler(ctx: Context<Refund>, amount: u64) -> Result<()> {
         amount,
         timestamp: clock.unix_timestamp,
     });
-
-    msg!("refunded {} USDC to brand {}", amount, campaign.brand);
     Ok(())
 }

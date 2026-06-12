@@ -42,10 +42,13 @@ function PanelHeader({ dot = "lime", title, badge }: { dot?: "lime" | "green"; t
   );
 }
 
-function PlatformCard({ name, description, connected, onConnect, icon, accentColor, accentGlow, connectedLabel, stats, comingSoon }: {
+function PlatformCard({ name, description, connected, onConnect, icon, accentColor, accentGlow, connectedLabel, stats, comingSoon, locked }: {
   name: string; description: string; connected: boolean; onConnect: () => void;
   icon: React.ReactNode; accentColor: string; accentGlow: string;
   connectedLabel: string; stats?: ConnectedStats | null; comingSoon?: boolean;
+  // locked: avatar upload in flight — connecting navigates away (window.location.href)
+  // and would abort the upload mid-PUT, losing the image (avatar bug fix #1)
+  locked?: boolean;
 }) {
   return (
     <div style={{
@@ -85,11 +88,11 @@ function PlatformCard({ name, description, connected, onConnect, icon, accentCol
           </div>
         ) : (
           <button
-            onClick={comingSoon ? undefined : onConnect}
-            disabled={comingSoon}
+            onClick={comingSoon || locked ? undefined : onConnect}
+            disabled={comingSoon || locked}
             style={{
               flexShrink: 0, padding: "8px 16px", borderRadius: 8, fontSize: 12, fontWeight: 800,
-              cursor: comingSoon ? "not-allowed" : "pointer", opacity: comingSoon ? 0.4 : 1,
+              cursor: comingSoon || locked ? "not-allowed" : "pointer", opacity: comingSoon ? 0.4 : locked ? 0.5 : 1,
               background: `${accentColor}18`, border: `1px solid ${accentColor}30`, color: accentColor,
               transition: "all 0.15s",
             }}
@@ -233,10 +236,13 @@ function Step2Content() {
     finally { setRevenueSaving(false); }
   }
 
-  function handleConnectYouTube() { if (!onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
-  function handleConnectX() { if (!onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
-  function handleConnectTikTok() { if (!onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-tiktok${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
-  function handleNext() { router.push("/creator-onboarding/step-3"); }
+  // Navigating away (full-page OAuth redirect) while the avatar is still uploading
+  // aborts the PUT/PATCH mid-flight → avatarUrl never persists (avatar bug fix #1).
+  const uploading = uploadState === "uploading";
+  function handleConnectYouTube() { if (uploading || !onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
+  function handleConnectX() { if (uploading || !onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
+  function handleConnectTikTok() { if (uploading || !onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-tiktok${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
+  function handleNext() { if (uploading) return; router.push("/creator-onboarding/step-3"); }
 
   const atLeastOneConnected = youtubeConnected || xConnected || tiktokConnected;
   const ytRevenueUsd = ytRevenueCents !== null ? ytRevenueCents / 100 : null;
@@ -344,21 +350,26 @@ function Step2Content() {
                 ))}
               </div>
 
-              <PlatformCard name="YouTube" description="Subscribers, views, revenue & CPM" connected={youtubeConnected} onConnect={handleConnectYouTube}
+              <PlatformCard name="YouTube" description="Subscribers, views, revenue & CPM" connected={youtubeConnected} onConnect={handleConnectYouTube} locked={uploading}
                 icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M23.495 6.205a3.007 3.007 0 0 0-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 0 0 .527 6.205a31.247 31.247 0 0 0-.522 5.805 31.247 31.247 0 0 0 .522 5.783 3.007 3.007 0 0 0 2.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 0 0 2.088-2.088 31.247 31.247 0 0 0 .5-5.783 31.247 31.247 0 0 0-.5-5.805zM9.609 15.601V8.408l6.264 3.602z"/></svg>}
                 accentColor="#FF0000" accentGlow="rgba(255,0,0,0.2)" connectedLabel="YouTube connected — analytics synced"
                 stats={youtubeConnected && connectedStats?.platform === "YOUTUBE" ? connectedStats : null}
               />
-              <PlatformCard name="X / Twitter" description="Followers, engagement & tweet reach" connected={xConnected} onConnect={handleConnectX}
+              <PlatformCard name="X / Twitter" description="Followers, engagement & tweet reach" connected={xConnected} onConnect={handleConnectX} locked={uploading}
                 icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.748l7.73-8.835L1.254 2.25H8.08l4.253 5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>}
                 accentColor="#E7E9EA" accentGlow="rgba(231,233,234,0.1)" connectedLabel="X / Twitter connected — metrics synced"
                 stats={xConnected && connectedStats?.platform === "TWITTER" ? connectedStats : null}
               />
-              <PlatformCard name="TikTok" description="Followers, video views & engagement" connected={tiktokConnected} onConnect={handleConnectTikTok}
+              <PlatformCard name="TikTok" description="Followers, video views & engagement" connected={tiktokConnected} onConnect={handleConnectTikTok} locked={uploading}
                 icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V9.15a8.19 8.19 0 004.79 1.54V7.24a4.85 4.85 0 01-1.02-.55z"/></svg>}
                 accentColor="#FF0050" accentGlow="rgba(255,0,80,0.15)" connectedLabel="TikTok connected — metrics synced"
                 stats={tiktokConnected && connectedStats?.platform === "TIKTOK" ? connectedStats : null}
               />
+              {uploading && (
+                <p style={{ fontSize: 11, color: "var(--lime)", textAlign: "center", margin: 0 }}>
+                  Profile picture is still uploading — connecting unlocks in a moment…
+                </p>
+              )}
               <p style={{ fontSize: 10, color: "var(--ink-3)", textAlign: "center" }}>Read-only access via official APIs · We never post on your behalf</p>
             </div>
           </div>
@@ -456,9 +467,9 @@ function Step2Content() {
               style={{ flex: 1, padding: "13px", borderRadius: 10, background: "var(--bg-2)", border: "1px solid var(--line-2)", color: "var(--ink-2)", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
               ← Back
             </button>
-            <button onClick={handleNext} disabled={!atLeastOneConnected}
-              style={{ flex: 1, padding: "13px", borderRadius: 10, fontSize: 14, fontWeight: 800, cursor: atLeastOneConnected ? "pointer" : "not-allowed", background: atLeastOneConnected ? "var(--lime)" : "var(--bg-3)", color: atLeastOneConnected ? "#07080a" : "var(--ink-3)", border: "none", opacity: atLeastOneConnected ? 1 : 0.4 }}>
-              Continue to Step 3 →
+            <button onClick={handleNext} disabled={!atLeastOneConnected || uploading}
+              style={{ flex: 1, padding: "13px", borderRadius: 10, fontSize: 14, fontWeight: 800, cursor: atLeastOneConnected && !uploading ? "pointer" : "not-allowed", background: atLeastOneConnected && !uploading ? "var(--lime)" : "var(--bg-3)", color: atLeastOneConnected && !uploading ? "#07080a" : "var(--ink-3)", border: "none", opacity: atLeastOneConnected && !uploading ? 1 : 0.4 }}>
+              {uploading ? "Uploading picture…" : "Continue to Step 3 →"}
             </button>
           </div>
         </div>

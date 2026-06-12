@@ -159,7 +159,5 @@ pub fn handler(ctx: Context<ClaimQuest>, amount: u64, proof: Vec<[u8; 32]>) -> R
         amount,
         timestamp: clock.unix_timestamp,
     });
-
-    msg!("quest claim: {} USDC -> {}", amount, status.claimant);
     Ok(())
 }

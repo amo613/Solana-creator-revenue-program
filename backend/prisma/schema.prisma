@@ -537,17 +537,18 @@ model NotificationLog {
 // ════════════════════════════════════════════════════════════════════════════
 
 model Brand {
-  id            String     @id @default(cuid())
-  walletAddress String     @unique
-  name          String
-  logoUrl       String?
-  bio           String?
-  category      String?
-  socials       Json       @default("{}")
-  privyDid      String?    @unique
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @default(now()) @updatedAt
-  campaigns     Campaign[]
+  id             String          @id @default(cuid())
+  walletAddress  String          @unique
+  name           String
+  logoUrl        String?
+  bio            String?
+  category       String?
+  socials        Json            @default("{}")
+  privyDid       String?         @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
+  campaigns      Campaign[]
+  pendingInvites PendingInvite[]
 
   @@index([createdAt])
 }
@@ -585,6 +586,9 @@ model Campaign {
   winnerCount             Int?
   questClaimWindowEnd     DateTime?
   merkleRoot              String?
+  // multi-creator bundle: N 1:1 campaigns under one brief share a briefGroupId
+  // (each keeps its own vault/milestones/dispute — non-blocking). null = standalone.
+  briefGroupId            String?
   // on-chain refs
   escrowCampaignPda       String?
   vaultAta                String?
@@ -605,6 +609,7 @@ model Campaign {
   @@index([status, mode])
   @@index([brandId])
   @@index([createdAt])
+  @@index([briefGroupId])
 }
 
 model CampaignTask {
@@ -801,11 +806,41 @@ model DiscoveryCreator {
   lookupCount        Int            @default(1)
   lastLookupAt       DateTime       @default(now())
   claimedByCreatorId String?        @unique
+  // public-source e-mail resolver cache (emailFinder §22.2): self-enriches over time
+  resolvedEmail      String?
+  emailSource        String? // bio | business_field | linked:<host> | headless:<host>
+  emailCheckedAt     DateTime?
   createdAt          DateTime       @default(now())
+
+  pendingInvites PendingInvite[]
 
   @@unique([platform, handle])
   @@index([score])
   @@index([category])
+}
+
+// A brand's invite to a creator who is NOT registered yet (no Creator row).
+// On claim (OAuth-verified handle), these convert into real Applications.
+model PendingInvite {
+  id           String           @id @default(cuid())
+  brandId      String
+  campaignId   String? // optional: tie to a funded campaign, else a standing offer
+  discoveryId  String
+  platform     MarketPlatform
+  handle       String
+  offerUsdc    BigInt?
+  message      String?
+  // how the brand reached out + whether the e-mail actually went out
+  contactEmail String?
+  emailSentAt  DateTime?
+  status       String           @default("PENDING") // PENDING | EMAILED | CLAIMED | EXPIRED
+  createdAt    DateTime         @default(now())
+  brand        Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  discovery    DiscoveryCreator @relation(fields: [discoveryId], references: [id], onDelete: Cascade)
+
+  @@index([discoveryId])
+  @@index([brandId])
+  @@index([platform, handle])
 }
 
 enum CampaignMode {

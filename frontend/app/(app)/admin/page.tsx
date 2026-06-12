@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import { fetchAPI, adminSetReferralPct, adminListReferrers, type Creator, type AdminReferrerRow } from "@/lib/api";
 import { solscanTokenUrl } from "@/lib/explorer";
+import AdminDisputes from "@/components/marketplace/AdminDisputes";
 
 interface PendingMilestone {
   id: string;
@@ -530,6 +531,9 @@ export default function AdminPage() {
           ))}
         </div>
       </div>
+
+      {/* Marketplace disputes — one admin panel for both markets (locked) */}
+      <AdminDisputes />
     </div>
   );
 }
