@@ -1,0 +1,100 @@
+// platformCapabilities.ts — THE single source of truth for what the deterministic
+// verification engine can actually check per platform (P9 fix, 2026-06-13).
+//
+// Both the campaign wizard (mirrored in frontend) and the backend validation read
+// this. A platform may ONLY offer task types / milestone metrics that have a real
+// checker — never "Post with cashtag" on YouTube, never a metric the fetcher
+// doesn't return. Reference model: Brand-Escrow MilestoneMetric + content predicates.
+
+export type MarketPlatform = "X" | "YOUTUBE" | "TIKTOK" | "TELEGRAM";
+
+// Deal milestone gate (Brand-Escrow MilestoneMetric parity).
+export type MilestoneMetric = "POSTED" | "LIKES" | "VIEWS" | "COMMENTS" | "SHARES";
+
+// Quest content-predicate task types (subset of MarketTaskType the engine verifies).
+export type QuestTaskType =
+  | "FOLLOW" | "RETWEET" | "QUOTE" | "REPLY"
+  | "POST_HASHTAG" | "POST_CASHTAG" | "POST_MENTION" | "POST_LINK"
+  | "POST_IMAGE" | "POST_VIDEO" | "TELEGRAM_JOIN";
+
+// Required content elements (Brand-Escrow Required parity — each its OWN field).
+export type RequiredElements = {
+  hashtag?: string;
+  cashtag?: string;
+  mention?: string;
+  link?: string;
+  media?: "video" | "image" | "post";
+};
+
+// ── DEAL: which milestone metrics are real per platform, mapped to the fetcher
+//    metric key (verificationService FetchedContent.metrics[...]). "" = POSTED
+//    (delivery-only, no threshold). A metric absent here is NOT offerable. ──────
+export const PLATFORM_METRICS: Record<MarketPlatform, Partial<Record<MilestoneMetric, string>>> = {
+  X:        { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "replies", SHARES: "retweets" },
+  YOUTUBE:  { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "comments" },
+  TIKTOK:   { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "comments", SHARES: "shares" },
+  TELEGRAM: { POSTED: "" },
+};
+
+// ── QUEST: which content-predicate task types are real per platform. ──────────
+export const PLATFORM_TASKS: Record<MarketPlatform, QuestTaskType[]> = {
+  X: ["FOLLOW", "RETWEET", "QUOTE", "REPLY", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
+  YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO"],
+  TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO"],
+  TELEGRAM: ["TELEGRAM_JOIN"],
+};
+
+// Which required-element fields a platform can verify (drives the wizard's Brief step).
+export const PLATFORM_ELEMENTS: Record<MarketPlatform, (keyof RequiredElements)[]> = {
+  X: ["hashtag", "cashtag", "mention", "link", "media"],
+  YOUTUBE: ["hashtag", "mention", "link", "media"],
+  TIKTOK: ["hashtag", "mention", "media"],
+  TELEGRAM: [],
+};
+
+export const ALL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK", "TELEGRAM"];
+export const DEAL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK"]; // TELEGRAM has no postable deliverable
+
+export function isPlatform(p: string): p is MarketPlatform {
+  return (ALL_PLATFORMS as string[]).includes(p);
+}
+
+/** The fetcher metric key for a (platform, metric), or null if not offerable / POSTED. */
+export function metricFetchKey(platform: string, metric: string): string | null {
+  if (!isPlatform(platform)) return null;
+  const m = PLATFORM_METRICS[platform][metric as MilestoneMetric];
+  return m === undefined ? null : m; // "" (POSTED) is valid → returns ""
+}
+
+/** Validate one deal milestone metric is real on the platform. */
+export function isMetricValid(platform: string, metric: string): boolean {
+  if (!isPlatform(platform)) return false;
+  return (metric as MilestoneMetric) in PLATFORM_METRICS[platform];
+}
+
+/** Validate one quest task type is real on its platform. */
+export function isTaskValid(platform: string, type: string): boolean {
+  if (!isPlatform(platform)) return false;
+  return (PLATFORM_TASKS[platform] as string[]).includes(type);
+}
+
+/** Required media kind a task type implies (POST_IMAGE/POST_VIDEO) — else undefined. */
+export function taskRequiredMedia(type: string): "image" | "video" | undefined {
+  return type === "POST_IMAGE" ? "image" : type === "POST_VIDEO" ? "video" : undefined;
+}
+
+/**
+ * Sanitise the campaign's required content elements against what the platform can
+ * verify — each element its OWN named field (brand-escrow Required parity, P1).
+ * Drops empty + unverifiable-on-this-platform fields. null when nothing remains.
+ */
+export function buildElementsCheck(platform: string, raw: any): RequiredElements | null {
+  if (!raw || typeof raw !== "object" || !isPlatform(platform)) return null;
+  const allowed = PLATFORM_ELEMENTS[platform];
+  const out: RequiredElements = {};
+  for (const k of ["hashtag", "cashtag", "mention", "link"] as const) {
+    if (allowed.includes(k) && typeof raw[k] === "string" && raw[k].trim()) out[k] = raw[k].trim();
+  }
+  if (allowed.includes("media") && ["video", "image", "post"].includes(raw.media)) out.media = raw.media;
+  return Object.keys(out).length ? out : null;
+}

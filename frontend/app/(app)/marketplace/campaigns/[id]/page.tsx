@@ -152,14 +152,12 @@ function QuestTasks({ c, onSubmitted }: { c: MktCampaign; onSubmitted: () => voi
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--ink-0)" }}>{TASK_LABELS[t.type] ?? t.type}</span>
-                  {Object.values(t.params)[0] != null && <span className="mono" style={{ fontSize: 11.5, color: "var(--lime)" }}>{String(Object.values(t.params)[0])}</span>}
+                  {(() => { const p = t.params as any; const tag = p.hashtag ?? p.cashtag ?? p.mention ?? p.account ?? p.link; return tag ? <span className="mono" style={{ fontSize: 11.5, color: "var(--lime)" }}>{String(tag)}</span> : null; })()}
+                  {(t.params as any).minMetric != null && <span className="mono" style={{ fontSize: 11, color: "var(--info)" }}>min {String((t.params as any).metricKey ?? "metric").toLowerCase()} {Number((t.params as any).minMetric).toLocaleString()}</span>}
+                  {(() => { const sub = (c.mySubmissions ?? []).find((s) => s.taskId === t.id); return sub ? <MStatus status={sub.status} size="sm" /> : null; })()}
                 </div>
-                {t.aiGuidelines && (
-                  <div style={{ marginTop: 7, display: "flex", gap: 8, alignItems: "flex-start", padding: "8px 10px", background: "var(--bg-2)", borderRadius: 6, border: "1px solid var(--line-1)" }}>
-                    <span style={{ fontSize: 9, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--warn)", background: "rgba(255,181,71,0.1)", padding: "2px 6px", borderRadius: 3, flexShrink: 0, marginTop: 1 }}>AI ✓</span>
-                    <span style={{ fontSize: 12, color: "var(--ink-2)", lineHeight: 1.5 }}>{t.aiGuidelines}</span>
-                  </div>
-                )}
+                {/* the creator's own deterministic verdict for this task (P7) */}
+                {(() => { const sub = (c.mySubmissions ?? []).find((s) => s.taskId === t.id); return sub?.verdict ? <div style={{ marginTop: 8 }}><VerdictView verdict={sub.verdict} compact /></div> : null; })()}
                 {open && t.type === "TELEGRAM_JOIN" && (
                   <div style={{ marginTop: 10 }}>
                     <button disabled={busy === t.id} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
@@ -280,7 +278,7 @@ function ActionCard({ c, onChanged }: { c: MktCampaign; onChanged: () => void })
           {c.winnerCount ? fmtUsdc(String(Math.floor(Number(c.budgetUsdc) / c.winnerCount))) : fmtUsdc(c.budgetUsdc)} <span style={{ fontSize: 12, color: "var(--ink-2)" }}>per winner</span>
         </div>
         <div style={{ fontSize: 12, color: "var(--ink-2)", marginTop: 8, lineHeight: 1.5 }}>
-          {c.eligibilityMinScore ? `Min Klout Score ${c.eligibilityMinScore} · ` : ""}{c.questType}. Complete all tasks, then claim your Merkle share after settlement.
+          {c.eligibilityMinScore ? `Min Klout Score ${c.eligibilityMinScore} · ` : ""}{c.questType}. Complete all tasks, then claim your Merkle share the moment you qualify — no waiting for the quest to end.
         </div>
         {state === "done" ? (
           <div style={{ marginTop: 14, padding: "11px 13px", display: "flex", alignItems: "center", gap: 9, background: "var(--up-soft)", border: "1px solid rgba(61,220,151,0.3)", borderRadius: 8, color: "var(--up)", fontSize: 12.5, fontWeight: 500 }}>

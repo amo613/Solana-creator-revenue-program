@@ -18,6 +18,7 @@ import logger from "../config/logger";
 import prisma from "../config/database";
 import { notify } from "../services/notificationService";
 import { anchorVerificationOnChain } from "../services/escrowService";
+import { metricFetchKey } from "../services/platformCapabilities";
 import {
   fetchContent,
   promoteIfQualified,
@@ -50,7 +51,9 @@ async function trackSubmissions() {
   for (const sub of subs) {
     const params = (sub.task.params as any) ?? {};
     const min = Number(params.minMetric ?? 0);
-    const key = String(params.metricKey ?? "views");
+    // metricKey holds a MilestoneMetric name (LIKES/VIEWS/…); resolve to the
+    // platform's fetcher key via the capability matrix (P9). Falls back to raw.
+    const key = metricFetchKey(sub.platform, String(params.metricKey ?? "")) || String(params.metricKey ?? "views");
     if (!sub.postUrl || !min) continue;
     const content = await fetchContent(sub.platform, sub.postUrl).catch(() => null);
     if (!content) {
@@ -89,8 +92,9 @@ async function trackMilestones() {
     if (lastChecked && lastChecked > stale) continue;
     const url = (m.evidence as any)?.url as string | undefined;
     const target = Number(metric.target ?? 0);
-    const key = String(metric.key ?? "views");
     const platform = (m.deal.campaign.platforms?.[0] as string) ?? "X";
+    // metric.key is a MilestoneMetric name (LIKES/VIEWS/…) → platform fetcher key (P9)
+    const key = metricFetchKey(platform, String(metric.key ?? "")) || String(metric.key ?? "views");
     if (!url || !target) continue;
     const content = await fetchContent(platform, url).catch(() => null);
     const current = content ? metricValue(content.metrics, key) : Number(metric.current ?? 0);

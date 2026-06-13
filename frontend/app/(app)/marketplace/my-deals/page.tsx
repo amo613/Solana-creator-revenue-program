@@ -231,9 +231,18 @@ function DealCard({ deal, onChanged }: { deal: MktMe["deals"][number]; onChanged
               </div>
             )}
             {m.status === "VERIFYING" && (
-              <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8, fontSize: 12.5, color: "var(--warn)" }}>
-                <span className="live-dot" style={{ width: 7, height: 7, borderRadius: 999, background: "var(--warn)" }} />
-                Running verification — author binding + content predicates + AI guidelines…
+              <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8, fontSize: 12.5, color: "var(--warn)" }}>
+                  <span className="live-dot" style={{ width: 7, height: 7, borderRadius: 999, background: "var(--warn)" }} />
+                  Running deterministic verification — post fetch + required elements + author binding…
+                </div>
+                {/* resubmit allowed while verifying — a hung check must never trap the creator (P11/§20.6) */}
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input value={urls[m.id] ?? ""} onChange={(e) => setUrls((u) => ({ ...u, [m.id]: e.target.value }))} placeholder="Wrong link? Paste a corrected URL…"
+                    style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "8px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />
+                  <button disabled={busy === m.id || !(urls[m.id] ?? "").trim()} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 12.5 }}
+                    onClick={async () => { setBusy(m.id); try { await submitMilestone(m.id, urls[m.id].trim()); onChanged(); } catch (e: any) { setMsg((x) => ({ ...x, [m.id]: e.message })); } finally { setBusy(null); } }}>Resubmit</button>
+                </div>
               </div>
             )}
             {m.status === "TRACKING" && m.metric && (

@@ -184,6 +184,23 @@ async function accountExists(pda: PublicKey): Promise<boolean> {
   return info !== null;
 }
 
+// The fee destination is the treasury PINNED IN THE ON-CHAIN CONFIG — not an
+// assumption that treasury == admin (P6). The fetched value is cached; a
+// TRANSIENT fetch error falls back to admin WITHOUT caching, so the next call
+// re-fetches (CodeRabbit: don't permanently cache the fallback).
+let _treasuryOwner: PublicKey | null = null;
+export async function getTreasuryOwner(): Promise<PublicKey> {
+  if (_treasuryOwner) return _treasuryOwner;
+  try {
+    const program = getBrandEscrowProgram(getProvider());
+    const cfg: any = await (program as any).account.escrowConfig.fetch(escrowConfigPda());
+    _treasuryOwner = new PublicKey(cfg.platformTreasury); // cache only the real value
+    return _treasuryOwner;
+  } catch {
+    return getAdminKeypair().publicKey; // transient fallback, NOT cached → retried next call
+  }
+}
+
 export type EscrowSendResult = { sig: string | null; alreadyDone: boolean };
 
 // ── ADMIN-signed instructions (backend keypair, polling, idempotent) ─────────
@@ -489,7 +506,7 @@ export async function buildCreateCampaignInstructions(params: {
   const campaign = campaignPda(brand, index);
   const vault = campaignVaultAta(campaign);
   const mint = getUsdcMint();
-  const treasury = getAdminKeypair().publicKey; // platform treasury == admin (config-pinned)
+  const treasury = await getTreasuryOwner(); // fee destination from on-chain config (P6)
 
   const ataIx = createAssociatedTokenAccountIdempotentInstruction(brand, vault, campaign, mint);
   const ix: TransactionInstruction = await (program as any).methods
@@ -533,7 +550,7 @@ export async function buildCampaignBundleInstructions(params: {
   const program = getBrandEscrowProgram(provider);
   const brand = new PublicKey(params.brandWallet);
   const mint = getUsdcMint();
-  const treasury = getAdminKeypair().publicKey;
+  const treasury = await getTreasuryOwner(); // fee destination from on-chain config (P6)
   const start = await getNextCampaignIndex(params.brandWallet);
 
   const instructions: SerializedIx[] = [];

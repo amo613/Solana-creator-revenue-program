@@ -56,7 +56,7 @@ const PLATFORM_HOSTS: Record<string, RegExp> = {
   TELEGRAM: /(^|\.)t\.me$|(^|\.)telegram\.me$/i,
 };
 
-function structuralCheck(url: string, platform: string): { ok: boolean; predicates: Predicate[] } {
+export function structuralCheck(url: string, platform: string): { ok: boolean; predicates: Predicate[] } {
   const predicates: Predicate[] = [];
   let host = "";
   let parses = false;
@@ -304,11 +304,17 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
   const campaign = m.deal.campaign;
   const platform = (campaign.platforms?.[0] as string) ?? "X";
 
+  // Deterministic predicates from the campaign's REQUIRED ELEMENTS (each its own
+  // field — brand-escrow parity). media:"post" carries no media requirement.
+  const req = (campaign.requiredElements as any) ?? {};
+  const reqMedia = req.media === "video" ? "video" : req.media === "image" ? "image" : undefined;
+
   const verdict = await buildVerdict({
     url: url ?? "",
     platform,
-    params: {},
+    params: { hashtag: req.hashtag, cashtag: req.cashtag, mention: req.mention, link: req.link },
     boundHandle: boundHandleFor(m.deal.creator, platform),
+    requireMedia: reqMedia,
     // brand's wished content (free text) → non-binding V2 opinion shown in the hold window
     visionWant: campaign.aiGuidelines ?? null,
   });

@@ -38,7 +38,8 @@ export default function BrandPage() {
             <div style={{ flex: 1, minWidth: 280 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <h1 style={{ fontSize: 36, fontWeight: 500, letterSpacing: "-0.03em", margin: 0 }}>{b.name}</h1>
-                <span style={{ padding: "4px 10px", borderRadius: 4, fontSize: 10, background: "var(--lime-soft)", border: "1px solid rgba(210,255,58,0.25)", color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.1em", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 5 }}><Icon.check /> Verified Brand</span>
+                {/* honest badge — escrow-funded, not a fake "verified" stamp (P13) */}
+                {Number(b.spendUsdc ?? 0) > 0 && <span style={{ padding: "4px 10px", borderRadius: 4, fontSize: 10, background: "var(--up-soft)", border: "1px solid rgba(61,220,151,0.3)", color: "var(--up)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.1em", fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 5 }}><Icon.check /> Escrow-funded</span>}
               </div>
               {b.bio && <div style={{ fontSize: 13.5, color: "var(--ink-2)", marginTop: 8, maxWidth: 480, lineHeight: 1.5 }}>{b.bio}</div>}
               <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 10, fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)", flexWrap: "wrap" }}>

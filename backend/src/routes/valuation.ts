@@ -683,6 +683,43 @@ export async function valuationRoutes(app: FastifyInstance) {
       req.log.warn({ err }, "discovery upsert failed (best effort)");
     }
 
+    // P4: if this handle belongs to a REGISTERED creator, persist the score onto
+    // the Creator row too — the marketplace hire profile reads Creator.kloutScore*
+    // (not DiscoveryCreator), so without this the score shows 0 / pillars empty.
+    try {
+      const s: any = score as any;
+      if (typeof s?.total === "number") {
+        const mktPlatform = platform === "youtube" ? "YOUTUBE" : platform === "x" ? "X" : "TIKTOK";
+        const h = (metrics.handle || "").replace(/^@/, "").toLowerCase();
+        const orMatch: any[] = [];
+        // match ONLY the platform-specific connected handle — no generic `handle`
+        // catch-all (that cross-matched e.g. X:@bob to a YouTuber named "bob",
+        // writing the score to the wrong creator — CodeRabbit false-positive fix)
+        if (mktPlatform === "X") orMatch.push({ xHandle: { equals: metrics.handle, mode: "insensitive" } }, { xHandle: { equals: `@${h}`, mode: "insensitive" } });
+        if (mktPlatform === "TIKTOK") orMatch.push({ tiktokHandle: { equals: metrics.handle, mode: "insensitive" } }, { tiktokHandle: { equals: `@${h}`, mode: "insensitive" } });
+        if (mktPlatform === "YOUTUBE") orMatch.push({ youtubeChannelId: metrics.handle }, { handle: { equals: h, mode: "insensitive" } });
+        const creator = orMatch.length ? await prisma.creator.findFirst({ where: { OR: orMatch }, select: { id: true } }) : null;
+        if (creator) {
+          await prisma.creator.update({
+            where: { id: creator.id },
+            data: {
+              kloutScore: Math.round(s.total),
+              kloutScoreTier: s?.tier?.name ?? null,
+              kloutScorePillars: (s?.pillars ?? undefined) as any,
+              kloutScoreComputedAt: new Date(),
+            },
+          });
+          // a registered creator owns this discovery profile → hide it from the directory
+          await prisma.discoveryCreator.updateMany({
+            where: { platform: mktPlatform as any, handle: metrics.handle, claimedByCreatorId: null },
+            data: { claimedByCreatorId: creator.id },
+          }).catch(() => 0);
+        }
+      }
+    } catch (err) {
+      req.log.warn({ err }, "creator score sync failed (best effort)");
+    }
+
     return payload;
   });
 

@@ -21,6 +21,35 @@ export type SerializedIx = {
   data: string;
 };
 
+// ── platform capability matrix — MIRRORS backend/services/platformCapabilities.ts
+//    (single source of truth, P9). Only offer what the engine can actually verify.
+export type MilestoneMetric = "POSTED" | "LIKES" | "VIEWS" | "COMMENTS" | "SHARES";
+export type RequiredElements = { hashtag?: string; cashtag?: string; mention?: string; link?: string; media?: "video" | "image" | "post" };
+
+export const DEAL_PLATFORMS = ["X", "YOUTUBE", "TIKTOK"] as const;
+
+// milestone metrics offerable per platform (label shown in the dropdown)
+export const PLATFORM_METRIC_OPTIONS: Record<string, { v: MilestoneMetric; label: string }[]> = {
+  X:       [{ v: "POSTED", label: "Delivery (just post)" }, { v: "LIKES", label: "Likes" }, { v: "VIEWS", label: "Views" }, { v: "COMMENTS", label: "Replies" }, { v: "SHARES", label: "Reposts" }],
+  YOUTUBE: [{ v: "POSTED", label: "Delivery (just post)" }, { v: "VIEWS", label: "Views" }, { v: "LIKES", label: "Likes" }, { v: "COMMENTS", label: "Comments" }],
+  TIKTOK:  [{ v: "POSTED", label: "Delivery (just post)" }, { v: "VIEWS", label: "Views" }, { v: "LIKES", label: "Likes" }, { v: "COMMENTS", label: "Comments" }, { v: "SHARES", label: "Shares" }],
+};
+
+// quest content-predicate task types per platform
+export const PLATFORM_TASK_OPTIONS: Record<string, string[]> = {
+  X: ["FOLLOW", "RETWEET", "QUOTE", "REPLY", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
+  YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO"],
+  TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO"],
+  TELEGRAM: ["TELEGRAM_JOIN"],
+};
+
+// which required-element fields a platform can verify (drives the Brief step)
+export const PLATFORM_ELEMENT_FIELDS: Record<string, (keyof RequiredElements)[]> = {
+  X: ["hashtag", "cashtag", "mention", "link", "media"],
+  YOUTUBE: ["hashtag", "mention", "link", "media"],
+  TIKTOK: ["hashtag", "mention", "media"],
+};
+
 export interface MktBrand {
   id: string; name: string; logoUrl: string | null; bio: string | null;
   category: string | null; socials: Record<string, string>; walletAddress: string;
@@ -63,7 +92,8 @@ export interface MktCampaign {
   feeBpsSnapshot: number; status: string; startAt: string | null; endAt: string | null;
   eligibilityMinFollowers: string | null; eligibilityMinScore: number | null;
   aiGuidelines: string | null; openApply: boolean;
-  milestonesDef: { title: string; amountUsdc: string; deadline?: string }[] | null;
+  milestonesDef: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] | null;
+  requiredElements: RequiredElements | null;
   questType: string | null; winnerCount: number | null;
   questClaimWindowEnd: string | null; merkleRoot: string | null;
   escrowCampaignPda: string | null; vaultAta: string | null; campaignIndex: string | null;
@@ -71,6 +101,8 @@ export interface MktCampaign {
   _counts?: { applications?: number; participations?: number };
   // detail-only
   applications?: MktApplication[];
+  participantRoster?: { handle: string; displayName: string; avatarUrl: string | null; status: string }[];
+  mySubmissions?: { taskId: string; status: string; verdict: MktVerdict | null; postUrl: string | null }[];
   deal?: {
     id: string; creatorId: string; handle: string; displayName: string;
     totalUsdc: string; status: string; deadline: string | null; milestones: MktMilestone[];

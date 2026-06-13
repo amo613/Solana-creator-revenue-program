@@ -86,10 +86,29 @@ export default function TopNav() {
     return out;
   }, [publicKey, creatorMe, creatorLoading, handleContinueOnboarding]);
 
-  const allLinks: NavItem[] = [...NAV_LINKS, ...extraLinks];
+  // On the marketplace, the SAME header swaps to marketplace links + a switch back
+  // to the exchange (P17) — keeps all the wallet/login machinery, drops the stock
+  // links + the live ticker (the ticker is gated out in the app layout).
+  const inMarketplace = pathname?.startsWith("/marketplace") ?? false;
+  const MARKET_LINKS: NavItem[] = [
+    { href: "/marketplace", label: "Discover" },
+    { href: "/marketplace/studio", label: "Studio" },
+    { href: "/marketplace/my-deals", label: "My Deals" },
+    { href: "/marketplace/brands", label: "Brands" },
+    { href: "/marketplace/hire", label: "Creators" },
+    { href: "/marketplace/leaderboard", label: "Leaderboard" },
+  ];
+  const adminLink = (() => {
+    const w = publicKey?.toBase58();
+    return w && ADMIN_WALLET && w === ADMIN_WALLET ? [{ href: "/admin", label: "Admin" }] : [];
+  })();
+  const allLinks: NavItem[] = inMarketplace
+    ? [...MARKET_LINKS, ...adminLink, { href: "/creators", label: "⇄ Exchange" }]
+    : [...NAV_LINKS, ...extraLinks];
 
   function isActive(href?: string) {
     if (!href) return false;
+    if (href === "/marketplace" || href === "/creators") return pathname === href; // exact (avoid matching sub-routes)
     return pathname === href || (pathname?.startsWith(href + "/") ?? false);
   }
 

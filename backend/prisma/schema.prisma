@@ -578,9 +578,16 @@ model Campaign {
   aiGuidelines            String?
   // Deal mode: also listed publicly for open applications (wizard toggle)
   openApply               Boolean              @default(true)
-  // Deal mode: wizard-defined milestone split [{title, amountUsdc, deadline?}] —
-  // becomes DealMilestone rows + the on-chain array at open_deal
+  // Deal mode: wizard-defined milestone split. Reference model (brand-escrow):
+  // [{title, metric, threshold, amountUsdc, deadline?}] where metric ∈
+  // POSTED|LIKES|VIEWS|COMMENTS|SHARES — becomes DealMilestone rows + the
+  // on-chain amount array at open_deal. metric drives DealMilestone.metric.
   milestonesDef           Json?
+  // Deal/Quest required content elements — each its OWN named field (brand-escrow
+  // Required parity): { hashtag?, cashtag?, mention?, link?, media? } where
+  // media ∈ video|image|post. Campaign-level predicate every submission is
+  // deterministically verified against (NOT free text).
+  requiredElements        Json?
   // Quest mode only
   questType               QuestType?
   winnerCount             Int?

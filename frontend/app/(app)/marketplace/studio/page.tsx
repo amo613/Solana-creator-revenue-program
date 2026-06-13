@@ -10,8 +10,10 @@ import { useRouter } from "next/navigation";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
   getMktMyBrand, upsertMktBrand, uploadBrandLogo, createMktCampaign, fundInit, fundConfirm,
+  createMktBundle, bundleFundInit, bundleFundConfirm,
   getMktHireCreators, signAndSendInstructions, fmtUsdc, toRawUsdc,
   MktBrand, MktCampaign, MktHireCreator,
+  RequiredElements, DEAL_PLATFORMS, PLATFORM_METRIC_OPTIONS, PLATFORM_TASK_OPTIONS, PLATFORM_ELEMENT_FIELDS,
 } from "@/lib/marketplace";
 import { MPanel, MStatus, ModeBadge, Bar, Icon, Segmented, TASK_LABELS, BrandLogo } from "@/components/marketplace/ui";
 
@@ -230,8 +232,12 @@ function DashboardRow({ c, onChanged }: { c: MktCampaign; onChanged: () => void 
 
 // ═══ WIZARD ═══════════════════════════════════════════════════════════════════
 
-const PLATFORMS = ["X", "YOUTUBE", "TIKTOK", "INSTAGRAM", "TELEGRAM"];
 const CATS = ["Tech", "Fitness", "Web3", "Gaming", "Lifestyle", "Film", "Education", "Beauty"];
+const ELEMENT_LABEL: Record<string, string> = { hashtag: "Hashtag", cashtag: "Cashtag", mention: "Mention", link: "Link", media: "Media type" };
+const ELEMENT_PH: Record<string, string> = { hashtag: "#Launch", cashtag: "$TICKER", mention: "@brand", link: "brand.com" };
+const TASK_PARAM_PH: Record<string, string> = { FOLLOW: "@account", POST_HASHTAG: "#hashtag", POST_CASHTAG: "$cashtag", POST_MENTION: "@mention", POST_LINK: "brand.com", RETWEET: "post URL", QUOTE: "post URL", REPLY: "post URL", TELEGRAM_JOIN: "@group / invite link" };
+// task types that need NO param field (just "do the action / post a video|image")
+const NO_PARAM_TASKS = new Set(["POST_VIDEO", "POST_IMAGE"]);
 
 function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: () => void }) {
   const router = useRouter();
@@ -240,23 +246,38 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
   const [step, setStep] = React.useState(0);
   const [mode, setMode] = React.useState<"DEAL" | "QUEST">("DEAL");
   const [form, setForm] = React.useState({
-    title: "", desc: "", cat: "Tech", platforms: ["X"] as string[],
+    title: "", desc: "", cat: "Tech",
+    platform: "X" as string,                 // DEAL = exactly one platform (P19)
+    req: {} as RequiredElements,             // required content elements, each its own field (P1)
     minScore: "", minFollowers: "", endAt: "",
-    milestones: [{ title: "", amount: "" }, { title: "", amount: "" }],
+    // DEAL milestones: metric gate + threshold + amount (brand-escrow parity, P1)
+    milestones: [{ metric: "POSTED" as string, threshold: "", amount: "" }],
     pool: "100", winnerCount: "10",
-    tasks: [{ type: "POST_HASHTAG", platform: "X", param: "" }] as { type: string; platform: string; param: string }[],
-    aiGuidelines: "Authentic, on-brand content. Sponsorship must be disclosed. No competitor products.",
+    tasks: [{ type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "" }] as { type: string; platform: string; param: string; minMetric: string; metricKey: string }[],
+    aiGuidelines: "",                        // optional non-binding vision hint (V2)
     invited: [] as string[], inviteMsg: "", openApply: true,
   });
   const set = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
+  const setReq = (k: keyof RequiredElements, v: string) => setForm((f) => ({ ...f, req: { ...f.req, [k]: v || undefined } }));
   const isQuest = mode === "QUEST";
   const steps = ["Type", "Brief", isQuest ? "Tasks & Pool" : "Milestones", "Creators", "Verification", "Fund & Launch"];
 
-  const subtotal = isQuest
-    ? Number(form.pool || 0)
-    : form.milestones.reduce((s, m) => s + Number(m.amount || 0), 0);
+  // bundle = a DEAL with >1 invited creator → N 1:1 legs, one signature (P2)
+  const isBundle = !isQuest && form.invited.length > 1;
+  const perLeg = isQuest ? 0 : form.milestones.reduce((s, m) => s + Number(m.amount || 0), 0);
+  const subtotal = isQuest ? Number(form.pool || 0) : perLeg * Math.max(1, isBundle ? form.invited.length : 1);
   const fee = subtotal * 0.05;
   const total = subtotal + fee;
+
+  // ascending-threshold validation for metric milestones (brand-escrow rule)
+  const msValid = isQuest || form.milestones.every((m, i) => {
+    if (!(Number(m.amount) > 0)) return false;
+    if (m.metric === "POSTED") return true;
+    const t = Number(m.threshold);
+    if (!(t > 0)) return false;
+    const prev = form.milestones.slice(0, i).filter((x) => x.metric !== "POSTED").map((x) => Number(x.threshold));
+    return prev.every((p) => t > p);
+  });
 
   const [state, setState] = React.useState<"idle" | "creating" | "signing" | "confirming" | "done" | "error">("idle");
   const [errMsg, setErrMsg] = React.useState("");
@@ -264,29 +285,70 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
 
   const paramKeyFor = (type: string) =>
     type === "FOLLOW" ? "account" : type === "POST_HASHTAG" ? "hashtag" : type === "POST_CASHTAG" ? "cashtag"
-    : type === "POST_MENTION" ? "mention" : ["RETWEET", "QUOTE", "REPLY"].includes(type) ? "post"
-    : type.startsWith("TELEGRAM") ? "inviteLink" : "keyword";
+    : type === "POST_MENTION" ? "mention" : type === "POST_LINK" ? "link" : ["RETWEET", "QUOTE", "REPLY"].includes(type) ? "post"
+    : type === "TELEGRAM_JOIN" ? "account" : "keyword";
+
+  // metric → label for the auto-generated milestone title (DealMilestone.title is required)
+  const METRIC_TITLE: Record<string, string> = { POSTED: "Deliver the post", LIKES: "Likes", VIEWS: "Views", COMMENTS: "Comments", SHARES: "Shares" };
+  const milestonePayload = () =>
+    form.milestones.filter((m) => Number(m.amount) > 0).map((m, i) => ({
+      title: m.metric === "POSTED" ? `Milestone ${i + 1} — delivery` : `${METRIC_TITLE[m.metric]} ≥ ${Number(m.threshold).toLocaleString()}`,
+      metric: m.metric,
+      threshold: m.metric === "POSTED" ? undefined : String(Math.round(Number(m.threshold))),
+      amountUsdc: toRawUsdc(m.amount),
+    }));
 
   const launch = async () => {
     setErrMsg("");
     try {
       setState("creating");
+      const reqElements = Object.fromEntries(Object.entries(form.req).filter(([, v]) => v)); // drop empties
+
+      if (isBundle) {
+        // DEAL bundle: N 1:1 legs (one per invited creator), same brief + milestones, ONE signature (P2)
+        const legMs = milestonePayload();
+        const { briefGroupId } = await createMktBundle({
+          title: form.title, description: form.desc, category: form.cat,
+          platforms: [form.platform], requiredElements: reqElements,
+          endAt: form.endAt ? new Date(form.endAt).toISOString() : undefined,
+          eligibilityMinScore: form.minScore ? Number(form.minScore) : undefined,
+          eligibilityMinFollowers: form.minFollowers ? String(Number(form.minFollowers)) : undefined,
+          inviteMsg: form.inviteMsg || undefined,
+          legs: form.invited.map((h) => ({ handle: h, message: form.inviteMsg || undefined, milestones: legMs })),
+        });
+        setState("signing");
+        const init = await bundleFundInit(briefGroupId);
+        const sig = await signAndSendInstructions(wallet, connection, init.instructions);
+        setState("confirming");
+        await new Promise((r) => setTimeout(r, 2500));
+        await bundleFundConfirm(briefGroupId, sig);
+        setCampaignId(null);
+        setState("done");
+        return;
+      }
+
       const body: Record<string, unknown> = {
         mode, title: form.title, description: form.desc, category: form.cat,
-        platforms: isQuest ? Array.from(new Set(form.tasks.map((t) => t.platform))) : form.platforms,
+        platforms: isQuest ? Array.from(new Set(form.tasks.map((t) => t.platform))) : [form.platform],
+        requiredElements: isQuest ? undefined : reqElements,
         endAt: form.endAt ? new Date(form.endAt).toISOString() : undefined,
         eligibilityMinScore: form.minScore ? Number(form.minScore) : undefined,
         eligibilityMinFollowers: form.minFollowers ? String(Number(form.minFollowers)) : undefined,
-        aiGuidelines: form.aiGuidelines, openApply: form.openApply,
+        aiGuidelines: form.aiGuidelines || undefined, openApply: form.openApply,
         invites: form.invited.map((h) => ({ handle: h, message: form.inviteMsg || undefined })),
       };
       if (isQuest) {
         body.poolUsdc = toRawUsdc(form.pool);
         body.winnerCount = Number(form.winnerCount);
         body.questType = "FCFS";
-        body.tasks = form.tasks.map((t) => ({ type: t.type, platform: t.platform, params: t.param ? { [paramKeyFor(t.type)]: t.param } : {} }));
+        body.tasks = form.tasks.map((t) => {
+          const params: Record<string, unknown> = {};
+          if (!NO_PARAM_TASKS.has(t.type) && t.param) params[paramKeyFor(t.type)] = t.param;
+          if (t.minMetric && t.metricKey) { params.minMetric = Number(t.minMetric); params.metricKey = t.metricKey; }
+          return { type: t.type, platform: t.platform, params };
+        });
       } else {
-        body.milestones = form.milestones.filter((m) => m.title && Number(m.amount) > 0).map((m) => ({ title: m.title, amountUsdc: toRawUsdc(m.amount) }));
+        body.milestones = milestonePayload();
       }
       const { id } = await createMktCampaign(body);
       setCampaignId(id);
@@ -374,13 +436,42 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                 <input type="date" value={form.endAt} onChange={(e) => set("endAt", e.target.value)} style={inp} />
               </div>
               {!isQuest && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {PLATFORMS.map((p) => {
-                    const on = form.platforms.includes(p);
-                    return <button key={p} onClick={() => set("platforms", on ? form.platforms.filter((x) => x !== p) : [...form.platforms, p])}
-                      style={{ padding: "8px 12px", borderRadius: 6, border: `1px solid ${on ? "var(--lime)" : "var(--line-1)"}`, background: on ? "var(--lime-soft)" : "var(--bg-2)", color: on ? "var(--lime)" : "var(--ink-2)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>{p}</button>;
-                  })}
-                </div>
+                <>
+                  {/* DEAL = exactly ONE platform — verification reads only this one (P19) */}
+                  <div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 8, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Target platform</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {DEAL_PLATFORMS.map((p) => {
+                        const on = form.platform === p;
+                        return <button key={p} onClick={() => setForm((f) => ({ ...f, platform: p, req: {} }))}
+                          style={{ padding: "8px 14px", borderRadius: 6, border: `1px solid ${on ? "var(--lime)" : "var(--line-1)"}`, background: on ? "var(--lime-soft)" : "var(--bg-2)", color: on ? "var(--lime)" : "var(--ink-2)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>{p}</button>;
+                      })}
+                    </div>
+                  </div>
+                  {/* Required elements — each its OWN labelled field (brand-escrow parity, P1).
+                      Only the fields the platform can verify are shown. */}
+                  <div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 8, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+                      Required elements <span style={{ textTransform: "none", color: "var(--ink-4)" }}>— the creator's post must contain these (verified, not free text)</span>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                      {(PLATFORM_ELEMENT_FIELDS[form.platform] ?? []).map((k) => k === "media" ? (
+                        <select key={k} value={form.req.media ?? ""} onChange={(e) => setReq("media", e.target.value)} style={inp}>
+                          <option value="">Media type — any</option>
+                          <option value="video">Must be a video</option>
+                          <option value="image">Must contain an image</option>
+                          <option value="post">Plain post</option>
+                        </select>
+                      ) : (
+                        <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "0 10px" }}>
+                          <span style={{ fontSize: 11, color: "var(--ink-4)", fontFamily: "var(--font-mono)", width: 58 }}>{ELEMENT_LABEL[k]}</span>
+                          <input value={(form.req as any)[k] ?? ""} onChange={(e) => setReq(k, e.target.value)} placeholder={ELEMENT_PH[k]}
+                            style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: "var(--ink-0)", fontSize: 13, padding: "10px 0", fontFamily: "var(--font-mono)" }} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
               )}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                 <input value={form.minScore} onChange={(e) => set("minScore", e.target.value)} placeholder="Min Klout score (optional)" style={{ ...inp, fontFamily: "var(--font-mono)" }} />
@@ -391,19 +482,49 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
 
           {step === 2 && !isQuest && (
             <div>
-              <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 18 }}>Milestones</div>
-              <div style={{ display: "grid", gap: 10 }}>
-                {form.milestones.map((m, i) => (
-                  <div key={i} style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                    <span className="mono" style={{ width: 24, textAlign: "center", color: "var(--ink-2)", fontSize: 12 }}>{i + 1}</span>
-                    <input value={m.title} onChange={(e) => set("milestones", form.milestones.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} placeholder="Milestone deliverable…" style={{ ...inp, flex: 1 }} />
-                    <input value={m.amount} onChange={(e) => set("milestones", form.milestones.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} placeholder="$ USDC" style={{ ...inp, width: 120, fontFamily: "var(--font-mono)", textAlign: "right" }} />
-                    <button onClick={() => set("milestones", form.milestones.filter((_, j) => j !== i))} disabled={form.milestones.length <= 1}
-                      style={{ width: 32, height: 32, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-2)", color: "var(--ink-3)", cursor: "pointer" }}>✕</button>
-                  </div>
-                ))}
+              <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>Milestones</div>
+              <div style={{ fontSize: 12.5, color: "var(--ink-2)", marginBottom: 18, lineHeight: 1.5 }}>
+                Each tranche releases from escrow when its <strong>verifiable goal</strong> is met — delivery, or a metric threshold the platform API confirms. No free text.
               </div>
-              <button onClick={() => set("milestones", [...form.milestones, { title: "", amount: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }} disabled={form.milestones.length >= 10}><Icon.plus /> Add milestone</button>
+              <div style={{ display: "grid", gap: 10 }}>
+                {form.milestones.map((m, i) => {
+                  const opts = PLATFORM_METRIC_OPTIONS[form.platform] ?? PLATFORM_METRIC_OPTIONS.X;
+                  const upd = (patch: any) => set("milestones", form.milestones.map((x, j) => j === i ? { ...x, ...patch } : x));
+                  return (
+                    <div key={i} style={{ display: "grid", gridTemplateColumns: "24px 1fr 1fr 130px 32px", gap: 8, alignItems: "center" }}>
+                      <span className="mono" style={{ textAlign: "center", color: "var(--ink-2)", fontSize: 12 }}>{i + 1}</span>
+                      <select value={m.metric} onChange={(e) => upd({ metric: e.target.value })} style={inp}>
+                        {opts.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                      </select>
+                      <input value={m.metric === "POSTED" ? "" : m.threshold} disabled={m.metric === "POSTED"}
+                        onChange={(e) => upd({ threshold: e.target.value })} placeholder={m.metric === "POSTED" ? "—" : "threshold"}
+                        style={{ ...inp, fontFamily: "var(--font-mono)", opacity: m.metric === "POSTED" ? 0.4 : 1 }} />
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "0 10px" }}>
+                        <span style={{ color: "var(--ink-4)", fontFamily: "var(--font-mono)", fontSize: 12 }}>$</span>
+                        <input value={m.amount} onChange={(e) => upd({ amount: e.target.value })} placeholder="USDC"
+                          style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 13, textAlign: "right", padding: "10px 0" }} />
+                      </div>
+                      <button onClick={() => set("milestones", form.milestones.filter((_, j) => j !== i))} disabled={form.milestones.length <= 1}
+                        style={{ width: 32, height: 32, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-2)", color: "var(--ink-3)", cursor: "pointer" }}>✕</button>
+                    </div>
+                  );
+                })}
+              </div>
+              {/* tranche distribution bar (brand-escrow pattern) */}
+              <div style={{ marginTop: 16, padding: 14, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontSize: 12 }}>
+                  <span style={{ color: "var(--ink-2)" }}>Tranche distribution{isBundle ? " (per creator)" : ""}</span>
+                  <span className="mono tabular" style={{ color: "var(--lime)", fontWeight: 600 }}>${perLeg.toLocaleString()} / creator</span>
+                </div>
+                <div style={{ display: "flex", gap: 3, height: 30, borderRadius: 6, overflow: "hidden" }}>
+                  {form.milestones.map((m, i) => {
+                    const cols = ["#d2ff3a", "#3ddc97", "#6aa0ff", "#c084fc", "#fb923c"];
+                    return <div key={i} style={{ flex: Number(m.amount) || 0.01, background: cols[i % cols.length], display: "grid", placeItems: "center", fontSize: 10, fontWeight: 700, color: "#07080a", fontFamily: "var(--font-mono)" }}>{m.metric === "POSTED" ? "post" : Number(m.threshold || 0).toLocaleString()}</div>;
+                  })}
+                </div>
+              </div>
+              <button onClick={() => set("milestones", [...form.milestones, { metric: "POSTED", threshold: "", amount: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }} disabled={form.milestones.length >= 10}><Icon.plus /> Add milestone</button>
+              {!msValid && <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--warn)", fontFamily: "var(--font-mono)" }}>Every amount must be &gt; 0, and metric thresholds must ascend across milestones.</div>}
             </div>
           )}
 
@@ -418,23 +539,43 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                 <span style={{ color: "var(--ink-1)" }}>Each winner receives</span>
                 <span className="mono tabular" style={{ color: "var(--lime)", fontWeight: 600 }}>${(Number(form.pool || 0) / Math.max(1, Number(form.winnerCount || 1))).toFixed(2)} USDC</span>
               </div>
+              <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 8, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Required tasks <span style={{ textTransform: "none", color: "var(--ink-4)" }}>— only what the platform can verify</span></div>
               <div style={{ display: "grid", gap: 10 }}>
-                {form.tasks.map((t, i) => (
-                  <div key={i} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <select value={t.platform} onChange={(e) => set("tasks", form.tasks.map((x, j) => j === i ? { ...x, platform: e.target.value } : x))} style={{ ...inp, width: 120 }}>
-                      {/* only platforms with a working deterministic checker (user directive 2026-06-11) */}
-                      {["X", "YOUTUBE", "TIKTOK", "TELEGRAM"].map((p) => <option key={p}>{p}</option>)}
-                    </select>
-                    <select value={t.type} onChange={(e) => set("tasks", form.tasks.map((x, j) => j === i ? { ...x, type: e.target.value } : x))} style={{ ...inp, width: 200 }}>
-                      {["POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO", "POST_IMAGE", "TELEGRAM_JOIN"].map((tt) => <option key={tt} value={tt}>{TASK_LABELS[tt]}</option>)}
-                    </select>
-                    <input value={t.param} onChange={(e) => set("tasks", form.tasks.map((x, j) => j === i ? { ...x, param: e.target.value } : x))} placeholder="@account / #hashtag / $cashtag" style={{ ...inp, flex: 1, fontFamily: "var(--font-mono)" }} />
-                    <button onClick={() => set("tasks", form.tasks.filter((_, j) => j !== i))} disabled={form.tasks.length <= 1}
-                      style={{ width: 32, height: 32, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-2)", color: "var(--ink-3)", cursor: "pointer" }}>✕</button>
-                  </div>
-                ))}
+                {form.tasks.map((t, i) => {
+                  const typeOpts = PLATFORM_TASK_OPTIONS[t.platform] ?? [];
+                  const metricOpts = (PLATFORM_METRIC_OPTIONS[t.platform] ?? []).filter((o) => o.v !== "POSTED");
+                  const needsParam = !NO_PARAM_TASKS.has(t.type) && t.type !== "TELEGRAM_JOIN";
+                  const upd = (patch: any) => set("tasks", form.tasks.map((x, j) => j === i ? { ...x, ...patch } : x));
+                  return (
+                    <div key={i} style={{ display: "grid", gap: 6, padding: 10, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <select value={t.platform} onChange={(e) => { const p = e.target.value; upd({ platform: p, type: (PLATFORM_TASK_OPTIONS[p] ?? ["FOLLOW"])[0], param: "", minMetric: "", metricKey: "" }); }} style={{ ...inp, width: 116 }}>
+                          {["X", "YOUTUBE", "TIKTOK", "TELEGRAM"].map((p) => <option key={p}>{p}</option>)}
+                        </select>
+                        <select value={t.type} onChange={(e) => upd({ type: e.target.value, param: "" })} style={{ ...inp, flex: 1 }}>
+                          {typeOpts.map((tt) => <option key={tt} value={tt}>{TASK_LABELS[tt] ?? tt}</option>)}
+                        </select>
+                        <button onClick={() => set("tasks", form.tasks.filter((_, j) => j !== i))} disabled={form.tasks.length <= 1}
+                          style={{ width: 32, height: 32, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-1)", color: "var(--ink-3)", cursor: "pointer", flexShrink: 0 }}>✕</button>
+                      </div>
+                      {needsParam && (
+                        <input value={t.param} onChange={(e) => upd({ param: e.target.value })} placeholder={TASK_PARAM_PH[t.type] ?? "value"} style={{ ...inp, fontFamily: "var(--font-mono)" }} />
+                      )}
+                      {/* optional metric goal — only on platforms that expose a metric */}
+                      {metricOpts.length > 0 && needsParam && (
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <select value={t.metricKey} onChange={(e) => upd({ metricKey: e.target.value })} style={{ ...inp, width: 150 }}>
+                            <option value="">No metric goal</option>
+                            {metricOpts.map((o) => <option key={o.v} value={o.v}>min {o.label}</option>)}
+                          </select>
+                          {t.metricKey && <input value={t.minMetric} onChange={(e) => upd({ minMetric: e.target.value })} placeholder="threshold" style={{ ...inp, width: 130, fontFamily: "var(--font-mono)" }} />}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              <button onClick={() => set("tasks", [...form.tasks, { type: "FOLLOW", platform: "X", param: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }}><Icon.plus /> Add task</button>
+              <button onClick={() => set("tasks", [...form.tasks, { type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }}><Icon.plus /> Add task</button>
             </div>
           )}
 
@@ -493,7 +634,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                       <span className="mono tabular" style={{ fontSize: 22, fontWeight: 600, color: "var(--lime)" }}>${total.toLocaleString()} <span style={{ fontSize: 12, color: "var(--ink-2)" }}>USDC</span></span>
                     </div>
                   </div>
-                  <button onClick={launch} disabled={state !== "idle" && state !== "error" || !wallet.connected || subtotal < 50} className="btn btn-primary" style={{ width: "100%", justifyContent: "center", padding: 13, fontSize: 14.5 }}>
+                  <button onClick={launch} disabled={state !== "idle" && state !== "error" || !wallet.connected || subtotal < 50 || !msValid || (isBundle && form.invited.length < 2)} className="btn btn-primary" style={{ width: "100%", justifyContent: "center", padding: 13, fontSize: 14.5 }}>
                     {state === "creating" ? "Creating campaign…" : state === "signing" ? "Sign in your wallet…" : state === "confirming" ? "Confirming on-chain…" : <><Icon.wallet /> Fund ${total.toLocaleString()} & launch campaign</>}
                   </button>
                   {!wallet.connected && <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--warn)", fontFamily: "var(--font-mono)", textAlign: "center" }}>Connect your wallet to fund.</div>}
@@ -508,7 +649,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
           {step < 5 && (
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 28, paddingTop: 20, borderTop: "1px solid var(--line-1)" }}>
               <button onClick={back} className="btn btn-ghost" style={{ padding: "9px 16px" }}>{step === 0 ? "Cancel" : "← Back"}</button>
-              <button onClick={next} className="btn btn-primary" style={{ padding: "9px 18px" }}>Continue →</button>
+              <button onClick={next} disabled={step === 2 && !isQuest && !msValid} className="btn btn-primary" style={{ padding: "9px 18px", opacity: step === 2 && !isQuest && !msValid ? 0.4 : 1 }}>Continue →</button>
             </div>
           )}
         </div>

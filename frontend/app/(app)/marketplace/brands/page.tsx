@@ -45,7 +45,8 @@ export default function BrandsPage() {
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                         <span style={{ fontSize: 15, fontWeight: 600, color: "var(--ink-0)" }}>{b.name}</span>
-                        <span style={{ color: "var(--lime)", display: "inline-flex" }}><Icon.check /></span>
+                        {/* honest badge — only brands that actually funded escrow (P13) */}
+                        {Number(b.spendUsdc ?? 0) > 0 && <span title="Has funded on-chain escrow" style={{ color: "var(--up)", display: "inline-flex" }}><Icon.check /></span>}
                       </div>
                       <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{b.category ?? "Brand"}</div>
                     </div>

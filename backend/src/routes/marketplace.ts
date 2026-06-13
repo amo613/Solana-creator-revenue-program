@@ -22,6 +22,10 @@ import { indexEscrowTransaction } from "../services/escrowIndexerService";
 import { resolveDiscoveryEmail } from "../services/emailFinder/resolver";
 import { sendBrandOutreachEmail } from "../services/resendMailerService";
 import { getPresignedUploadUrl } from "../config/r2";
+import {
+  isMetricValid, isTaskValid, buildElementsCheck,
+  DEAL_PLATFORMS, type RequiredElements,
+} from "../services/platformCapabilities";
 import { PublicKey } from "@solana/web3.js";
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -34,6 +38,11 @@ const CLAIM_WINDOW_DAYS = Number(process.env.QUEST_CLAIM_WINDOW_DAYS || "14");
 // ── shared serializers (BigInt → string for JSON) ────────────────────────────
 
 const s = (v: bigint | null | undefined) => (v == null ? null : v.toString());
+
+// raw USDC amount guard — accepts only a non-negative integer string/number, so a
+// malformed amount returns 400 instead of throwing inside BigInt() → 500 (CodeRabbit).
+const isRawAmt = (v: unknown): boolean =>
+  (typeof v === "string" && /^\d+$/.test(v)) || (typeof v === "number" && Number.isInteger(v) && v >= 0);
 
 function pubCampaign(c: any) {
   return {
@@ -57,6 +66,7 @@ function pubCampaign(c: any) {
     aiGuidelines: c.aiGuidelines,
     openApply: c.openApply,
     milestonesDef: c.milestonesDef,
+    requiredElements: c.requiredElements,
     questType: c.questType,
     winnerCount: c.winnerCount,
     questClaimWindowEnd: c.questClaimWindowEnd,
@@ -96,8 +106,18 @@ async function latestFollowers(creatorId: string): Promise<bigint> {
 }
 
 function effectiveScore(c: { kloutScore: number | null; dealReputationModifier: number }): number {
-  return Math.min(1000, (c.kloutScore ?? 0) + (c.dealReputationModifier ?? 0));
+  // floor at 0 — a negative deal-reputation modifier must never show a negative score (P15)
+  return Math.max(0, Math.min(1000, (c.kloutScore ?? 0) + (c.dealReputationModifier ?? 0)));
 }
+
+// Spend that counts as "committed" — only really-funded campaigns, never DRAFT
+// (abandoned wizard runs) nor REFUNDED (money returned). One definition, used by
+// the brands list, brand profile and leaderboard (P3/P8).
+const SPENT_STATUSES = ["FUNDED", "ACTIVE", "COMPLETING", "SETTLED", "DISPUTED"];
+
+// required content elements — each its OWN field (brand-escrow parity, P1/P9).
+// shared with the test + the matrix module (single source).
+const buildRequiredElements = buildElementsCheck;
 
 // ──────────────────────────────────────────────────────────────────────────────
 
@@ -129,7 +149,9 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       prisma.campaign.count({ where: { status: { in: ["FUNDED", "ACTIVE"] } } }),
       prisma.campaign.aggregate({ where: { status: { in: ["FUNDED", "ACTIVE", "COMPLETING"] } }, _sum: { budgetUsdc: true } }),
       prisma.escrowEvent.aggregate({
-        where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent", "DisputeResolvedEvent"] } },
+        // campaignId NOT null → ignore orphan test-run events whose campaign no
+        // longer exists in the DB (P8 — the $440 phantom-payout bug)
+        where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent", "DisputeResolvedEvent"] }, campaignId: { not: null } },
         _sum: { amountUsdc: true },
       }),
       prisma.brand.count(),
@@ -141,6 +163,16 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       brands,
     };
   });
+
+  // optional auth — decode the wallet if a valid JWT is present, else null (public)
+  async function softWallet(request: any): Promise<string | null> {
+    try {
+      const q = request.query as Record<string, string>;
+      if (q?.token) { const d: any = request.server.jwt.verify(q.token); return d?.type === "wallet" ? d.wallet : null; }
+      const d: any = await request.jwtVerify();
+      return d?.type === "wallet" ? d.wallet : null;
+    } catch { return null; }
+  }
 
   // Campaign detail
   app.get<{ Params: { id: string } }>("/campaigns/:id", async (req, reply) => {
@@ -157,19 +189,51 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     });
     if (!c) return reply.code(404).send({ error: "Campaign not found" });
     const onChain = c.escrowCampaignPda ? await fetchCampaignOnChain(c.escrowCampaignPda).catch(() => null) : null;
+
+    // viewer context (optional auth): applicant pitches/rates are PRIVATE to the
+    // brand (P10); the viewing creator gets their OWN quest submissions (P7).
+    const wallet = await softWallet(req);
+    const isBrandOwner = !!wallet && wallet === c.brand.walletAddress;
+    const me = wallet ? await prisma.creator.findUnique({ where: { walletAddress: wallet }, select: { id: true } }) : null;
+
+    // brand-only: full applicant list with pitch + proposed rate
+    const applications = isBrandOwner
+      ? c.applications.map((a) => ({
+          id: a.id, creatorId: a.creatorId, handle: a.creator.handle, displayName: a.creator.displayName,
+          avatarUrl: a.creator.avatarUrl, score: effectiveScore(a.creator as any),
+          initiatedBy: a.initiatedBy, pitch: a.pitch, proposedRateUsdc: s(a.proposedRateUsdc), status: a.status,
+        }))
+      : undefined;
+
+    // brand-only quest participant roster (P8); the creator gets their own row only
+    let participantRoster: any[] | undefined;
+    if (c.mode === "QUEST" && (isBrandOwner || me)) {
+      const parts = await prisma.questParticipation.findMany({
+        where: { campaignId: c.id, ...(isBrandOwner ? {} : { creatorId: me!.id }) },
+        include: { creator: { select: { handle: true, displayName: true, avatarUrl: true } } },
+        orderBy: { updatedAt: "asc" }, take: isBrandOwner ? 200 : 1,
+      });
+      participantRoster = parts.map((p) => ({ handle: p.creator.handle, displayName: p.creator.displayName, avatarUrl: p.creator.avatarUrl, status: p.status }));
+    }
+
+    // the viewing creator's own quest task submissions (verdict + status) — P7
+    let mySubmissions: any[] | undefined;
+    if (c.mode === "QUEST" && me) {
+      const subs = await prisma.submission.findMany({ where: { campaignId: c.id, creatorId: me.id }, select: { taskId: true, status: true, verdict: true, postUrl: true } });
+      mySubmissions = subs.map((x) => ({ taskId: x.taskId, status: x.status, verdict: x.verdict, postUrl: x.postUrl }));
+    }
+
     return {
       ...pubCampaign(c),
-      applications: c.applications.map((a) => ({
-        id: a.id, creatorId: a.creatorId, handle: a.creator.handle, displayName: a.creator.displayName,
-        avatarUrl: a.creator.avatarUrl, score: effectiveScore(a.creator as any),
-        initiatedBy: a.initiatedBy, pitch: a.pitch, proposedRateUsdc: s(a.proposedRateUsdc), status: a.status,
-      })),
+      applications,
       deal: c.deal
         ? { id: c.deal.id, creatorId: c.deal.creatorId, handle: c.deal.creator.handle, displayName: c.deal.creator.displayName,
             totalUsdc: s(c.deal.totalUsdc), status: c.deal.status, deadline: c.deal.deadline,
             milestones: c.deal.milestones.map(pubMilestone) }
         : null,
       participants: c._count.participations,
+      participantRoster,
+      mySubmissions,
       claimedWinners: c.winners.filter((w) => w.claimed).length,
       escrowOnChain: onChain
         ? { totalAmount: onChain.totalAmount.toString(), releasedAmount: onChain.releasedAmount.toString(),
@@ -195,12 +259,13 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       orderBy: { createdAt: "desc" },
     });
     return brands.map((b) => {
-      const spend = b.campaigns.reduce((acc, c) => acc + c.budgetUsdc, 0n);
+      // committed spend = funded campaigns only — never DRAFT (abandoned) / REFUNDED (P3)
+      const spend = b.campaigns.filter((c) => SPENT_STATUSES.includes(c.status)).reduce((acc, c) => acc + c.budgetUsdc, 0n);
       const creators = new Set(b.campaigns.map((c) => c.deal?.creatorId).filter(Boolean)).size;
       return {
         id: b.id, name: b.name, logoUrl: b.logoUrl, bio: b.bio, category: b.category, socials: b.socials,
         walletAddress: b.walletAddress, since: b.createdAt,
-        spendUsdc: spend.toString(), campaigns: b.campaigns.length,
+        spendUsdc: spend.toString(), campaigns: b.campaigns.filter((c) => c.status !== "DRAFT").length,
         live: b.campaigns.filter((c) => c.status !== "SETTLED" && c.status !== "DRAFT" && c.status !== "REFUNDED").length,
         creators,
       };
@@ -225,7 +290,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     return {
       id: b.id, name: b.name, logoUrl: b.logoUrl, bio: b.bio, category: b.category, socials: b.socials,
       walletAddress: b.walletAddress, since: b.createdAt,
-      spendUsdc: b.campaigns.reduce((acc, c) => acc + c.budgetUsdc, 0n).toString(),
+      spendUsdc: b.campaigns.filter((c) => SPENT_STATUSES.includes(c.status)).reduce((acc, c) => acc + c.budgetUsdc, 0n).toString(),
       campaigns: b.campaigns.map(pubCampaign),
       workedWith,
     };
@@ -441,8 +506,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     return {
       creators: earnings.sort((a, b) => Number(BigInt(b.earningsUsdc!) - BigInt(a.earningsUsdc!))),
       brands: brands
-        .map((b) => ({ id: b.id, name: b.name, logoUrl: b.logoUrl, category: b.category,
-          spendUsdc: b.campaigns.reduce((acc, c) => acc + c.budgetUsdc, 0n).toString(), campaigns: b.campaigns.length }))
+        .map((b) => {
+          const funded = b.campaigns.filter((c) => SPENT_STATUSES.includes(c.status));
+          return { id: b.id, name: b.name, logoUrl: b.logoUrl, category: b.category,
+            spendUsdc: funded.reduce((acc, c) => acc + c.budgetUsdc, 0n).toString(), campaigns: funded.length };
+        })
         .sort((a, b) => Number(BigInt(b.spendUsdc) - BigInt(a.spendUsdc)))
         .slice(0, 25),
     };
@@ -532,25 +600,53 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     if (!b.title?.trim() || !b.description?.trim()) return reply.code(400).send({ error: "title and description required" });
 
     let budget: bigint;
-    const milestones: { title: string; amountUsdc: string; deadline?: string }[] = Array.isArray(b.milestones) ? b.milestones : [];
-    if (mode === "DEAL") {
-      if (milestones.length < 1 || milestones.length > 10) return reply.code(400).send({ error: "1-10 milestones required" });
-      budget = milestones.reduce((acc, m) => acc + BigInt(m.amountUsdc || "0"), 0n);
-      if (milestones.some((m) => BigInt(m.amountUsdc || "0") <= 0n)) return reply.code(400).send({ error: "milestone amounts must be > 0" });
-    } else {
-      budget = BigInt(b.poolUsdc || "0");
-      if (!Number(b.winnerCount) || Number(b.winnerCount) < 1) return reply.code(400).send({ error: "winnerCount required" });
-      if (!Array.isArray(b.tasks) || b.tasks.length === 0) return reply.code(400).send({ error: "at least one task required" });
-    }
-    if (budget < MIN_DEAL_USDC) return reply.code(400).send({ error: `minimum campaign size is ${MIN_DEAL_USDC} raw USDC` });
+    let requiredElements: RequiredElements | null = null;
+    // DEAL milestones now carry a verifiable metric gate (P1): {title, metric, threshold, amountUsdc}
+    let milestones: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] = [];
 
-    // post-authenticity rule (§19.1): a count-threshold task MUST carry a content tag
-    for (const t of b.tasks ?? []) {
-      const params = t.params ?? {};
-      if (params.minMetric && !(params.hashtag || params.cashtag || params.mention || params.account || params.post)) {
-        return reply.code(400).send({ error: "metric-threshold tasks must include a content tag (hashtag/cashtag/mention)" });
+    if (mode === "DEAL") {
+      // Deal = exactly ONE platform — verification only ever reads platforms[0] (P19)
+      const platform = String((Array.isArray(b.platforms) ? b.platforms[0] : b.platforms) ?? "");
+      if (!DEAL_PLATFORMS.includes(platform as any)) return reply.code(400).send({ error: "Deal needs exactly one platform: X, YOUTUBE or TIKTOK" });
+      b.platforms = [platform];
+
+      milestones = Array.isArray(b.milestones) ? b.milestones : [];
+      if (milestones.length < 1 || milestones.length > 10) return reply.code(400).send({ error: "1-10 milestones required" });
+      let prevThreshold = 0;
+      for (const m of milestones) {
+        if (!isRawAmt(m.amountUsdc)) return reply.code(400).send({ error: "milestone amountUsdc must be a non-negative integer (raw USDC)" });
+        if (BigInt(m.amountUsdc) <= 0n) return reply.code(400).send({ error: "milestone amounts must be > 0" });
+        const metric = m.metric || "POSTED";
+        if (!isMetricValid(platform, metric)) return reply.code(400).send({ error: `metric "${metric}" is not verifiable on ${platform}` });
+        if (metric !== "POSTED") {
+          const t = Number(m.threshold ?? 0);
+          if (!(t > 0)) return reply.code(400).send({ error: `milestone "${m.title || metric}" needs a threshold > 0` });
+          if (t <= prevThreshold) return reply.code(400).send({ error: "metric thresholds must ascend across milestones" });
+          prevThreshold = t;
+        }
+      }
+      budget = milestones.reduce((acc, m) => acc + BigInt(m.amountUsdc), 0n);
+      requiredElements = buildRequiredElements(platform, b.requiredElements);
+    } else {
+      if (!isRawAmt(b.poolUsdc)) return reply.code(400).send({ error: "poolUsdc must be a non-negative integer (raw USDC)" });
+      budget = BigInt(b.poolUsdc);
+      if (!Number(b.winnerCount) || Number(b.winnerCount) < 1) return reply.code(400).send({ error: "winnerCount required" });
+      const tasks: any[] = Array.isArray(b.tasks) ? b.tasks : [];
+      if (tasks.length === 0) return reply.code(400).send({ error: "at least one task required" });
+      // every task type must be verifiable on its platform (P9 matrix)
+      for (const t of tasks) {
+        if (!isTaskValid(t.platform, t.type)) return reply.code(400).send({ error: `task "${t.type}" is not verifiable on ${t.platform}` });
+        const params = t.params ?? {};
+        // post-authenticity rule (§19.1): a count-threshold task MUST carry a content tag
+        if (params.minMetric && !(params.hashtag || params.cashtag || params.mention || params.account || params.link)) {
+          return reply.code(400).send({ error: "metric-threshold tasks must include a content tag (hashtag/cashtag/mention)" });
+        }
+        if (params.minMetric && params.metricKey && !isMetricValid(t.platform, String(params.metricKey))) {
+          return reply.code(400).send({ error: `metric "${params.metricKey}" is not verifiable on ${t.platform}` });
+        }
       }
     }
+    if (budget < MIN_DEAL_USDC) return reply.code(400).send({ error: `minimum campaign size is ${MIN_DEAL_USDC} raw USDC` });
 
     const campaign = await prisma.campaign.create({
       data: {
@@ -568,7 +664,10 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         eligibilityMinScore: b.eligibilityMinScore ? Number(b.eligibilityMinScore) : null,
         aiGuidelines: b.aiGuidelines ?? null,
         openApply: b.openApply !== false,
-        milestonesDef: mode === "DEAL" ? milestones : undefined,
+        milestonesDef: mode === "DEAL"
+          ? (milestones.map((m) => ({ title: m.title, amountUsdc: m.amountUsdc, deadline: m.deadline, metric: m.metric || "POSTED", threshold: m.threshold })) as any)
+          : undefined,
+        requiredElements: requiredElements as any,
         questType: mode === "QUEST" ? (b.questType ?? "FCFS") : null,
         winnerCount: mode === "QUEST" ? Number(b.winnerCount) : null,
         tasks: {
@@ -669,17 +768,38 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     if (legs.length < 2) return reply.code(400).send({ error: "a bundle needs ≥2 creators (use the normal flow for 1)" });
     if (legs.length > 4) return reply.code(400).send({ error: "max 4 creators per single-signature bundle (split into two bundles for more)" });
 
-    // validate every leg up-front (all-or-nothing) — creator exists, dealable, budget ok
+    // brief-level platform (one) + required elements — shared by every leg (P1/P9/P19)
+    const platform = String((Array.isArray(b.platforms) ? b.platforms[0] : b.platforms) ?? "");
+    if (!DEAL_PLATFORMS.includes(platform as any)) return reply.code(400).send({ error: "Bundle needs exactly one platform: X, YOUTUBE or TIKTOK" });
+    b.platforms = [platform];
+    const requiredElements = buildRequiredElements(platform, b.requiredElements);
+
+    // validate every leg up-front (all-or-nothing) — creator exists, dealable, budget + metrics ok
     const prepared: { creatorId: string; handle: string; budget: bigint; milestones: any[]; message?: string }[] = [];
     for (const leg of legs) {
-      const ms: { title: string; amountUsdc: string; deadline?: string }[] = Array.isArray(leg.milestones) ? leg.milestones : [];
+      const ms: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] = Array.isArray(leg.milestones) ? leg.milestones : [];
       if (ms.length < 1 || ms.length > 10) return reply.code(400).send({ error: `leg @${leg.handle}: 1-10 milestones required` });
+      let prevThreshold = 0;
+      for (const m of ms) {
+        if (!isRawAmt(m.amountUsdc)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amountUsdc must be a non-negative integer` });
+        if (BigInt(m.amountUsdc) <= 0n) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amounts must be > 0` });
+        const metric = m.metric || "POSTED";
+        if (!isMetricValid(platform, metric)) return reply.code(400).send({ error: `leg @${leg.handle}: metric "${metric}" not verifiable on ${platform}` });
+        if (metric !== "POSTED") {
+          const t = Number(m.threshold ?? 0);
+          if (!(t > 0)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone "${m.title || metric}" needs threshold > 0` });
+          if (t <= prevThreshold) return reply.code(400).send({ error: `leg @${leg.handle}: metric thresholds must ascend` });
+          prevThreshold = t;
+        }
+      }
       const budget = ms.reduce((acc, m) => acc + BigInt(m.amountUsdc || "0"), 0n);
-      if (ms.some((m) => BigInt(m.amountUsdc || "0") <= 0n)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amounts must be > 0` });
       if (budget < MIN_DEAL_USDC) return reply.code(400).send({ error: `leg @${leg.handle}: minimum ${MIN_DEAL_USDC} raw USDC` });
       const cr = await prisma.creator.findUnique({ where: { handle: leg.handle } });
       if (!cr || !cr.canAcceptDeals) return reply.code(400).send({ error: `leg @${leg.handle}: creator not found or not dealable` });
-      prepared.push({ creatorId: cr.id, handle: leg.handle, budget, milestones: ms, message: leg.message });
+      prepared.push({
+        creatorId: cr.id, handle: leg.handle, budget, message: leg.message,
+        milestones: ms.map((m) => ({ title: m.title, amountUsdc: m.amountUsdc, deadline: m.deadline, metric: m.metric || "POSTED", threshold: m.threshold })),
+      });
     }
 
     const briefGroupId = randomUUID();
@@ -696,7 +816,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
           eligibilityMinScore: b.eligibilityMinScore ? Number(b.eligibilityMinScore) : null,
           openApply: false, // bundle legs are invite-only (a specific creator each)
           milestonesDef: p.milestones,
-          tasks: { create: (b.tasks ?? []).map((t: any, i: number) => ({ type: t.type, platform: t.platform, params: t.params ?? {}, required: t.required !== false, sortOrder: i })) },
+          requiredElements: requiredElements as any,
           applications: { create: { creatorId: p.creatorId, initiatedBy: "BRAND", pitch: p.message ?? b.inviteMsg ?? null, status: "INVITED" } },
         },
       });
@@ -1304,9 +1424,16 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     if (!campaign.escrowCampaignPda) return reply.code(400).send({ error: "Campaign not funded on-chain" });
 
     const creator = application.creator ?? (await prisma.creator.findUnique({ where: { id: application.creatorId } }));
-    const def = (campaign.milestonesDef as { title: string; amountUsdc: string; deadline?: string }[]) ?? [];
+    const def = (campaign.milestonesDef as { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[]) ?? [];
     if (def.length === 0) return reply.code(400).send({ error: "Campaign has no milestone definition" });
     const amounts = def.map((m) => BigInt(m.amountUsdc));
+    // metric ≠ POSTED → a tracked threshold milestone (DealMilestone.metric);
+    // POSTED / undefined → delivery-only (metric null), holds right after predicates.
+    const metricLabel: Record<string, string> = { LIKES: "Likes", VIEWS: "Views", COMMENTS: "Comments", SHARES: "Shares" };
+    const milestoneMetric = (m: { metric?: string; threshold?: string }) =>
+      m.metric && m.metric !== "POSTED" && Number(m.threshold ?? 0) > 0
+        ? { key: m.metric, target: Number(m.threshold), label: metricLabel[m.metric] ?? m.metric, current: 0, pct: 0 }
+        : null;
 
     const res = await openDealOnChain({
       campaignPda: campaign.escrowCampaignPda,
@@ -1325,6 +1452,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
           create: def.map((m, i) => ({
             index: i, title: m.title, amountUsdc: BigInt(m.amountUsdc),
             deadline: m.deadline ? new Date(m.deadline) : campaign.endAt,
+            metric: milestoneMetric(m) as any,
           })),
         },
       },

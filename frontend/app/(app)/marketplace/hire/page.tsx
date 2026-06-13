@@ -126,7 +126,9 @@ export default function HirePage() {
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
             {discover.slice(0, 24).map((d) => (
-              <div key={`${d.platform}:${d.handle}`} style={{ background: "var(--bg-1)", border: "1px dashed var(--line-2)", borderRadius: "var(--radius-lg)", padding: 14, display: "flex", alignItems: "center", gap: 11 }}>
+              <div key={`${d.platform}:${d.handle}`} onClick={() => setContacting(d)} style={{ cursor: "pointer", background: "var(--bg-1)", border: "1px dashed var(--line-2)", borderRadius: "var(--radius-lg)", padding: 14, display: "flex", alignItems: "center", gap: 11, transition: "border-color .15s" }}
+                onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--info)")}
+                onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--line-2)")}>
                 <div className="avatar" style={{ width: 36, height: 36, fontSize: 15 }}>
                   {d.avatarUrl ? <img src={d.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (d.displayName ?? d.handle)[0]}
                 </div>

@@ -73,9 +73,20 @@ export default function ManageCampaignPage() {
             <div style={{ padding: 18 }}>
               <Bar pct={c.winnerCount ? Math.round(((c.claimedWinners ?? 0) / c.winnerCount) * 100) : 0} color="var(--lime)" />
               <div style={{ fontSize: 12, color: "var(--ink-2)", marginTop: 10, fontFamily: "var(--font-mono)" }}>
-                Winners claim {c.winnerCount ? fmtUsdc(String(Math.floor(Number(c.budgetUsdc) / c.winnerCount))) : "—"} each via Merkle after settlement. Unclaimed funds reclaim to you after the window.
+                Winners claim {c.winnerCount ? fmtUsdc(String(Math.floor(Number(c.budgetUsdc) / c.winnerCount))) : "—"} each via Merkle the moment they qualify (rolling). Unclaimed funds reclaim to you after the window.
               </div>
             </div>
+            {(c.participantRoster ?? []).length > 0 && (
+              <div style={{ display: "grid", gap: 1, background: "var(--line-1)", borderTop: "1px solid var(--line-1)" }}>
+                {c.participantRoster!.map((p, i) => (
+                  <div key={i} style={{ background: "var(--bg-1)", padding: "11px 16px", display: "flex", alignItems: "center", gap: 12 }}>
+                    <div className="avatar" style={{ width: 30, height: 30, fontSize: 13 }}>{p.avatarUrl ? <img src={p.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : p.displayName[0]}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 500 }}>{p.displayName}</div><div className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>${p.handle}</div></div>
+                    <MStatus status={p.status} size="sm" />
+                  </div>
+                ))}
+              </div>
+            )}
           </MPanel>
         ) : (
           <MPanel title="Applicants & Invites" accent="var(--info)"
@@ -132,7 +143,7 @@ export default function ManageCampaignPage() {
         ))}
 
         {tab === "verification" && (
-          <MPanel title="Verification" accent="var(--warn)" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>auto-release ≥ 0.80 · challenge window</span>}>
+          <MPanel title="Verification" accent="var(--warn)" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>deterministic · challenge window</span>}>
             <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
               {milestones.filter((m) => m.verifyVerdict || m.evidence).map((m) => (
                 <div key={m.id} style={{ background: "var(--bg-1)", padding: 16 }}>
