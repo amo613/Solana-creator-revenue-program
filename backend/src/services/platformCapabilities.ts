@@ -37,19 +37,30 @@ export const PLATFORM_METRICS: Record<MarketPlatform, Partial<Record<MilestoneMe
 };
 
 // ── QUEST: which content-predicate task types are real per platform. ──────────
+// RETWEET/QUOTE/REPLY are NOT offered — no on-chain-grade verifier exists for them
+// (twitterapi.io can't reliably prove a specific user retweeted/replied). FOLLOW IS
+// offered: verified via the creator's followings (checkXFollows). Only verifiable
+// types are ever offered (user directive).
 export const PLATFORM_TASKS: Record<MarketPlatform, QuestTaskType[]> = {
-  X: ["FOLLOW", "RETWEET", "QUOTE", "REPLY", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
+  X: ["FOLLOW", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
   YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO"],
   TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO"],
   TELEGRAM: ["TELEGRAM_JOIN"],
 };
 
 // Which required-element fields a platform can verify (drives the wizard's Brief step).
+// media is ONLY meaningful on X (a tweet can be text/image/video). YouTube & TikTok
+// posts are inherently video → no media field (image/plain-post don't exist there).
 export const PLATFORM_ELEMENTS: Record<MarketPlatform, (keyof RequiredElements)[]> = {
   X: ["hashtag", "cashtag", "mention", "link", "media"],
-  YOUTUBE: ["hashtag", "mention", "link", "media"],
-  TIKTOK: ["hashtag", "mention", "media"],
+  YOUTUBE: ["hashtag", "mention", "link"],
+  TIKTOK: ["hashtag", "mention"],
   TELEGRAM: [],
+};
+
+// media options offerable per platform (only X; the X select shows these).
+export const PLATFORM_MEDIA_OPTIONS: Record<string, { v: string; label: string }[]> = {
+  X: [{ v: "", label: "Media type — any" }, { v: "video", label: "Must be a video" }, { v: "image", label: "Must contain an image" }, { v: "post", label: "Plain post" }],
 };
 
 export const ALL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK", "TELEGRAM"];

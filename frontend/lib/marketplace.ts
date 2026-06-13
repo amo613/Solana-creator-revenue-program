@@ -36,18 +36,23 @@ export const PLATFORM_METRIC_OPTIONS: Record<string, { v: MilestoneMetric; label
 };
 
 // quest content-predicate task types per platform
+// only verifiable types — RETWEET/QUOTE/REPLY dropped (no verifier); FOLLOW kept (followings check)
 export const PLATFORM_TASK_OPTIONS: Record<string, string[]> = {
-  X: ["FOLLOW", "RETWEET", "QUOTE", "REPLY", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
+  X: ["FOLLOW", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
   YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO"],
   TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO"],
   TELEGRAM: ["TELEGRAM_JOIN"],
 };
 
-// which required-element fields a platform can verify (drives the Brief step)
+// which required-element fields a platform can verify (drives the Brief step).
+// media only on X — YouTube/TikTok are inherently video (no image/plain-post).
 export const PLATFORM_ELEMENT_FIELDS: Record<string, (keyof RequiredElements)[]> = {
   X: ["hashtag", "cashtag", "mention", "link", "media"],
-  YOUTUBE: ["hashtag", "mention", "link", "media"],
-  TIKTOK: ["hashtag", "mention", "media"],
+  YOUTUBE: ["hashtag", "mention", "link"],
+  TIKTOK: ["hashtag", "mention"],
+};
+export const PLATFORM_MEDIA_OPTIONS: Record<string, { v: string; label: string }[]> = {
+  X: [{ v: "", label: "Media type — any" }, { v: "video", label: "Must be a video" }, { v: "image", label: "Must contain an image" }, { v: "post", label: "Plain post" }],
 };
 
 export interface MktBrand {
@@ -248,6 +253,14 @@ export const inviteDiscoveryCreator = (platform: string, handle: string, body: {
 
 export const claimDiscoveryProfile = (platform: string, handle: string) =>
   post<{ ok: boolean; claimed: boolean; invitesConverted: number }>("/api/marketplace/discovery/claim", { platform, handle });
+
+export const getDiscoverProfile = (platform: string, handle: string) =>
+  fetchAPI<{
+    platform: string; handle: string; displayName: string | null; avatarUrl: string | null;
+    followers: string | null; category: string | null; score: number | null; scoreTier: string | null;
+    pillars: { label: string; value: number }[] | null; valuationUsd: string | null;
+    hasEmail: boolean; claimed: boolean; lookupCount: number;
+  }>(`/api/marketplace/discover/${platform}/${encodeURIComponent(handle)}`);
 
 export const openDispute = (body: { dealId?: string; campaignId?: string; milestoneIndex?: number; reason: string }) =>
   post<{ ok: boolean; disputeId: string; slaAt: string }>("/api/marketplace/disputes", body);

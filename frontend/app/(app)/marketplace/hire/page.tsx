@@ -32,6 +32,11 @@ export default function HirePage() {
 
   const cats = ["All", ...Array.from(new Set(list.map((c) => c.category).filter(Boolean)))] as string[];
   const filtered = list.filter((c) => cat === "All" || c.category === cat);
+  // the search also filters the discovery directory — so searching "mrbeast" surfaces
+  // the not-yet-on-platform creator (then the scraper/outreach kicks in)
+  const ql = q.trim().toLowerCase();
+  const filteredDiscover = discover.filter((d) =>
+    !ql || (d.handle ?? "").toLowerCase().includes(ql) || (d.displayName ?? "").toLowerCase().includes(ql));
 
   return (
     <div style={{ background: "var(--bg-0)", minHeight: "100%" }}>
@@ -116,7 +121,7 @@ export default function HirePage() {
       </section>
 
       {/* Public discovery directory — every score-looked-up creator (clearly separated) */}
-      {discover.length > 0 && (
+      {filteredDiscover.length > 0 && (
         <section style={{ maxWidth: 1280, margin: "36px auto 60px", padding: "0 32px" }}>
           <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>
             <span style={{ color: "var(--ink-4)", marginRight: 6 }}>/</span><span style={{ color: "var(--info)" }}>Discoverable Creators</span>
@@ -125,21 +130,24 @@ export default function HirePage() {
             Public profiles that went through the Klout score engine — not yet on the platform. Invite them and we reach out.
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
-            {discover.slice(0, 24).map((d) => (
-              <div key={`${d.platform}:${d.handle}`} onClick={() => setContacting(d)} style={{ cursor: "pointer", background: "var(--bg-1)", border: "1px dashed var(--line-2)", borderRadius: "var(--radius-lg)", padding: 14, display: "flex", alignItems: "center", gap: 11, transition: "border-color .15s" }}
+            {filteredDiscover.slice(0, 24).map((d) => (
+              <div key={`${d.platform}:${d.handle}`} style={{ background: "var(--bg-1)", border: "1px dashed var(--line-2)", borderRadius: "var(--radius-lg)", padding: 14, display: "flex", alignItems: "center", gap: 11, transition: "border-color .15s" }}
                 onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--info)")}
                 onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--line-2)")}>
-                <div className="avatar" style={{ width: 36, height: 36, fontSize: 15 }}>
-                  {d.avatarUrl ? <img src={d.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (d.displayName ?? d.handle)[0]}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.displayName ?? `@${d.handle}`}</div>
-                  <div style={{ fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", display: "flex", alignItems: "center", gap: 5 }}>
-                    <Platforms list={[d.platform]} size={10} /> @{d.handle}
-                    {d.followers && <> · {Number(d.followers).toLocaleString()} followers</>}
+                {/* whole card → discovery profile (with scraped values); Kontakt = direct outreach */}
+                <Link href={`/marketplace/discover/${d.platform}/${encodeURIComponent(d.handle)}`} style={{ display: "flex", alignItems: "center", gap: 11, flex: 1, minWidth: 0, textDecoration: "none", color: "inherit", cursor: "pointer" }}>
+                  <div className="avatar" style={{ width: 36, height: 36, fontSize: 15 }}>
+                    {d.avatarUrl ? <img src={d.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (d.displayName ?? d.handle)[0]}
                   </div>
-                </div>
-                {d.score != null && <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", padding: "2px 7px", borderRadius: 3, background: "var(--bg-2)", color: "var(--ink-2)", border: "1px solid var(--line-2)" }}>{d.score}</span>}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.displayName ?? `@${d.handle}`}</div>
+                    <div style={{ fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", display: "flex", alignItems: "center", gap: 5 }}>
+                      <Platforms list={[d.platform]} size={10} /> @{d.handle}
+                      {d.followers && <> · {Number(d.followers).toLocaleString()} followers</>}
+                    </div>
+                  </div>
+                  {d.score != null && <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", padding: "2px 7px", borderRadius: 3, background: "var(--bg-2)", color: "var(--ink-2)", border: "1px solid var(--line-2)" }}>{d.score}</span>}
+                </Link>
                 <button onClick={() => setContacting(d)} className="btn" style={{ padding: "5px 9px", fontSize: 11, whiteSpace: "nowrap" }} title="Kontaktieren (wir finden die öffentliche Mail)">Kontakt</button>
               </div>
             ))}

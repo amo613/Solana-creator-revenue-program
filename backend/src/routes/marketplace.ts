@@ -113,7 +113,7 @@ function effectiveScore(c: { kloutScore: number | null; dealReputationModifier: 
 // Spend that counts as "committed" — only really-funded campaigns, never DRAFT
 // (abandoned wizard runs) nor REFUNDED (money returned). One definition, used by
 // the brands list, brand profile and leaderboard (P3/P8).
-const SPENT_STATUSES = ["FUNDED", "ACTIVE", "COMPLETING", "SETTLED", "DISPUTED"];
+const SPENT_STATUSES = ["FUNDED", "ACTIVE", "COMPLETING", "SETTLED", "DISPUTED"] as any[];
 
 // required content elements — each its OWN field (brand-escrow parity, P1/P9).
 // shared with the test + the matrix module (single source).
@@ -149,9 +149,10 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       prisma.campaign.count({ where: { status: { in: ["FUNDED", "ACTIVE"] } } }),
       prisma.campaign.aggregate({ where: { status: { in: ["FUNDED", "ACTIVE", "COMPLETING"] } }, _sum: { budgetUsdc: true } }),
       prisma.escrowEvent.aggregate({
-        // campaignId NOT null → ignore orphan test-run events whose campaign no
-        // longer exists in the DB (P8 — the $440 phantom-payout bug)
-        where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent", "DisputeResolvedEvent"] }, campaignId: { not: null } },
+        // only releases on a genuinely FUNDED campaign count — never DRAFT/orphan
+        // (P8: the $100 phantom came from releases mis-attributed by PDA-collision
+        // to never-funded DRAFT campaigns)
+        where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent", "DisputeResolvedEvent"] }, campaign: { is: { status: { in: SPENT_STATUSES } } } },
         _sum: { amountUsdc: true },
       }),
       prisma.brand.count(),
@@ -346,6 +347,23 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     }));
   });
 
+  // Discovery PROFILE — a single not-yet-on-platform creator with the public/scraped
+  // values (score + pillars, followers, category, valuation). Clickable from the directory.
+  app.get<{ Params: { platform: string; handle: string } }>("/discover/:platform/:handle", async (req, reply) => {
+    const platform = req.params.platform.toUpperCase();
+    const handle = req.params.handle;
+    const d = await prisma.discoveryCreator.findUnique({
+      where: { platform_handle: { platform: platform as any, handle } },
+    }).catch(() => null);
+    if (!d) return reply.code(404).send({ error: "Discovery profile not found" });
+    return {
+      platform: d.platform, handle: d.handle, displayName: d.displayName, avatarUrl: d.avatarUrl,
+      followers: s(d.followers), category: d.category, score: d.score, scoreTier: d.scoreTier,
+      pillars: (d.scoreData as any)?.pillars ?? null, valuationUsd: s(d.valuationUsd),
+      hasEmail: !!d.resolvedEmail, claimed: !!d.claimedByCreatorId, lookupCount: d.lookupCount,
+    };
+  });
+
   // ═══ DISCOVERY OUTREACH (§22.2) — contact a creator who is NOT on the platform ══
   // Resolve a discovery creator's PUBLIC e-mail (cache → static → headless). Brand-only.
   app.post<{ Params: { platform: string; handle: string } }>("/discovery/:platform/:handle/resolve-email", { preHandler: [requireWalletAuth] }, async (request, reply) => {
@@ -459,19 +477,37 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       },
     });
     if (!c || !c.canAcceptDeals) return reply.code(404).send({ error: "Creator not found or not dealable" });
+
+    // SCORE FALLBACK (P-score): a registered creator whose kloutScore wasn't
+    // written yet still has a score in DiscoveryCreator (every valuation lookup
+    // persists one there). Match by any of their connected handles → show it.
+    let kloutScore = c.kloutScore, kloutScoreTier = c.kloutScoreTier, kloutScorePillars: any = c.kloutScorePillars;
+    if (kloutScore == null) {
+      const norm = (h?: string | null) => (h || "").replace(/^@/, "").trim();
+      const cands = [c.handle, c.xHandle, c.tiktokHandle, c.youtubeChannelId].map(norm).filter(Boolean);
+      if (cands.length) {
+        const dc = await prisma.discoveryCreator.findFirst({
+          where: { OR: cands.map((h) => ({ handle: { equals: h, mode: "insensitive" as const } })) },
+          select: { score: true, scoreTier: true, scoreData: true },
+        });
+        if (dc?.score != null) { kloutScore = dc.score; kloutScoreTier = dc.scoreTier; kloutScorePillars = (dc.scoreData as any)?.pillars ?? kloutScorePillars; }
+      }
+    }
+
     const deals = await prisma.deal.findMany({
       where: { creatorId: c.id, status: { in: ["ACTIVE", "COMPLETING", "SETTLED"] } },
       include: { campaign: { include: { brand: true } }, milestones: true },
       orderBy: { createdAt: "desc" },
     });
     const earned = await prisma.escrowEvent.aggregate({
-      where: { kind: "MilestoneReleasedEvent", campaign: { deal: { creatorId: c.id } } },
+      where: { kind: "MilestoneReleasedEvent", campaign: { deal: { creatorId: c.id }, status: { in: SPENT_STATUSES } } },
       _sum: { amountUsdc: true },
     });
     return {
       ...c,
+      kloutScore, kloutScoreTier, kloutScorePillars,
       hireRateUsdc: s(c.hireRateUsdc),
-      score: effectiveScore(c),
+      score: effectiveScore({ kloutScore, dealReputationModifier: c.dealReputationModifier }),
       verifiedEarnedUsdc: s(earned._sum.amountUsdc ?? 0n),
       completedDeals: deals.map((d) => ({
         campaignId: d.campaignId, title: d.campaign.title, brand: d.campaign.brand.name,
@@ -492,7 +528,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     const earnings = await Promise.all(
       creators.map(async (c) => {
         const agg = await prisma.escrowEvent.aggregate({
-          where: { kind: "MilestoneReleasedEvent", campaign: { deal: { creator: { handle: c.handle } } } },
+          where: { kind: "MilestoneReleasedEvent", campaign: { deal: { creator: { handle: c.handle } }, status: { in: SPENT_STATUSES } } },
           _sum: { amountUsdc: true },
         });
         const done = c.dealsCompleted;
@@ -612,7 +648,9 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
       milestones = Array.isArray(b.milestones) ? b.milestones : [];
       if (milestones.length < 1 || milestones.length > 10) return reply.code(400).send({ error: "1-10 milestones required" });
-      let prevThreshold = 0;
+      // ascending thresholds are required ONLY within the same metric — comparing
+      // a LIKES threshold to a VIEWS threshold is meaningless (CodeRabbit fix).
+      const prevByMetric: Record<string, number> = {};
       for (const m of milestones) {
         if (!isRawAmt(m.amountUsdc)) return reply.code(400).send({ error: "milestone amountUsdc must be a non-negative integer (raw USDC)" });
         if (BigInt(m.amountUsdc) <= 0n) return reply.code(400).send({ error: "milestone amounts must be > 0" });
@@ -621,8 +659,8 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         if (metric !== "POSTED") {
           const t = Number(m.threshold ?? 0);
           if (!(t > 0)) return reply.code(400).send({ error: `milestone "${m.title || metric}" needs a threshold > 0` });
-          if (t <= prevThreshold) return reply.code(400).send({ error: "metric thresholds must ascend across milestones" });
-          prevThreshold = t;
+          if (t <= (prevByMetric[metric] ?? 0)) return reply.code(400).send({ error: `${metric} thresholds must ascend across milestones` });
+          prevByMetric[metric] = t;
         }
       }
       budget = milestones.reduce((acc, m) => acc + BigInt(m.amountUsdc), 0n);
@@ -779,7 +817,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     for (const leg of legs) {
       const ms: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] = Array.isArray(leg.milestones) ? leg.milestones : [];
       if (ms.length < 1 || ms.length > 10) return reply.code(400).send({ error: `leg @${leg.handle}: 1-10 milestones required` });
-      let prevThreshold = 0;
+      const prevByMetric: Record<string, number> = {}; // ascending per-metric only (CodeRabbit)
       for (const m of ms) {
         if (!isRawAmt(m.amountUsdc)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amountUsdc must be a non-negative integer` });
         if (BigInt(m.amountUsdc) <= 0n) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amounts must be > 0` });
@@ -788,8 +826,8 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         if (metric !== "POSTED") {
           const t = Number(m.threshold ?? 0);
           if (!(t > 0)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone "${m.title || metric}" needs threshold > 0` });
-          if (t <= prevThreshold) return reply.code(400).send({ error: `leg @${leg.handle}: metric thresholds must ascend` });
-          prevThreshold = t;
+          if (t <= (prevByMetric[metric] ?? 0)) return reply.code(400).send({ error: `leg @${leg.handle}: ${metric} thresholds must ascend` });
+          prevByMetric[metric] = t;
         }
       }
       const budget = ms.reduce((acc, m) => acc + BigInt(m.amountUsdc || "0"), 0n);
@@ -995,7 +1033,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       prisma.deal.findMany({ where: { creatorId: me.id }, include: { campaign: { include: { brand: true } }, milestones: { orderBy: { index: "asc" } } }, orderBy: { createdAt: "desc" } }),
       prisma.questWinner.findMany({ where: { creatorId: me.id }, include: { campaign: { include: { brand: true } } } }),
       prisma.escrowEvent.findMany({
-        where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent"] }, campaign: { OR: [{ deal: { creatorId: me.id } }, { winners: { some: { creatorId: me.id } } }] } },
+        where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent"] }, campaign: { status: { in: SPENT_STATUSES }, OR: [{ deal: { creatorId: me.id } }, { winners: { some: { creatorId: me.id } } }] } },
         orderBy: { timestamp: "desc" }, take: 50, include: { campaign: { include: { brand: true } } },
       }),
     ]);
@@ -1212,13 +1250,14 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         where: { campaignId_creatorId: { campaignId: task.campaignId, creatorId: me.id } },
       });
       if (!joined) return reply.code(400).send({ error: "Join the quest first" });
+      // FOLLOW has no post to submit — it's verified via the creator's followings.
       const url = request.body?.url?.trim();
-      if (!url) return reply.code(400).send({ error: "url required" });
+      if (!url && task.type !== "FOLLOW") return reply.code(400).send({ error: "url required" });
 
       const sub = await prisma.submission.upsert({
         where: { taskId_creatorId: { taskId: task.id, creatorId: me.id } },
-        create: { campaignId: task.campaignId, creatorId: me.id, taskId: task.id, platform: task.platform, postUrl: url, status: "VERIFYING" },
-        update: { postUrl: url, status: "VERIFYING", verdict: undefined },
+        create: { campaignId: task.campaignId, creatorId: me.id, taskId: task.id, platform: task.platform, postUrl: url ?? null, status: "VERIFYING" },
+        update: { postUrl: url ?? null, status: "VERIFYING", verdict: undefined },
       });
       setImmediate(async () => {
         try {

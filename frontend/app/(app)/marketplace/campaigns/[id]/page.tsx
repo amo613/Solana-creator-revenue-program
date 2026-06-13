@@ -180,7 +180,19 @@ function QuestTasks({ c, onSubmitted }: { c: MktCampaign; onSubmitted: () => voi
                       }}>{busy === t.id ? "Checking…" : "Verify join"}</button>
                   </div>
                 )}
-                {open && t.type !== "TELEGRAM_JOIN" && (
+                {/* FOLLOW: no post — verified via your followings, one click */}
+                {open && t.type === "FOLLOW" && (
+                  <div style={{ marginTop: 10 }}>
+                    <button disabled={busy === t.id} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
+                      onClick={async () => {
+                        setBusy(t.id);
+                        try { await submitTask(t.id, ""); setMsg((m) => ({ ...m, [t.id]: "Checking your follow…" })); onSubmitted(); }
+                        catch (e: any) { setMsg((m) => ({ ...m, [t.id]: e.message })); }
+                        finally { setBusy(null); }
+                      }}>{busy === t.id ? "Checking…" : "Verify follow"}</button>
+                  </div>
+                )}
+                {open && t.type !== "TELEGRAM_JOIN" && t.type !== "FOLLOW" && (
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <input value={urls[t.id] ?? ""} onChange={(e) => setUrls((u) => ({ ...u, [t.id]: e.target.value }))} placeholder="Paste your post URL…"
                       style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "8px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />

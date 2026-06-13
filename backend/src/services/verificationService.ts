@@ -401,14 +401,26 @@ export async function verifyQuestSubmission(submissionId: string): Promise<void>
 
   const params = (sub.task.params as Record<string, unknown>) ?? {};
   const requireMedia = sub.task.type === "POST_IMAGE" ? "image" : sub.task.type === "POST_VIDEO" ? "video" : undefined;
-  const verdict = await buildVerdict({
-    url: sub.postUrl ?? "",
-    platform: sub.platform,
-    params,
-    boundHandle: boundHandleFor(sub.creator, sub.platform),
-    requireMedia,
-    visionWant: (params.visionWant as string) ?? null,
-  });
+
+  let verdict: Verdict;
+  if (sub.task.type === "FOLLOW") {
+    // FOLLOW has no post to fetch — verify via the creator's followings (X only).
+    const target = String(params.account ?? "").replace(/^@/, "");
+    const me = (boundHandleFor(sub.creator, sub.platform) ?? "").replace(/^@/, "");
+    const follows = me && target ? await checkXFollows(me, target) : null;
+    verdict = follows === null
+      ? { pass: false, retryable: true, source: "follow-check", reason: "Could not read followings yet — will retry.", predicates: [{ label: `Follows @${target}`, pass: false, detail: "unavailable" }] }
+      : { pass: follows, retryable: false, source: "follow-check", reason: follows ? `@${me} follows @${target}.` : `@${me} does not follow @${target}.`, predicates: [{ label: `Follows @${target}`, pass: follows, detail: follows ? "following" : "not following" }] };
+  } else {
+    verdict = await buildVerdict({
+      url: sub.postUrl ?? "",
+      platform: sub.platform,
+      params,
+      boundHandle: boundHandleFor(sub.creator, sub.platform),
+      requireMedia,
+      visionWant: (params.visionWant as string) ?? null,
+    });
+  }
 
   if (verdict.retryable) {
     const snap = (sub.metricsSnapshot as any) ?? {};

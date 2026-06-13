@@ -13,7 +13,7 @@ import {
   createMktBundle, bundleFundInit, bundleFundConfirm,
   getMktHireCreators, signAndSendInstructions, fmtUsdc, toRawUsdc,
   MktBrand, MktCampaign, MktHireCreator,
-  RequiredElements, DEAL_PLATFORMS, PLATFORM_METRIC_OPTIONS, PLATFORM_TASK_OPTIONS, PLATFORM_ELEMENT_FIELDS,
+  RequiredElements, DEAL_PLATFORMS, PLATFORM_METRIC_OPTIONS, PLATFORM_TASK_OPTIONS, PLATFORM_ELEMENT_FIELDS, PLATFORM_MEDIA_OPTIONS,
 } from "@/lib/marketplace";
 import { MPanel, MStatus, ModeBadge, Bar, Icon, Segmented, TASK_LABELS, BrandLogo } from "@/components/marketplace/ui";
 
@@ -151,10 +151,8 @@ function StudioDashboard({ brand, onCreate, onChanged }: { brand: NonNullable<My
                 <div style={{ fontSize: 12.5, color: "var(--ink-2)", fontFamily: "var(--font-mono)", marginTop: 5 }}>{brand.category ?? "Brand"} · campaigns fund into on-chain escrow</div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <Link href="/marketplace/studio/bundle" className="btn" style={{ padding: "10px 16px", fontSize: 14, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>Multi-Creator Deal</Link>
-              <button onClick={onCreate} className="btn btn-primary" style={{ padding: "10px 18px", fontSize: 14 }}><Icon.plus /> New Campaign</button>
-            </div>
+            {/* Multi-Creator is now a step inside New Campaign (select >1 creator) — no separate page */}
+            <button onClick={onCreate} className="btn btn-primary" style={{ padding: "10px 18px", fontSize: 14 }}><Icon.plus /> New Campaign</button>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, max-content)", marginTop: 22, background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: 8, width: "fit-content" }}>
             {[
@@ -275,8 +273,9 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
     if (m.metric === "POSTED") return true;
     const t = Number(m.threshold);
     if (!(t > 0)) return false;
-    const prev = form.milestones.slice(0, i).filter((x) => x.metric !== "POSTED").map((x) => Number(x.threshold));
-    return prev.every((p) => t > p);
+    // ascending only WITHIN the same metric — comparing LIKES vs VIEWS is meaningless (CodeRabbit)
+    const prevSameMetric = form.milestones.slice(0, i).filter((x) => x.metric === m.metric).map((x) => Number(x.threshold));
+    return prevSameMetric.every((p) => t > p);
   });
 
   const [state, setState] = React.useState<"idle" | "creating" | "signing" | "confirming" | "done" | "error">("idle");
@@ -457,10 +456,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                       {(PLATFORM_ELEMENT_FIELDS[form.platform] ?? []).map((k) => k === "media" ? (
                         <select key={k} value={form.req.media ?? ""} onChange={(e) => setReq("media", e.target.value)} style={inp}>
-                          <option value="">Media type — any</option>
-                          <option value="video">Must be a video</option>
-                          <option value="image">Must contain an image</option>
-                          <option value="post">Plain post</option>
+                          {(PLATFORM_MEDIA_OPTIONS[form.platform] ?? PLATFORM_MEDIA_OPTIONS.X).map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                         </select>
                       ) : (
                         <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "0 10px" }}>
@@ -490,22 +486,34 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                 {form.milestones.map((m, i) => {
                   const opts = PLATFORM_METRIC_OPTIONS[form.platform] ?? PLATFORM_METRIC_OPTIONS.X;
                   const upd = (patch: any) => set("milestones", form.milestones.map((x, j) => j === i ? { ...x, ...patch } : x));
+                  // per-row validation (highlight the exact bad field, red — not one generic line)
+                  const badAmount = !(Number(m.amount) > 0);
+                  const prevSame = form.milestones.slice(0, i).filter((x) => x.metric === m.metric).map((x) => Number(x.threshold));
+                  const badThreshold = m.metric !== "POSTED" && (!(Number(m.threshold) > 0) || prevSame.some((p) => Number(m.threshold) <= p));
+                  const red = "1px solid var(--down)";
                   return (
-                    <div key={i} style={{ display: "grid", gridTemplateColumns: "24px 1fr 1fr 130px 32px", gap: 8, alignItems: "center" }}>
+                    <div key={i}>
+                    <div style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) minmax(0,1fr) 130px 32px", gap: 8, alignItems: "center" }}>
                       <span className="mono" style={{ textAlign: "center", color: "var(--ink-2)", fontSize: 12 }}>{i + 1}</span>
-                      <select value={m.metric} onChange={(e) => upd({ metric: e.target.value })} style={inp}>
+                      <select value={m.metric} onChange={(e) => upd({ metric: e.target.value })} style={{ ...inp, minWidth: 0 }}>
                         {opts.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                       </select>
                       <input value={m.metric === "POSTED" ? "" : m.threshold} disabled={m.metric === "POSTED"}
                         onChange={(e) => upd({ threshold: e.target.value })} placeholder={m.metric === "POSTED" ? "—" : "threshold"}
-                        style={{ ...inp, fontFamily: "var(--font-mono)", opacity: m.metric === "POSTED" ? 0.4 : 1 }} />
-                      <div style={{ display: "flex", alignItems: "center", gap: 4, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "0 10px" }}>
-                        <span style={{ color: "var(--ink-4)", fontFamily: "var(--font-mono)", fontSize: 12 }}>$</span>
-                        <input value={m.amount} onChange={(e) => upd({ amount: e.target.value })} placeholder="USDC"
-                          style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 13, textAlign: "right", padding: "10px 0" }} />
+                        style={{ ...inp, minWidth: 0, fontFamily: "var(--font-mono)", opacity: m.metric === "POSTED" ? 0.4 : 1, ...(badThreshold ? { border: red } : {}) }} />
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, overflow: "hidden", background: "var(--bg-2)", border: badAmount ? red : "1px solid var(--line-1)", borderRadius: 6, padding: "0 10px" }}>
+                        <span style={{ color: "var(--ink-4)", fontFamily: "var(--font-mono)", fontSize: 12, flexShrink: 0 }}>$</span>
+                        <input value={m.amount} onChange={(e) => upd({ amount: e.target.value })} placeholder="USDC" inputMode="decimal"
+                          style={{ flex: 1, minWidth: 0, width: "100%", background: "transparent", border: "none", outline: "none", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 13, textAlign: "right", padding: "10px 0" }} />
                       </div>
                       <button onClick={() => set("milestones", form.milestones.filter((_, j) => j !== i))} disabled={form.milestones.length <= 1}
-                        style={{ width: 32, height: 32, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-2)", color: "var(--ink-3)", cursor: "pointer" }}>✕</button>
+                        style={{ width: 32, height: 32, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-2)", color: "var(--ink-3)", cursor: "pointer", flexShrink: 0 }}>✕</button>
+                    </div>
+                    {(badAmount || badThreshold) && (
+                      <div style={{ fontSize: 11, color: "var(--down)", fontFamily: "var(--font-mono)", marginTop: 4, paddingLeft: 32 }}>
+                        {badAmount ? "Betrag muss > 0 sein." : `${m.metric}-Schwelle muss höher sein als die vorige ${m.metric}-Stufe (gleiche Metrik steigt; andere Metriken sind unabhängig).`}
+                      </div>
+                    )}
                     </div>
                   );
                 })}
@@ -524,7 +532,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                 </div>
               </div>
               <button onClick={() => set("milestones", [...form.milestones, { metric: "POSTED", threshold: "", amount: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }} disabled={form.milestones.length >= 10}><Icon.plus /> Add milestone</button>
-              {!msValid && <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--warn)", fontFamily: "var(--font-mono)" }}>Every amount must be &gt; 0, and metric thresholds must ascend across milestones.</div>}
+              <div style={{ marginTop: 8, fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Verschiedene Metriken (z.B. 100 Likes, dann 5 Kommentare) sind frei kombinierbar — nur dieselbe Metrik muss aufsteigen.</div>
             </div>
           )}
 
@@ -646,10 +654,11 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
             </div>
           )}
 
-          {step < 5 && (
+          {/* Back is available on EVERY step (incl. Fund & Launch); Continue only before the last */}
+          {state !== "done" && (
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 28, paddingTop: 20, borderTop: "1px solid var(--line-1)" }}>
-              <button onClick={back} className="btn btn-ghost" style={{ padding: "9px 16px" }}>{step === 0 ? "Cancel" : "← Back"}</button>
-              <button onClick={next} disabled={step === 2 && !isQuest && !msValid} className="btn btn-primary" style={{ padding: "9px 18px", opacity: step === 2 && !isQuest && !msValid ? 0.4 : 1 }}>Continue →</button>
+              <button onClick={back} disabled={state !== "idle" && state !== "error"} className="btn btn-ghost" style={{ padding: "9px 16px" }}>{step === 0 ? "Cancel" : "← Back"}</button>
+              {step < 5 && <button onClick={next} disabled={step === 2 && !isQuest && !msValid} className="btn btn-primary" style={{ padding: "9px 18px", opacity: step === 2 && !isQuest && !msValid ? 0.4 : 1 }}>Continue →</button>}
             </div>
           )}
         </div>

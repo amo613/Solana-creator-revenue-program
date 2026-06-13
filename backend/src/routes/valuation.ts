@@ -713,7 +713,7 @@ export async function valuationRoutes(app: FastifyInstance) {
           await prisma.discoveryCreator.updateMany({
             where: { platform: mktPlatform as any, handle: metrics.handle, claimedByCreatorId: null },
             data: { claimedByCreatorId: creator.id },
-          }).catch(() => 0);
+          }).catch((err) => req.log.warn({ err }, "discovery claim-on-score-match failed (best effort)"));
         }
       }
     } catch (err) {
