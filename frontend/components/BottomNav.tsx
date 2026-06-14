@@ -8,11 +8,20 @@ import { useCreatorMe } from "@/lib/hooks";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 
-const PRIMARY_LINKS = [
+// Exchange (stock-market) bottom tabs.
+const EXCHANGE_PRIMARY = [
     { href: "/creators", label: "Market", icon: "grid_view" },
     { href: "/ipo", label: "IPOs", icon: "trending_up" },
     { href: "/portfolio", label: "Portfolio", icon: "pie_chart" },
     { href: "/leaderboard", label: "Leaders", icon: "emoji_events" },
+];
+
+// Marketplace (brand↔creator) bottom tabs — mirrors the desktop MARKET_LINKS in TopNav.
+const MARKETPLACE_PRIMARY = [
+    { href: "/marketplace", label: "Discover", icon: "travel_explore" },
+    { href: "/marketplace/studio", label: "Studio", icon: "campaign" },
+    { href: "/marketplace/my-deals", label: "My Deals", icon: "handshake" },
+    { href: "/marketplace/hire", label: "Creators", icon: "groups" },
 ];
 
 export default function BottomNav() {
@@ -21,6 +30,10 @@ export default function BottomNav() {
     const { publicKey } = useWallet();
     const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
     const [moreOpen, setMoreOpen] = useState(false);
+
+    // Marketplace pages get the marketplace tabs; everything else the exchange tabs.
+    const inMarketplace = pathname?.startsWith("/marketplace") ?? false;
+    const PRIMARY_LINKS = inMarketplace ? MARKETPLACE_PRIMARY : EXCHANGE_PRIMARY;
 
     useEffect(() => {
         setMoreOpen(false);
@@ -39,17 +52,25 @@ export default function BottomNav() {
     }, [creatorMe, router]);
 
     const moreLinks = useMemo(() => {
-        const base: { href?: string; label: string; icon: string; action?: () => void }[] = [
-            { href: "/bundles", label: "Bundles", icon: "inventory_2" },
-            { href: "/whale-watch", label: "Live Feed", icon: "rss_feed" },
-            { href: "/creator", label: "My Creator", icon: "analytics" },
-        ];
+        const base: { href?: string; label: string; icon: string; action?: () => void }[] = [];
 
-        if (!creatorLoading) {
-            if (!creatorMe) {
-                base.push({ href: "/creator-onboarding/step-1", label: "List Yourself", icon: "add_circle" });
-            } else if (creatorMe.offeredPct == null) {
-                base.push({ label: "Continue Application", icon: "edit_note", action: handleContinueOnboarding });
+        if (inMarketplace) {
+            // Marketplace overflow: the desktop MARKET_LINKS not in the primary 4 + switch back.
+            base.push({ href: "/marketplace/brands", label: "Brands", icon: "storefront" });
+            base.push({ href: "/marketplace/leaderboard", label: "Leaderboard", icon: "emoji_events" });
+            base.push({ href: "/creators", label: "Exchange", icon: "swap_horiz" });
+        } else {
+            base.push({ href: "/bundles", label: "Bundles", icon: "inventory_2" });
+            base.push({ href: "/whale-watch", label: "Live Feed", icon: "rss_feed" });
+            base.push({ href: "/creator", label: "My Creator", icon: "analytics" });
+            base.push({ href: "/marketplace", label: "Marketplace", icon: "swap_horiz" });
+
+            if (!creatorLoading) {
+                if (!creatorMe) {
+                    base.push({ href: "/creator-onboarding/step-1", label: "List Yourself", icon: "add_circle" });
+                } else if (creatorMe.offeredPct == null) {
+                    base.push({ label: "Continue Application", icon: "edit_note", action: handleContinueOnboarding });
+                }
             }
         }
 
@@ -58,7 +79,7 @@ export default function BottomNav() {
         }
 
         return base;
-    }, [publicKey, creatorMe, creatorLoading, handleContinueOnboarding]);
+    }, [inMarketplace, publicKey, creatorMe, creatorLoading, handleContinueOnboarding]);
 
     const isMoreActive = moreLinks.some(
         (l) => l.href && (pathname === l.href || pathname?.startsWith(l.href + "/"))
@@ -164,9 +185,12 @@ export default function BottomNav() {
                 <div className="flex items-center h-16">
                     {/* Primary 4 */}
                     {PRIMARY_LINKS.map((link) => {
-                        const isActive =
-                            pathname === link.href ||
-                            (pathname?.startsWith(link.href + "/") ?? false);
+                        // "/marketplace" & "/creators" match exactly so they don't light up
+                        // on every sub-route (same rule as the desktop TopNav).
+                        const exactOnly = link.href === "/marketplace" || link.href === "/creators";
+                        const isActive = exactOnly
+                            ? pathname === link.href
+                            : pathname === link.href || (pathname?.startsWith(link.href + "/") ?? false);
 
                         return (
                             <Link

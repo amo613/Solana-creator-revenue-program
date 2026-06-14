@@ -107,6 +107,8 @@ export interface MktCampaign {
   // detail-only
   applications?: MktApplication[];
   participantRoster?: { handle: string; displayName: string; avatarUrl: string | null; status: string }[];
+  // brand-only off-platform outreach (PendingInvites) — never exposed publicly
+  pendingInvites?: { platform: string; handle: string; status: string; emailed: boolean; contactEmail: string | null; emailSentAt: string | null; createdAt: string; displayName: string | null; avatarUrl: string | null }[];
   mySubmissions?: { taskId: string; status: string; verdict: MktVerdict | null; postUrl: string | null }[];
   deal?: {
     id: string; creatorId: string; handle: string; displayName: string;
@@ -192,8 +194,17 @@ export const createMktCampaign = (c: Record<string, unknown>) =>
 export const fundInit = (campaignId: string) =>
   post<{ campaignIndex: string; campaignPda: string; vaultAta: string; instructions: SerializedIx[]; poolUsdc: string; feeUsdc: string; totalToFundUsdc: string }>(`/api/marketplace/campaigns/${campaignId}/fund-init`);
 
-export const fundConfirm = (campaignId: string, signature: string) =>
-  post<{ ok: boolean; status: string }>(`/api/marketplace/campaigns/${campaignId}/fund-confirm`, { signature });
+export const fundConfirm = (
+  campaignId: string,
+  signature: string,
+  onChain?: { campaignPda: string; campaignIndex: string; vaultAta: string },
+) =>
+  post<{ ok: boolean; status: string }>(`/api/marketplace/campaigns/${campaignId}/fund-confirm`, { signature, ...onChain });
+
+// Brand cancels a funded, not-yet-accepted campaign → admin-signed on-chain refund
+// of the escrow back to the brand (5% fee non-refundable).
+export const cancelRefundCampaign = (campaignId: string) =>
+  post<{ ok: boolean; status: string; refundedUsdc: string; signature: string | null }>(`/api/marketplace/campaigns/${campaignId}/cancel-refund`);
 
 export const inviteCreator = (campaignId: string, body: { handle: string; message?: string; rateUsdc?: string }) =>
   post<{ ok: boolean; applicationId: string }>(`/api/marketplace/campaigns/${campaignId}/invite`, body);
@@ -248,7 +259,7 @@ export const getMktBundle = (groupId: string) =>
 export const resolveDiscoveryEmail = (platform: string, handle: string) =>
   post<{ email: string | null; source: string | null; fromCache: boolean; usedHeadless: boolean }>(`/api/marketplace/discovery/${platform}/${encodeURIComponent(handle)}/resolve-email`);
 
-export const inviteDiscoveryCreator = (platform: string, handle: string, body: { offerUsdc?: string; message?: string }) =>
+export const inviteDiscoveryCreator = (platform: string, handle: string, body: { offerUsdc?: string; message?: string; campaignId?: string }) =>
   post<{ inviteId: string; email: string | null; emailed: boolean; emailSource: string | null; claimUrl: string; selfSend: { x: string; mailto: string | null; copy: string } }>(`/api/marketplace/discovery/${platform}/${encodeURIComponent(handle)}/invite`, body);
 
 export const claimDiscoveryProfile = (platform: string, handle: string) =>

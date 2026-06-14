@@ -20,9 +20,17 @@ export type ResolveResult = {
 };
 
 const CONTACT_PATHS = ["impressum", "kontakt", "contact", "about", "legal"];
+// Bio links often come WITHOUT a scheme (e.g. TikTok returns "kybba.world/tour").
+// Playwright's page.goto() needs an absolute URL with protocol, so normalise here —
+// otherwise the headless render silently fails and the e-mail is never found.
+function normalizeUrl(l: string): string {
+  const t = l.trim();
+  return /^https?:\/\//i.test(t) ? t : `https://${t.replace(/^\/+/, "")}`;
+}
 function withContactPages(links: string[]): string[] {
   const out: string[] = [];
-  for (const l of links) {
+  for (const raw of links) {
+    const l = normalizeUrl(raw);
     out.push(l);
     try { const u = new URL(l); if (u.pathname === "/" || u.pathname === "") for (const p of CONTACT_PATHS) out.push(`${u.origin}/${p}`); } catch { /* ignore */ }
   }

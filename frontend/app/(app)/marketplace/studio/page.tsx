@@ -11,7 +11,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
   getMktMyBrand, upsertMktBrand, uploadBrandLogo, createMktCampaign, fundInit, fundConfirm,
   createMktBundle, bundleFundInit, bundleFundConfirm,
-  getMktHireCreators, signAndSendInstructions, fmtUsdc, toRawUsdc,
+  getMktHireCreators, getMktDiscoverCreators, inviteDiscoveryCreator, signAndSendInstructions, fmtUsdc, toRawUsdc,
   MktBrand, MktCampaign, MktHireCreator,
   RequiredElements, DEAL_PLATFORMS, PLATFORM_METRIC_OPTIONS, PLATFORM_TASK_OPTIONS, PLATFORM_ELEMENT_FIELDS, PLATFORM_MEDIA_OPTIONS,
 } from "@/lib/marketplace";
@@ -254,6 +254,8 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
     tasks: [{ type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "" }] as { type: string; platform: string; param: string; minMetric: string; metricKey: string }[],
     aiGuidelines: "",                        // optional non-binding vision hint (V2)
     invited: [] as string[], inviteMsg: "", openApply: true,
+    // off-platform discovery picks (e.g. MrBeast) → outreach on fund, deal only on claim+accept
+    discoveryInvited: [] as { platform: string; handle: string; displayName?: string }[],
   });
   const set = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
   const setReq = (k: keyof RequiredElements, v: string) => setForm((f) => ({ ...f, req: { ...f.req, [k]: v || undefined } }));
@@ -297,6 +299,19 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
       amountUsdc: toRawUsdc(m.amount),
     }));
 
+  // Off-platform picks: outreach only (PendingInvite + resolve e-mail + Resend mail).
+  // No money moves — the deal materialises only when they claim + accept. A bounced
+  // e-mail must NEVER fail an already-funded campaign, so each call is isolated.
+  const fireDiscoveryOutreach = async (tieCampaignId?: string) => {
+    for (const d of form.discoveryInvited as { platform: string; handle: string }[]) {
+      try {
+        await inviteDiscoveryCreator(d.platform, d.handle, { message: form.inviteMsg || undefined, campaignId: tieCampaignId });
+      } catch (e) {
+        console.warn("[studio] discovery outreach failed for", d.platform, d.handle, e);
+      }
+    }
+  };
+
   const launch = async () => {
     setErrMsg("");
     try {
@@ -321,6 +336,8 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
         setState("confirming");
         await new Promise((r) => setTimeout(r, 2500));
         await bundleFundConfirm(briefGroupId, sig);
+        // bundle = N distinct 1:1 legs; discovery picks have no leg yet → standing offer
+        await fireDiscoveryOutreach();
         setCampaignId(null);
         setState("done");
         return;
@@ -358,7 +375,11 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
 
       setState("confirming");
       await new Promise((r) => setTimeout(r, 2500));
-      await fundConfirm(id, sig);
+      // echo the on-chain identity from fund-init so the backend persists it only after
+      // verifying the tx landed (no DB index reserved on a cancelled signature)
+      await fundConfirm(id, sig, { campaignPda: init.campaignPda, campaignIndex: init.campaignIndex, vaultAta: init.vaultAta });
+      // single campaign → tie discovery invites to it so claim auto-creates the INVITED application
+      await fireDiscoveryOutreach(id);
       setState("done");
     } catch (e: any) {
       setErrMsg(e.message); setState("error");
@@ -619,7 +640,9 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                   <div style={{ width: 64, height: 64, borderRadius: 999, margin: "0 auto", background: "var(--up-soft)", border: "1px solid var(--up)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--up)" }}><span style={{ transform: "scale(2)" }}><Icon.check /></span></div>
                   <div style={{ fontSize: 22, fontWeight: 600, marginTop: 18 }}>Campaign is live</div>
                   <div style={{ fontSize: 13.5, color: "var(--ink-2)", marginTop: 8, maxWidth: 380, margin: "8px auto 0", lineHeight: 1.5 }}>
-                    ${total.toLocaleString()} USDC locked in escrow. {form.invited.length > 0 ? `${form.invited.length} invite(s) sent.` : "Creators can now apply."}
+                    ${total.toLocaleString()} USDC locked in escrow. {(form.invited.length + form.discoveryInvited.length) > 0
+                      ? `${form.invited.length + form.discoveryInvited.length} invite(s) sent${form.discoveryInvited.length > 0 ? ` (${form.discoveryInvited.length} via e-mail to off-platform creators)` : ""}.`
+                      : "Creators can now apply."}
                   </div>
                   <div style={{ marginTop: 22 }}>
                     <button onClick={() => router.push(campaignId ? `/marketplace/campaigns/${campaignId}` : "/marketplace")} className="btn btn-primary" style={{ padding: "10px 20px" }}>View in Marketplace</button>
@@ -668,8 +691,11 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
           <div style={{ fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 12 }}>Campaign Summary</div>
           <ModeBadge mode={mode} size="sm" />
           <div style={{ fontSize: 15, fontWeight: 500, color: form.title ? "var(--ink-0)" : "var(--ink-4)", lineHeight: 1.3, marginTop: 12 }}>{form.title || "Untitled campaign"}</div>
-          {form.invited.length > 0 && (
-            <div style={{ fontSize: 11, color: "var(--info)", fontFamily: "var(--font-mono)", marginTop: 10 }}>{form.invited.length} creator{form.invited.length > 1 ? "s" : ""} will be invited on launch</div>
+          {(form.invited.length + form.discoveryInvited.length) > 0 && (
+            <div style={{ fontSize: 11, color: "var(--info)", fontFamily: "var(--font-mono)", marginTop: 10 }}>
+              {form.invited.length + form.discoveryInvited.length} creator{(form.invited.length + form.discoveryInvited.length) > 1 ? "s" : ""} will be invited on launch
+              {form.discoveryInvited.length > 0 ? ` · ${form.discoveryInvited.length} off-platform (e-mail)` : ""}
+            </div>
           )}
           <div style={{ display: "grid", gap: 8, marginTop: 16, padding: 13, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span style={{ color: "var(--ink-2)" }}>{isQuest ? "Prize pool" : "Milestone total"}</span><span className="mono tabular">${subtotal.toLocaleString()}</span></div>
@@ -684,40 +710,63 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
 }
 
 // Step 3 — invite creators from the platform roster (search + personal message)
+type DiscoverRow = Awaited<ReturnType<typeof getMktDiscoverCreators>>[number];
+
 function StepCreators({ form, set, isQuest }: { form: any; set: (k: string, v: unknown) => void; isQuest: boolean }) {
   const [q, setQ] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const [roster, setRoster] = React.useState<MktHireCreator[]>([]);
+  const [discover, setDiscover] = React.useState<DiscoverRow[]>([]);
   React.useEffect(() => {
     const t = setTimeout(() => getMktHireCreators({ q: q || undefined }).then(setRoster).catch(() => {}), 250);
     return () => clearTimeout(t);
   }, [q]);
+  // off-platform pool: fetched once, filtered client-side (no q param on that endpoint)
+  React.useEffect(() => { getMktDiscoverCreators().then(setDiscover).catch(() => {}); }, []);
+
+  const discInvited: { platform: string; handle: string; displayName?: string }[] = form.discoveryInvited;
+  const isDiscPicked = (d: { platform: string; handle: string }) =>
+    discInvited.some((x) => x.platform === d.platform && x.handle === d.handle);
+
   const matches = roster.filter((x) => !form.invited.includes(x.handle));
+  // discovery matches only when the user is actually searching (avoid dumping the whole pool)
+  const ql = q.trim().toLowerCase();
+  const discMatches = ql.length < 2 ? [] : discover.filter((d) => {
+    if (isDiscPicked(d)) return false;
+    const hay = `${d.handle} ${d.displayName ?? ""} ${d.category ?? ""}`.toLowerCase();
+    return hay.includes(ql);
+  }).slice(0, 12);
+
   const inp: React.CSSProperties = { width: "100%", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "10px 12px", color: "var(--ink-0)", fontSize: 13.5, outline: "none" };
+  const hasInvites = form.invited.length > 0 || discInvited.length > 0;
 
   return (
     <div>
       <div style={{ fontSize: 18, fontWeight: 500, marginBottom: 6 }}>Invite creators</div>
       <div style={{ fontSize: 13, color: "var(--ink-2)", lineHeight: 1.5, marginBottom: 18 }}>
         {isQuest ? "Optional — quests are open to everyone who qualifies, but you can personally invite creators. They get notified the moment the quest goes live."
-          : "Optional — invite specific creators. They get notified and accept or decline; you can also leave it open for applications."}
+          : "Optional — invite creators on Klout, or reach out to creators who aren’t here yet (we e-mail them an offer to claim their profile)."}
       </div>
 
       <div style={{ position: "relative" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--bg-2)", border: `1px solid ${open ? "var(--lime)" : "var(--line-1)"}`, borderRadius: 8, padding: "10px 13px" }}>
           <Icon.search />
           <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
-            placeholder="Search creators on Klout — name, handle, category…"
+            placeholder="Search creators — name, handle, category (on & off Klout)…"
             style={{ flex: 1, background: "transparent", border: "none", outline: "none", color: "var(--ink-0)", fontSize: 13.5 }} />
           <span style={{ fontSize: 10.5, color: "var(--ink-4)", fontFamily: "var(--font-mono)" }}>{roster.length} on platform</span>
         </div>
         {open && (
           <>
             <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 50 }} />
-            <div className="panel" style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 6px)", zIndex: 60, maxHeight: 264, overflowY: "auto", boxShadow: "0 18px 50px rgba(0,0,0,0.55)" }}>
-              {matches.length === 0 && <div style={{ padding: "18px 16px", fontSize: 12.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textAlign: "center" }}>No creators match “{q}”</div>}
-              {matches.slice(0, 20).map((cr) => (
-                <a key={cr.handle} onClick={() => { set("invited", [...form.invited, cr.handle]); setQ(""); }}
+            <div className="panel" style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 6px)", zIndex: 60, maxHeight: 300, overflowY: "auto", boxShadow: "0 18px 50px rgba(0,0,0,0.55)" }}>
+              {matches.length === 0 && discMatches.length === 0 && (
+                <div style={{ padding: "18px 16px", fontSize: 12.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textAlign: "center" }}>
+                  {ql.length < 2 ? "Type to search creators…" : `No creators match “${q}”`}
+                </div>
+              )}
+              {matches.slice(0, 12).map((cr) => (
+                <a key={`on-${cr.handle}`} onClick={() => { set("invited", [...form.invited, cr.handle]); setQ(""); setOpen(false); }}
                   style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid var(--line-1)" }}
                   onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-2)")}
                   onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
@@ -735,18 +784,52 @@ function StepCreators({ form, set, isQuest }: { form: any; set: (k: string, v: u
                   <span style={{ color: "var(--lime)", fontSize: 14, fontWeight: 600 }}>+</span>
                 </a>
               ))}
+              {discMatches.length > 0 && (
+                <div style={{ padding: "7px 14px 5px", fontSize: 9.5, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--ink-4)", fontFamily: "var(--font-mono)", background: "var(--bg-2)", borderBottom: "1px solid var(--line-1)" }}>
+                  Not on Klout yet — we’ll e-mail an offer
+                </div>
+              )}
+              {discMatches.map((d) => (
+                <a key={`off-${d.platform}-${d.handle}`}
+                  onClick={() => { set("discoveryInvited", [...discInvited, { platform: d.platform, handle: d.handle, displayName: d.displayName ?? undefined }]); setQ(""); setOpen(false); }}
+                  style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid var(--line-1)" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-2)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
+                  <div className="avatar" style={{ width: 30, height: 30, fontSize: 13 }}>
+                    {d.avatarUrl ? <img src={d.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (d.displayName ?? d.handle)[0]}
+                  </div>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>{d.displayName ?? d.handle}</span>
+                      <span className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>@{d.handle}</span>
+                    </span>
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 2 }}>{d.platform}{d.category ? ` · ${d.category}` : ""}{d.followers ? ` · ${d.followers} followers` : ""}</span>
+                  </span>
+                  {d.score != null && <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", padding: "2px 7px", borderRadius: 3, background: "var(--bg-2)", color: "var(--ink-2)", border: "1px solid var(--line-2)" }}>score {d.score}</span>}
+                  <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", padding: "2px 7px", borderRadius: 3, background: "var(--bg-2)", color: "var(--info)", border: "1px solid var(--line-2)" }}>invite</span>
+                </a>
+              ))}
             </div>
           </>
         )}
       </div>
 
-      {form.invited.length > 0 ? (
+      {hasInvites ? (
         <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
           {form.invited.map((h: string) => (
             <div key={h} style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 13px", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>${h}</span>
-              <span style={{ flex: 1, fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>will be notified on launch</span>
+              <span style={{ flex: 1, fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>on Klout · notified on launch</span>
               <button onClick={() => set("invited", form.invited.filter((x: string) => x !== h))}
+                style={{ width: 28, height: 28, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-1)", color: "var(--ink-3)", cursor: "pointer" }}>✕</button>
+            </div>
+          ))}
+          {discInvited.map((d) => (
+            <div key={`${d.platform}-${d.handle}`} style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 13px", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{d.displayName ?? `@${d.handle}`}</span>
+              <span style={{ fontSize: 9.5, fontFamily: "var(--font-mono)", padding: "1px 6px", borderRadius: 3, background: "var(--bg-1)", color: "var(--info)", border: "1px solid var(--line-2)" }}>{d.platform} · off-platform</span>
+              <span style={{ flex: 1, fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>we’ll e-mail an offer to claim · deal on accept</span>
+              <button onClick={() => set("discoveryInvited", discInvited.filter((x) => !(x.platform === d.platform && x.handle === d.handle)))}
                 style={{ width: 28, height: 28, borderRadius: 6, border: "1px solid var(--line-1)", background: "var(--bg-1)", color: "var(--ink-3)", cursor: "pointer" }}>✕</button>
             </div>
           ))}

@@ -12,6 +12,17 @@ import { DiscoveryContactModal } from "@/components/marketplace/DiscoveryContact
 
 type Profile = Awaited<ReturnType<typeof getDiscoverProfile>>;
 
+// Valuations run into the billions — show a compact suffix (e.g. $1.61B) so the
+// number is readable instead of "$1,614,444,505".
+function compactUsd(v: string | number): string {
+  const n = Number(v);
+  if (!isFinite(n)) return "—";
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toLocaleString()}`;
+}
+
 export default function DiscoverProfilePage() {
   const params = useParams<{ platform: string; handle: string }>();
   const platform = String(params.platform || "").toUpperCase();
@@ -20,7 +31,13 @@ export default function DiscoverProfilePage() {
   const [err, setErr] = React.useState<string | null>(null);
   const [contact, setContact] = React.useState(false);
 
-  React.useEffect(() => { getDiscoverProfile(platform, handle).then(setP).catch((e) => setErr(e.message)); }, [platform, handle]);
+  React.useEffect(() => {
+    let alive = true;
+    getDiscoverProfile(platform, handle)
+      .then((d) => { if (alive) setP(d); })
+      .catch((e) => { if (alive) setErr(e.message); });
+    return () => { alive = false; };
+  }, [platform, handle]);
 
   if (err) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{err}</div>;
   if (!p) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>loading…</div>;
@@ -59,7 +76,7 @@ export default function DiscoverProfilePage() {
               </div>
             )}
             <button onClick={() => setContact(true)} className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }} disabled={p.claimed}>
-              {p.claimed ? "Already on platform" : "Kontaktieren / Invite"}
+              {p.claimed ? "Already on platform" : "Contact / Invite"}
             </button>
           </div>
         </div>
@@ -67,7 +84,7 @@ export default function DiscoverProfilePage() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, max-content)", marginTop: 22, background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: 8, width: "fit-content" }}>
           {[
             { k: "Followers", v: p.followers ? Number(p.followers).toLocaleString() : "—" },
-            { k: "Est. valuation", v: p.valuationUsd ? `$${(Number(p.valuationUsd) / 1e6).toLocaleString()}` : "—" },
+            { k: "Est. valuation", v: p.valuationUsd ? compactUsd(p.valuationUsd) : "—" },
             { k: "Looked up", v: `${p.lookupCount}×` },
           ].map((st, i, arr) => (
             <div key={i} style={{ padding: "12px 22px", borderRight: i < arr.length - 1 ? "1px solid var(--line-1)" : "none" }}>
@@ -93,7 +110,7 @@ export default function DiscoverProfilePage() {
           </div>
         )}
         <p style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 18, maxWidth: 560, lineHeight: 1.5 }}>
-          Not on Klout yet. Hit <strong>Kontaktieren</strong> — we resolve their public business e-mail and reach out with your offer; once they claim their profile (OAuth-verified), your invite becomes a real deal.
+          Not on Klout yet. Hit <strong>Contact</strong> — we resolve their public business e-mail and reach out with your offer; once they claim their profile (OAuth-verified), your invite becomes a real deal.
         </p>
       </section>
 

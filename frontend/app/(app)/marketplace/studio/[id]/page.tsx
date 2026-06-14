@@ -9,7 +9,7 @@ import { useParams } from "next/navigation";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
   getMktCampaign, getMktCampaignEvents, acceptApplication, rejectApplication,
-  reclaimInit, signAndSendInstructions, fmtUsdc, MktCampaign, MktEscrowEvent,
+  reclaimInit, cancelRefundCampaign, signAndSendInstructions, fmtUsdc, MktCampaign, MktEscrowEvent,
 } from "@/lib/marketplace";
 import { MPanel, MStatus, ModeBadge, Bar, Addr, VerdictView, ReleaseHold, Icon } from "@/components/marketplace/ui";
 
@@ -49,7 +49,27 @@ export default function ManageCampaignPage() {
               <div style={{ display: "flex", alignItems: "center", gap: 9 }}><ModeBadge mode={c.mode} /><MStatus status={c.status} /></div>
               <h1 style={{ fontSize: 24, fontWeight: 500, letterSpacing: "-0.02em", margin: "8px 0 0" }}>{c.title}</h1>
             </div>
-            <Link href={`/marketplace/campaigns/${c.id}`} className="btn btn-ghost" style={{ padding: "8px 13px", fontSize: 12.5 }}>View public page <Icon.ext /></Link>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Link href={`/marketplace/campaigns/${c.id}`} className="btn btn-ghost" style={{ padding: "8px 13px", fontSize: 12.5 }}>View public page <Icon.ext /></Link>
+              {/* Cancel & refund ONLY before any creator accepts (FUNDED, no deal). Once a
+                  deal is open, money moves via milestones/disputes/deadline, not here. */}
+              {c.status === "FUNDED" && !c.deal && (
+                <button
+                  disabled={busy === "refund"}
+                  className="btn btn-ghost"
+                  style={{ padding: "8px 13px", fontSize: 12.5, borderColor: "rgba(255,90,106,0.35)", color: "var(--down)" }}
+                  onClick={async () => {
+                    if (!window.confirm(`Cancel this campaign and refund the ${fmtUsdc(c.budgetUsdc)} escrow to your wallet?\n\nThe 5% platform fee is non-refundable. Any open invites expire.`)) return;
+                    setBusy("refund"); setErr("");
+                    try { await cancelRefundCampaign(c.id); reload(); }
+                    catch (e: any) { setErr(e.message); }
+                    finally { setBusy(null); }
+                  }}
+                >
+                  {busy === "refund" ? "Refunding…" : "Cancel & refund"}
+                </button>
+              )}
+            </div>
           </div>
           <div style={{ marginTop: 18, marginBottom: -1, display: "flex", gap: 2 }}>
             {([
@@ -129,10 +149,50 @@ export default function ManageCampaignPage() {
                   </div>
                 </div>
               ))}
-              {(c.applications ?? []).length === 0 && (
+              {(c.applications ?? []).length === 0 && (c.pendingInvites ?? []).length === 0 && (
                 <div style={{ background: "var(--bg-1)", padding: 24, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 12.5 }}>No applications yet.</div>
               )}
             </div>
+
+            {/* Off-platform outreach (PendingInvites) — visible ONLY to you, never public.
+                Shows whether the invite e-mail actually went out. */}
+            {(c.pendingInvites ?? []).length > 0 && (
+              <div style={{ borderTop: "1px solid var(--line-1)" }}>
+                <div style={{ padding: "10px 16px", fontSize: 10, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--ink-4)", fontFamily: "var(--font-mono)", background: "var(--bg-2)" }}>
+                  Off-platform outreach · private to you
+                </div>
+                <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+                  {c.pendingInvites!.map((pi, i) => {
+                    const claimed = pi.status === "CLAIMED";
+                    const expired = pi.status === "EXPIRED";
+                    const label = claimed ? "Profile claimed"
+                      : expired ? "Invite expired"
+                      : pi.emailed ? `E-mail sent${pi.contactEmail ? ` · ${pi.contactEmail}` : ""}`
+                      : "No public e-mail found — reach out via the provided links";
+                    const color = claimed ? "var(--up)" : pi.emailed ? "var(--info)" : "var(--warn)";
+                    const bg = claimed ? "var(--up-soft)" : pi.emailed ? "rgba(96,165,250,0.12)" : "rgba(245,179,66,0.12)";
+                    return (
+                      <div key={i} style={{ background: "var(--bg-1)", padding: "11px 16px", display: "flex", alignItems: "center", gap: 12 }}>
+                        <div className="avatar" style={{ width: 32, height: 32, fontSize: 13 }}>
+                          {pi.avatarUrl ? <img src={pi.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (pi.displayName ?? pi.handle)[0]}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600 }}>{pi.displayName ?? `@${pi.handle}`}</div>
+                          <div className="mono" style={{ fontSize: 11, color: "var(--ink-3)" }}>{pi.platform} · @{pi.handle}</div>
+                        </div>
+                        <span style={{ fontSize: 10.5, fontFamily: "var(--font-mono)", padding: "3px 9px", borderRadius: 4, background: bg, color, border: "1px solid var(--line-2)", whiteSpace: "nowrap", maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {pi.emailed ? "✉️ " : ""}{label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div style={{ padding: "9px 16px", fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
+                  These creators aren’t on Klout yet. Once they claim their profile, the invite becomes a real application here.
+                </div>
+              </div>
+            )}
+
             {c.status === "FUNDED" && !c.deal && (
               <div style={{ padding: "11px 16px", borderTop: "1px solid var(--line-1)", fontSize: 11.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
                 Accepting one opens the deal on-chain — all other applications/invites auto-expire. No accepted deal by the deadline → the pool auto-refunds (5% fee non-refundable).

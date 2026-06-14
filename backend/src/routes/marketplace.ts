@@ -15,6 +15,7 @@ import {
   fetchCampaignOnChain,
   openDealOnChain,
   resolveDisputeOnChain,
+  refundOnChain,
   campaignPda as deriveCampaignPda,
 } from "../services/escrowService";
 import { randomUUID } from "crypto";
@@ -217,6 +218,24 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       participantRoster = parts.map((p) => ({ handle: p.creator.handle, displayName: p.creator.displayName, avatarUrl: p.creator.avatarUrl, status: p.status }));
     }
 
+    // brand-only: off-platform outreach (PendingInvites) so the brand sees WHO it
+    // invited and whether the e-mail actually went out. Never exposed publicly —
+    // who got invited stays private until a deal is live (user directive).
+    let pendingInvites: any[] | undefined;
+    if (isBrandOwner) {
+      const pis = await prisma.pendingInvite.findMany({
+        where: { campaignId: c.id },
+        include: { discovery: { select: { displayName: true, avatarUrl: true } } },
+        orderBy: { createdAt: "asc" },
+      });
+      pendingInvites = pis.map((pi) => ({
+        platform: pi.platform, handle: pi.handle, status: pi.status,
+        emailed: pi.status === "EMAILED", contactEmail: pi.contactEmail,
+        emailSentAt: pi.emailSentAt, createdAt: pi.createdAt,
+        displayName: pi.discovery?.displayName ?? null, avatarUrl: pi.discovery?.avatarUrl ?? null,
+      }));
+    }
+
     // the viewing creator's own quest task submissions (verdict + status) — P7
     let mySubmissions: any[] | undefined;
     if (c.mode === "QUEST" && me) {
@@ -234,6 +253,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         : null,
       participants: c._count.participations,
       participantRoster,
+      pendingInvites,
       mySubmissions,
       claimedWinners: c.winners.filter((w) => w.claimed).length,
       escrowOnChain: onChain
@@ -376,7 +396,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
   // Invite a discovery creator: resolve e-mail → PendingInvite (+ Resend mail if found),
   // else return ready-to-send deep links the BRAND sends itself (zero ToS risk).
-  app.post<{ Params: { platform: string; handle: string }; Body: { offerUsdc?: string; message?: string } }>(
+  app.post<{ Params: { platform: string; handle: string }; Body: { offerUsdc?: string; message?: string; campaignId?: string } }>(
     "/discovery/:platform/:handle/invite",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
@@ -386,6 +406,15 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       const platform = request.params.platform.toUpperCase() as any;
       const handle = request.params.handle;
       const b = request.body ?? {};
+
+      // optional: tie the invite to one of the brand's own funded campaigns, so on claim
+      // it converts straight into an INVITED application on that campaign (wizard path).
+      let campaignId: string | null = null;
+      if (b.campaignId) {
+        const camp = await prisma.campaign.findUnique({ where: { id: b.campaignId }, select: { id: true, brandId: true } });
+        if (!camp || camp.brandId !== brand.id) return reply.code(403).send({ error: "Not your campaign" });
+        campaignId = camp.id;
+      }
 
       // ensure a DiscoveryCreator row exists (lookups create it; create a stub if not)
       let disc = await prisma.discoveryCreator.findUnique({ where: { platform_handle: { platform, handle } } });
@@ -397,7 +426,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
       const invite = await prisma.pendingInvite.create({
         data: {
-          brandId: brand.id, discoveryId: disc.id, platform, handle,
+          brandId: brand.id, discoveryId: disc.id, platform, handle, campaignId,
           offerUsdc: b.offerUsdc ? BigInt(b.offerUsdc) : null, message: b.message ?? null,
           contactEmail: resolved.email, status: resolved.email ? "EMAILED" : "PENDING",
           emailSentAt: resolved.email ? new Date() : null,
@@ -742,19 +771,21 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     if (!c) return reply.code(404).send({ error: "Campaign not found" });
     if (c.brand.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your campaign" });
     if (c.status !== "DRAFT") return reply.code(400).send({ error: "Campaign already funded" });
+    // Build the create_campaign instructions for the wallet to sign. We do NOT persist
+    // the index/PDA here: the on-chain brand_state counter only advances on a SUCCESSFUL
+    // create_campaign, so reserving the index in the DB before the tx lands means any
+    // cancelled/failed signature permanently blocks the next funding (unique
+    // (brandId,campaignIndex) collision). Instead the client echoes these back to
+    // fund-confirm, which verifies them on-chain before persisting.
     const built = await buildCreateCampaignInstructions({
       brandWallet: req.wallet!, mode: c.mode as "DEAL" | "QUEST", totalAmount: c.budgetUsdc,
-    });
-    await prisma.campaign.update({
-      where: { id: c.id },
-      data: { campaignIndex: BigInt(built.campaignIndex), escrowCampaignPda: built.campaignPda, vaultAta: built.vaultAta },
     });
     const fee = (c.budgetUsdc * BigInt(FEE_BPS)) / 10000n;
     return { ...built, poolUsdc: s(c.budgetUsdc), feeUsdc: fee.toString(), totalToFundUsdc: (c.budgetUsdc + fee).toString() };
   });
 
   // Funding step 2: confirm the signed tx → verify on-chain → FUNDED + send invites
-  app.post<{ Params: { id: string }; Body: { signature: string } }>(
+  app.post<{ Params: { id: string }; Body: { signature: string; campaignPda?: string; campaignIndex?: string; vaultAta?: string } }>(
     "/campaigns/:id/fund-confirm",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
@@ -762,18 +793,35 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       const c = await prisma.campaign.findUnique({ where: { id: request.params.id }, include: { brand: true, applications: { include: { creator: true } } } });
       if (!c) return reply.code(404).send({ error: "Campaign not found" });
       if (c.brand.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your campaign" });
-      if (!c.escrowCampaignPda) return reply.code(400).send({ error: "Run fund-init first" });
 
-      const onChain = await fetchCampaignOnChain(c.escrowCampaignPda);
+      // The PDA/index/vault come from fund-init (echoed by the client). They are NOT trusted
+      // blindly — we fetch the on-chain campaign at that PDA and require it to belong to THIS
+      // brand with the exact budget, which is impossible to forge. Fall back to a persisted
+      // value if present (legacy campaigns funded before this change).
+      const pda = request.body?.campaignPda ?? c.escrowCampaignPda;
+      if (!pda) return reply.code(400).send({ error: "campaignPda required (run fund-init first)" });
+
+      const onChain = await fetchCampaignOnChain(pda);
       if (!onChain) return reply.code(400).send({ error: "Campaign not found on-chain yet — tx not confirmed" });
-      if (onChain.totalAmount !== c.budgetUsdc) {
-        return reply.code(400).send({ error: "On-chain amount mismatch" });
-      }
+      if (onChain.brand !== c.brand.walletAddress) return reply.code(400).send({ error: "On-chain brand mismatch" });
+      if (onChain.totalAmount !== c.budgetUsdc) return reply.code(400).send({ error: "On-chain amount mismatch" });
 
-      await prisma.campaign.update({
-        where: { id: c.id },
-        data: { status: "FUNDED", startAt: new Date(), fundTx: request.body?.signature ?? null },
-      });
+      // Persist the now-confirmed on-chain identity (index/PDA/vault) atomically with FUNDED.
+      // onChain.index is the source of truth; the unique (brandId,campaignIndex) constraint
+      // still guards against a stale row holding the same index — surface that cleanly.
+      try {
+        await prisma.campaign.update({
+          where: { id: c.id },
+          data: {
+            status: "FUNDED", startAt: new Date(), fundTx: request.body?.signature ?? null,
+            campaignIndex: onChain.index, escrowCampaignPda: pda,
+            vaultAta: request.body?.vaultAta ?? onChain.vault ?? c.vaultAta,
+          },
+        });
+      } catch (e: any) {
+        if (e?.code === "P2002") return reply.code(409).send({ error: "This campaign index is already taken on-chain — refresh and try again" });
+        throw e;
+      }
       if (request.body?.signature) await indexEscrowTransaction(request.body.signature).catch(() => 0);
 
       // notify invited creators now (launch moment, §5.1)
@@ -793,6 +841,38 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       return { ok: true, status: "FUNDED" };
     }
   );
+
+  // Brand-initiated cancel & refund — ONLY before any creator has accepted.
+  // Gate: campaign is FUNDED (not yet ACTIVE) and NO deal exists → released==0 on
+  // chain → the full escrow returns. Once a deal is open, money moves only via
+  // milestones / disputes / the deadline no-show path (campaignMonitorJob). The
+  // on-chain refund is admin-signed (brand can't self-call), so the backend signs
+  // on the brand's behalf. The 5% fee already went to treasury and is NOT refunded.
+  app.post<{ Params: { id: string } }>("/campaigns/:id/cancel-refund", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const c = await prisma.campaign.findUnique({ where: { id: request.params.id }, include: { brand: true, deal: true } });
+    if (!c) return reply.code(404).send({ error: "Campaign not found" });
+    if (c.brand.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your campaign" });
+    if (c.status !== "FUNDED") return reply.code(400).send({ error: "Only a funded, not-yet-active campaign can be cancelled here" });
+    if (c.deal) return reply.code(400).send({ error: "A creator already accepted — refund runs via the deal/dispute/deadline flow, not here" });
+    if (!c.escrowCampaignPda) return reply.code(400).send({ error: "Campaign was never funded on-chain" });
+
+    // chain is the source of truth for what is still refundable (total − released)
+    const onChain = await fetchCampaignOnChain(c.escrowCampaignPda);
+    if (!onChain) return reply.code(400).send({ error: "Campaign not found on-chain" });
+    const unreleased = onChain.totalAmount - onChain.releasedAmount;
+    if (unreleased <= 0n) return reply.code(400).send({ error: "Nothing left to refund" });
+
+    const res = await refundOnChain({ campaignPda: c.escrowCampaignPda, brandWallet: c.brand.walletAddress, amount: unreleased });
+    if (res.sig) await indexEscrowTransaction(res.sig).catch(() => 0);
+
+    await prisma.campaign.update({ where: { id: c.id }, data: { status: "REFUNDED" } });
+    // any standing invites/applications/outreach are now void
+    await prisma.application.updateMany({ where: { campaignId: c.id, status: { in: ["SUBMITTED", "INVITED"] } }, data: { status: "EXPIRED" } });
+    await prisma.pendingInvite.updateMany({ where: { campaignId: c.id, status: { in: ["PENDING", "EMAILED"] } }, data: { status: "EXPIRED" } });
+
+    return { ok: true, status: "REFUNDED", refundedUsdc: unreleased.toString(), signature: res.sig };
+  });
 
   // ═══ MULTI-CREATOR BUNDLE (§22.1) — N 1:1 DEAL campaigns under one brief ═════
   // Create N DRAFT DEAL campaigns sharing a briefGroupId, each invited to one creator.

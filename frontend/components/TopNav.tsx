@@ -132,18 +132,17 @@ export default function TopNav() {
         />
       </Link>
 
-      {/* World switch — Exchange ⇄ Marketplace, always visible in both worlds (flag-gated) */}
-      {process.env.NEXT_PUBLIC_MARKETPLACE_ENABLED === "true" && (
-        <Link
-          href={inMarketplace ? "/creators" : "/marketplace"}
-          className="flex-shrink-0 mr-3 sm:mr-5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-semibold transition-all"
-          style={{ background: "rgba(210,255,58,0.10)", border: "1px solid rgba(210,255,58,0.30)", color: "var(--lime)", whiteSpace: "nowrap" }}
-          title={inMarketplace ? "Zurück zur Börse" : "Zum Marketplace"}
-        >
-          <span style={{ fontSize: 13 }}>⇄</span>
-          {inMarketplace ? "Exchange" : "Marketplace"}
-        </Link>
-      )}
+      {/* World switch — Exchange ⇄ Marketplace, ALWAYS visible (pathname-driven, no
+          build-time env gate — same as the nav link-swap that already works) */}
+      <Link
+        href={inMarketplace ? "/creators" : "/marketplace"}
+        className="flex-shrink-0 mr-3 sm:mr-5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-semibold transition-all"
+        style={{ background: "rgba(210,255,58,0.10)", border: "1px solid rgba(210,255,58,0.30)", color: "var(--lime)", whiteSpace: "nowrap" }}
+        title={inMarketplace ? "Back to the Exchange" : "Go to the Marketplace"}
+      >
+        <span style={{ fontSize: 13 }}>⇄</span>
+        {inMarketplace ? "Exchange" : "Marketplace"}
+      </Link>
 
       {/* Desktop nav links */}
       <nav className="hidden md:flex items-center gap-1 mr-4">
@@ -212,7 +211,9 @@ export default function TopNav() {
                   </Link>
                 </>
               )}
-              {publicKey && (
+              {/* Settings: reachable in BOTH worlds + for Privy-only sessions (no
+                  wallet-adapter publicKey) — same auth signal as the Logout button. */}
+              {(privyAuthed || publicKey) && (
                 <Link
                   href="/settings"
                   onClick={() => setMoreOpen(false)}
@@ -358,19 +359,24 @@ export default function TopNav() {
                 </Link>
               );
             })}
-            {/* Whale Watch + Bundles */}
+            {/* Whale Watch + Bundles are exchange-only (hidden in marketplace, same as desktop);
+                Settings stays reachable in BOTH worlds + for Privy-only sessions. */}
             <div className="border-t border-white/[0.05] pt-1.5 mt-1.5">
-              <Link href="/whale-watch" onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-[14px] font-medium text-white/50 hover:text-white hover:bg-white/5 transition-all">
-                <span className="w-1.5 h-1.5 rounded-full flex-shrink-0 animate-pulse" style={{ background: "#3ddc97" }} />
-                Whale Watch
-              </Link>
-              <Link href="/bundles" onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-[14px] font-medium text-white/50 hover:text-white hover:bg-white/5 transition-all">
-                <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--lime)" }}>package_2</span>
-                Bundles
-              </Link>
-              {publicKey && (
+              {!inMarketplace && (
+                <>
+                  <Link href="/whale-watch" onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-[14px] font-medium text-white/50 hover:text-white hover:bg-white/5 transition-all">
+                    <span className="w-1.5 h-1.5 rounded-full flex-shrink-0 animate-pulse" style={{ background: "#3ddc97" }} />
+                    Whale Watch
+                  </Link>
+                  <Link href="/bundles" onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-[14px] font-medium text-white/50 hover:text-white hover:bg-white/5 transition-all">
+                    <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--lime)" }}>package_2</span>
+                    Bundles
+                  </Link>
+                </>
+              )}
+              {(privyAuthed || publicKey) && (
                 <Link href="/settings" onClick={() => setMobileOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-[14px] font-medium text-white/50 hover:text-white hover:bg-white/5 transition-all">
                   <span className="material-symbols-outlined text-[14px] flex-shrink-0" style={{ color: "var(--ink-2)" }}>settings</span>
