@@ -35,6 +35,17 @@ const INVESTOR_EVENTS: { event: NotificationEvent; label: string; description: s
   { event: "PORTFOLIO_MOVE",       label: "Portfolio Moves",       description: "Bigger 24h moves in your portfolio" },
 ];
 
+// Marketplace — relevant to brands AND creators who use deals/quests (shown to everyone).
+const MARKETPLACE_EVENTS: { event: NotificationEvent; label: string; description: string }[] = [
+  { event: "MARKET_INVITE",             label: "Brand Invite",        description: "When a brand invites you to a deal" },
+  { event: "MARKET_APPLICATION",        label: "Deal Application",    description: "When a creator applies to your campaign" },
+  { event: "MARKET_DEAL_OPENED",        label: "Deal Opened",         description: "When a deal escrow is funded and active" },
+  { event: "MARKET_MILESTONE_HOLD",     label: "Milestone Submitted", description: "When a milestone enters its release window" },
+  { event: "MARKET_MILESTONE_RELEASED", label: "Milestone Released",  description: "When escrow pays out for a milestone" },
+  { event: "MARKET_QUEST_CLAIMABLE",    label: "Quest Reward",        description: "When a quest reward becomes claimable" },
+  { event: "MARKET_DISPUTE",            label: "Dispute",             description: "When a deal or milestone is disputed" },
+];
+
 // Mirrors backend notificationService.DEFAULT_PREFS — keep in sync.
 const DEFAULT_PREFS: Record<NotificationEvent, Record<NotifChannel, boolean>> = {
   CREATOR_REVENUE_VERIFIED: { email: true,  telegram: true,  inapp: true },
@@ -51,6 +62,13 @@ const DEFAULT_PREFS: Record<NotificationEvent, Record<NotifChannel, boolean>> = 
   HELD_CREATOR_LISTED:      { email: false, telegram: false, inapp: true },
   HELD_CREATOR_DEFAULT:     { email: false, telegram: false, inapp: true },
   PORTFOLIO_MOVE:           { email: false, telegram: false, inapp: true },
+  MARKET_INVITE:             { email: true, telegram: true, inapp: true },
+  MARKET_APPLICATION:        { email: true, telegram: true, inapp: true },
+  MARKET_DEAL_OPENED:        { email: true, telegram: true, inapp: true },
+  MARKET_MILESTONE_HOLD:     { email: true, telegram: true, inapp: true },
+  MARKET_MILESTONE_RELEASED: { email: true, telegram: true, inapp: true },
+  MARKET_QUEST_CLAIMABLE:    { email: true, telegram: true, inapp: true },
+  MARKET_DISPUTE:            { email: true, telegram: true, inapp: true },
 };
 
 const labelStyle: React.CSSProperties = {
@@ -362,6 +380,16 @@ function PreferencesSection({
       <PrefsGroup
         title="Investor events"
         rows={INVESTOR_EVENTS}
+        channels={visibleChannels}
+        resolved={resolved}
+        updatePref={updatePref}
+        telegramLinked={!!contact?.telegramLinked}
+        emailVerified={!!contact?.emailVerified}
+      />
+      <div style={{ height: 24 }} />
+      <PrefsGroup
+        title="Marketplace events"
+        rows={MARKETPLACE_EVENTS}
         channels={visibleChannels}
         resolved={resolved}
         updatePref={updatePref}

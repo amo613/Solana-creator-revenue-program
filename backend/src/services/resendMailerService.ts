@@ -351,7 +351,51 @@ const ipoPageUrl = (handle: string) => `${FRONTEND_URL}/ipo/${encodeURIComponent
 const dividendPageUrl = (handle: string) => `${FRONTEND_URL}/creators/${encodeURIComponent(handle)}/dividends`;
 const portfolioUrl = () => `${FRONTEND_URL}/portfolio`;
 
-interface RenderedEmail { subject: string; html: string; preheader: string; }
+interface RenderedEmail {
+    subject: string;
+    preheader: string;
+    badge: string;   // may carry a leading dot <span> — stripped for non-email channels
+    heading: string; // HTML allowed (highlight() spans)
+    body: string;    // HTML paragraphs (para())
+    ctaText: string;
+    ctaUrl: string;
+    html: string;
+}
+
+// Build a RenderedEmail: render the email HTML once via emailShell, and keep the
+// content bits (subject/badge/heading/body/CTA) so the SAME copy can feed Telegram
+// + in-app via renderEventText() — one source of truth, no per-channel duplication.
+function mk(subject: string, o: ShellOpts): RenderedEmail {
+    return {
+        subject,
+        preheader: o.preheader,
+        badge: o.badge,
+        heading: o.heading,
+        body: o.body,
+        ctaText: o.ctaText,
+        ctaUrl: o.ctaUrl,
+        html: emailShell(o),
+    };
+}
+
+// Reduce our email HTML (para()/highlight()/<strong>/<em> + entities) to clean plain
+// text for the Telegram + in-app channels. Paragraphs → blank lines; tags dropped.
+function htmlToPlain(html: string): string {
+    return html
+        .replace(/<\/p>/gi, "\n\n")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&nbsp;/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/[ \t]+/g, " ")
+        .replace(/ *\n */g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
 
 /**
  * Map an event + payload → email Shell options. Each case returns the four
@@ -383,10 +427,7 @@ function renderEvent(
             const a = event === "MARKET_DISPUTE" ? ACCENT_GREEN : ACCENT_LIME;
             const subject = (p.subject as string) ?? "Klout Marketplace — Update";
             const bodyText = (p.body as string) ?? "";
-            return {
-                subject,
-                preheader: bodyText.slice(0, 110),
-                html: emailShell({
+            return mk(subject, {
                     preheader: bodyText.slice(0, 110),
                     accent: a,
                     badge: (p.badge as string) ?? "MARKETPLACE",
@@ -396,15 +437,11 @@ function renderEvent(
                     ctaUrl: (p.ctaUrl as string) ?? `${FRONTEND_URL}/marketplace`,
                     unsubscribeUrl,
                     footerNote: "You're receiving this email because of activity in the Klout Marketplace.",
-                }),
-            };
+            });
         }
         case "CREATOR_REVENUE_VERIFIED": {
             const a = ACCENT_GREEN;
-            return {
-                subject: `Deine Revenue ist verifiziert — auf zum IPO`,
-                preheader: `Klout hat deine Einnahmen geprüft. Der nächste Schritt: IPO-Setup.`,
-                html: emailShell({
+            return mk(`Deine Revenue ist verifiziert — auf zum IPO`, {
                     preheader: `Klout hat deine Einnahmen geprüft. Der nächste Schritt: IPO-Setup.`,
                     accent: a,
                     badge: "REVENUE VERIFIZIERT",
@@ -416,15 +453,11 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als verifizierter Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_READY_FOR_IPO": {
             const a = ACCENT_LIME;
-            return {
-                subject: `IPO-Setup steht — du bist bereit zum Launch`,
-                preheader: `Preis und Offering sind gesetzt. Du kannst jetzt jederzeit launchen.`,
-                html: emailShell({
+            return mk(`IPO-Setup steht — du bist bereit zum Launch`, {
                     preheader: `Preis und Offering sind gesetzt. Du kannst jetzt jederzeit launchen.`,
                     accent: a,
                     badge: "BEREIT FÜR IPO",
@@ -436,15 +469,11 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als verifizierter Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_IPO_LIVE": {
             const a = ACCENT_LIME;
-            return {
-                subject: `Dein IPO ist LIVE — ${atHandle}`,
-                preheader: `Anteile an ${atHandle} sind ab sofort kaufbar.`,
-                html: emailShell({
+            return mk(`Dein IPO ist LIVE — ${atHandle}`, {
                     preheader: `Anteile an ${atHandle} sind ab sofort kaufbar.`,
                     accent: a,
                     badge: `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:${a.hex};vertical-align:baseline;">&nbsp;</span>&nbsp; IPO LIVE`,
@@ -456,15 +485,11 @@ function renderEvent(
                     ctaUrl: creatorPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_LISTED": {
             const a = ACCENT_GREEN;
-            return {
-                subject: `${atHandle} ist gelistet — AMM ist aktiv`,
-                preheader: `Dein Presale ist vorbei, der freie Handel hat begonnen.`,
-                html: emailShell({
+            return mk(`${atHandle} ist gelistet — AMM ist aktiv`, {
                     preheader: `Dein Presale ist vorbei, der freie Handel hat begonnen.`,
                     accent: a,
                     badge: "LISTED",
@@ -476,17 +501,13 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_DIVIDEND_DUE": {
             const a = ACCENT_PURPLE;
             const quarter = (p.quarter as number | undefined) ?? "?";
             const year = (p.year as number | undefined) ?? "";
-            return {
-                subject: `Neue Dividenden-Runde Q${quarter} ${year} — bitte setzen`,
-                preheader: `Eine neue Dividenden-Runde wurde angelegt. Im Dashboard Umsatz & Auszahlung festlegen.`,
-                html: emailShell({
+            return mk(`Neue Dividenden-Runde Q${quarter} ${year} — bitte setzen`, {
                     preheader: `Eine neue Dividenden-Runde wurde angelegt. Im Dashboard Umsatz & Auszahlung festlegen.`,
                     accent: a,
                     badge: `RUNDE Q${quarter} ${year}`,
@@ -498,18 +519,14 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_DEFAULT_WARNING": {
             const a = ACCENT_RED;
             const graceDays = (p.graceDays as number | undefined) ?? 10;
             const quarter = (p.quarter as number | undefined) ?? "?";
             const year = (p.year as number | undefined) ?? "";
-            return {
-                subject: `Erinnerung: Dividende Q${quarter} ${year} steht aus`,
-                preheader: `Die Quartalsrunde ist beendet — Auszahlung noch offen.`,
-                html: emailShell({
+            return mk(`Erinnerung: Dividende Q${quarter} ${year} steht aus`, {
                     preheader: `Die Quartalsrunde ist beendet — Auszahlung noch offen.`,
                     accent: a,
                     badge: "ERINNERUNG",
@@ -521,17 +538,13 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_DEFAULTED": {
             const a = ACCENT_RED;
             const quarter = (p.quarter as number | undefined) ?? "?";
             const year = (p.year as number | undefined) ?? "";
-            return {
-                subject: `Default markiert: Q${quarter} ${year}`,
-                preheader: `Die Karenzzeit ist abgelaufen — Enforcement wurde ausgelöst.`,
-                html: emailShell({
+            return mk(`Default markiert: Q${quarter} ${year}`, {
                     preheader: `Die Karenzzeit ist abgelaufen — Enforcement wurde ausgelöst.`,
                     accent: a,
                     badge: "DEFAULT",
@@ -543,15 +556,11 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als gelisteter Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "CREATOR_VESTING_FAILED": {
             const a = ACCENT_RED;
-            return {
-                subject: `Vesting-Release fehlgeschlagen — wir versuchen es erneut`,
-                preheader: `Deine Token-Vesting-Tranche konnte nicht freigegeben werden.`,
-                html: emailShell({
+            return mk(`Vesting-Release fehlgeschlagen — wir versuchen es erneut`, {
                     preheader: `Deine Token-Vesting-Tranche konnte nicht freigegeben werden.`,
                     accent: a,
                     badge: "AKTION NICHT NÖTIG",
@@ -563,18 +572,14 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "PRICE_ALERT": {
             const a = ACCENT_LIME;
             const direction = (p.direction as string | undefined) ?? "";
             const targetPriceSol = (p.targetPriceSol as string | undefined) ?? "?";
             const arrow = direction === "ABOVE" ? "↑" : "↓";
-            return {
-                subject: `Price-Alert: ${atHandle} ${arrow} ${targetPriceSol} SOL`,
-                preheader: `Dein Alert für ${atHandle} wurde ausgelöst.`,
-                html: emailShell({
+            return mk(`Price-Alert: ${atHandle} ${arrow} ${targetPriceSol} SOL`, {
                     preheader: `Dein Alert für ${atHandle} wurde ausgelöst.`,
                     accent: a,
                     badge: "PRICE ALERT",
@@ -586,17 +591,13 @@ function renderEvent(
                     ctaUrl: creatorPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail wegen deines Price-Alerts.`,
-                }),
-            };
+            });
         }
         case "DIVIDEND_CLAIMABLE": {
             const a = ACCENT_PURPLE;
             const quarter = (p.quarter as number | undefined) ?? "?";
             const year = (p.year as number | undefined) ?? "";
-            return {
-                subject: `Dividende verfügbar — ${atHandle} Q${quarter} ${year}`,
-                preheader: `Du kannst deinen Anteil an der Quartalsdividende einsammeln.`,
-                html: emailShell({
+            return mk(`Dividende verfügbar — ${atHandle} Q${quarter} ${year}`, {
                     preheader: `Du kannst deinen Anteil an der Quartalsdividende einsammeln.`,
                     accent: a,
                     badge: `DIVIDENDE Q${quarter} ${year}`,
@@ -608,15 +609,11 @@ function renderEvent(
                     ctaUrl: dividendPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail weil du Anteile an ${atHandle} hältst.`,
-                }),
-            };
+            });
         }
         case "HELD_CREATOR_IPO": {
             const a = ACCENT_LIME;
-            return {
-                subject: `${atHandle} startet ein IPO`,
-                preheader: `Ein Creator aus deinem Portfolio startet jetzt ein IPO.`,
-                html: emailShell({
+            return mk(`${atHandle} startet ein IPO`, {
                     preheader: `Ein Creator aus deinem Portfolio startet jetzt ein IPO.`,
                     accent: a,
                     badge: "PORTFOLIO",
@@ -628,15 +625,11 @@ function renderEvent(
                     ctaUrl: creatorPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
-                }),
-            };
+            });
         }
         case "HELD_CREATOR_LISTED": {
             const a = ACCENT_GREEN;
-            return {
-                subject: `${atHandle} ist gelistet`,
-                preheader: `Free Trading hat begonnen.`,
-                html: emailShell({
+            return mk(`${atHandle} ist gelistet`, {
                     preheader: `Free Trading hat begonnen.`,
                     accent: a,
                     badge: "PORTFOLIO",
@@ -648,15 +641,11 @@ function renderEvent(
                     ctaUrl: creatorPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
-                }),
-            };
+            });
         }
         case "HELD_CREATOR_DEFAULT": {
             const a = ACCENT_RED;
-            return {
-                subject: `${atHandle} hat eine Dividende verfehlt`,
-                preheader: `Default ausgelöst — Sweep an Holder erfolgt, Vesting-Tranche verbrannt.`,
-                html: emailShell({
+            return mk(`${atHandle} hat eine Dividende verfehlt`, {
                     preheader: `Default ausgelöst — Sweep an Holder erfolgt, Vesting-Tranche verbrannt.`,
                     accent: a,
                     badge: "DEFAULT IM PORTFOLIO",
@@ -668,16 +657,12 @@ function renderEvent(
                     ctaUrl: dividendPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail weil du Anteile an ${atHandle} hältst.`,
-                }),
-            };
+            });
         }
         case "PORTFOLIO_MOVE": {
             const a = ACCENT_PURPLE;
             const changePct = (p.changePct as number | string | undefined) ?? "?";
-            return {
-                subject: `Größere Bewegung in deinem Portfolio`,
-                preheader: `${atHandle}: ${changePct}% in 24h`,
-                html: emailShell({
+            return mk(`Größere Bewegung in deinem Portfolio`, {
                     preheader: `${atHandle}: ${changePct}% in 24h`,
                     accent: a,
                     badge: "PORTFOLIO",
@@ -689,15 +674,11 @@ function renderEvent(
                     ctaUrl: portfolioUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Klout-Investor.`,
-                }),
-            };
+            });
         }
         case "CREATOR_IPO_FAILED": {
             const a = ACCENT_RED;
-            return {
-                subject: `Dein IPO hat das Minimum nicht erreicht — ${atHandle}`,
-                preheader: `Der Presale lag unter 70 % — das IPO wurde abgebrochen.`,
-                html: emailShell({
+            return mk(`Dein IPO hat das Minimum nicht erreicht — ${atHandle}`, {
                     preheader: `Der Presale lag unter 70 % — das IPO wurde abgebrochen.`,
                     accent: a,
                     badge: "IPO FEHLGESCHLAGEN",
@@ -709,15 +690,11 @@ function renderEvent(
                     ctaUrl: creatorDashboardUrl(),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail als Creator auf Klout.`,
-                }),
-            };
+            });
         }
         case "HELD_CREATOR_IPO_FAILED": {
             const a = ACCENT_RED;
-            return {
-                subject: `${atHandle}: IPO gescheitert — hol dir dein SOL zurück`,
-                preheader: `Der Presale hat das 70 %-Minimum verfehlt — du kannst deinen Einsatz zurückfordern.`,
-                html: emailShell({
+            return mk(`${atHandle}: IPO gescheitert — hol dir dein SOL zurück`, {
                     preheader: `Der Presale hat das 70 %-Minimum verfehlt — du kannst deinen Einsatz zurückfordern.`,
                     accent: a,
                     badge: "IPO GESCHEITERT",
@@ -729,10 +706,30 @@ function renderEvent(
                     ctaUrl: ipoPageUrl(handle),
                     unsubscribeUrl,
                     footerNote: `Du erhältst diese E-Mail, weil du in diesem Presale Anteile gekauft hast.`,
-                }),
-            };
+            });
         }
     }
+}
+
+/**
+ * The SAME per-event copy the email uses, reduced to plain text — so the Telegram
+ * and in-app channels render the identical subject/body/CTA the email does, with
+ * NO second source of truth. Marketplace events pass their payload copy through
+ * renderEvent unchanged; lifecycle events get the composed German copy.
+ */
+export function renderEventText(
+    event: NotificationEvent,
+    payload: Record<string, unknown>
+): { subject: string; badge: string; heading: string; body: string; ctaText: string; ctaUrl: string } {
+    const r = renderEvent(event, payload, "");
+    return {
+        subject: r.subject,
+        badge: htmlToPlain(r.badge),
+        heading: htmlToPlain(r.heading),
+        body: htmlToPlain(r.body),
+        ctaText: r.ctaText,
+        ctaUrl: r.ctaUrl,
+    };
 }
 
 /**

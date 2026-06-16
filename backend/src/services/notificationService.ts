@@ -10,7 +10,7 @@ import { randomUUID } from "crypto";
 import prisma from "../config/database";
 import redis from "../config/redis";
 import logger from "../config/logger";
-import { sendEventMail, sendVerifyMail, NotificationEvent } from "./resendMailerService";
+import { sendEventMail, sendVerifyMail, renderEventText, NotificationEvent } from "./resendMailerService";
 
 // Backend-side public URL — used for email links that hit backend routes
 // (verify-email, unsubscribe). FRONTEND_URL would be wrong: those paths only
@@ -114,13 +114,14 @@ async function tryReserveSend(
   }
 }
 
-// Plain-text Telegram body from a notification payload (Telegram auto-links bare URLs,
-// so no parse_mode needed). Same content the email/in-app channels show, minus chrome.
-function renderTelegram(payload: Record<string, unknown>): string {
-  const p = payload ?? {};
-  const lines = [String(p.heading ?? p.subject ?? "Klout")];
-  if (p.body) lines.push("", String(p.body));
-  if (p.ctaUrl) lines.push("", `${p.ctaText ?? "Open"} ${String(p.ctaUrl)}`);
+// Plain-text Telegram message — the SAME per-event copy the email renders
+// (renderEventText), just as text: subject as the title line, the body, then the CTA.
+// Telegram auto-links bare URLs, so no parse_mode (and no HTML-escaping) needed.
+function renderTelegram(event: NotificationEvent, payload: Record<string, unknown>): string {
+  const c = renderEventText(event, payload);
+  const lines = [c.subject];
+  if (c.body) lines.push("", c.body);
+  if (c.ctaUrl) lines.push("", `${c.ctaText} ${c.ctaUrl}`.trim());
   return lines.join("\n");
 }
 
@@ -147,10 +148,18 @@ export async function notify(
     // ── In-app (Redis → WebSocket) ────────────────────────────────────────
     if (prefs.inapp) {
       // No dedupe on inapp — it's ephemeral, the WS hook handles client-side dedup.
+      // Publish the RENDERED content (same copy as email/telegram) so the toast has a
+      // real heading/body/CTA for EVERY event — not just the marketplace ones that
+      // happen to pre-compose it in their payload.
+      const c = renderEventText(event, opts.payload);
       redis
         .publish(
           `notifs:${wallet}`,
-          JSON.stringify({ event, payload: opts.payload, timestamp: Date.now() })
+          JSON.stringify({
+            event,
+            payload: { badge: c.badge, heading: c.heading, body: c.body, ctaText: c.ctaText, ctaUrl: c.ctaUrl },
+            timestamp: Date.now(),
+          })
         )
         .catch((err) => logger.error({ err, wallet, event }, "[Notify] redis publish failed"));
     }
@@ -191,7 +200,7 @@ export async function notify(
       const reserved = await tryReserveSend(wallet, event, "telegram", opts.dedupeKey);
       if (reserved) {
         const { sendTelegramMessage } = await import("./telegramService");
-        const ok = await sendTelegramMessage(contact.telegramChatId, renderTelegram(opts.payload));
+        const ok = await sendTelegramMessage(contact.telegramChatId, renderTelegram(event, opts.payload));
         if (!ok) {
           // send failed → roll back the dedup row so a retry can re-attempt (mirrors email)
           logger.error({ wallet, event, dedupeKey: opts.dedupeKey }, "[Notify] telegram send failed");
