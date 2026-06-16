@@ -114,9 +114,19 @@ async function tryReserveSend(
   }
 }
 
+// Plain-text Telegram body from a notification payload (Telegram auto-links bare URLs,
+// so no parse_mode needed). Same content the email/in-app channels show, minus chrome.
+function renderTelegram(payload: Record<string, unknown>): string {
+  const p = payload ?? {};
+  const lines = [String(p.heading ?? p.subject ?? "Klout")];
+  if (p.body) lines.push("", String(p.body));
+  if (p.ctaUrl) lines.push("", `${p.ctaText ?? "Open"} ${String(p.ctaUrl)}`);
+  return lines.join("\n");
+}
+
 /**
  * Send one notification. Loads contact, resolves prefs, dedupes per channel,
- * fans out to email (Resend) / telegram (Phase 2) / inapp (Redis pub/sub).
+ * fans out to email (Resend) / telegram / inapp (Redis pub/sub).
  *
  * Never throws — all per-channel failures are logged and swallowed so a bad
  * email provider state cannot break the trigger site.
@@ -174,18 +184,26 @@ export async function notify(
       }
     }
 
-    // ── Telegram (Phase 2) ────────────────────────────────────────────────
-    // No-op until telegramService lands; the chatId column stays null in Phase 0.
+    // ── Telegram ──────────────────────────────────────────────────────────
+    // Same platform bot as the marketplace TELEGRAM_JOIN checker; chatId is bound
+    // once via the deep-link + /api/webhooks/telegram. Mirrors the email rollback.
     if (prefs.telegram && contact.telegramChatId) {
       const reserved = await tryReserveSend(wallet, event, "telegram", opts.dedupeKey);
       if (reserved) {
-        // const { sendMessage } = await import("./telegramService");
-        // try { await sendMessage(contact.telegramChatId, renderTelegram(event, opts.payload)); }
-        // catch (err) { logger.error(...); rollback NotificationLog as above; }
-        logger.debug(
-          { wallet, event, chatId: contact.telegramChatId },
-          "[Notify] telegram channel reserved (Phase 2 stub — no send yet)"
-        );
+        const { sendTelegramMessage } = await import("./telegramService");
+        const ok = await sendTelegramMessage(contact.telegramChatId, renderTelegram(opts.payload));
+        if (!ok) {
+          // send failed → roll back the dedup row so a retry can re-attempt (mirrors email)
+          logger.error({ wallet, event, dedupeKey: opts.dedupeKey }, "[Notify] telegram send failed");
+          await prisma.notificationLog
+            .deleteMany({ where: { walletAddress: wallet, event, channel: "telegram", dedupeKey: opts.dedupeKey } })
+            .catch((rbErr) =>
+              logger.error(
+                { rbErr, wallet, event, dedupeKey: opts.dedupeKey },
+                "[Notify] log rollback failed after telegram error — event now permanently deduped (will NOT retry)"
+              )
+            );
+        }
       }
     }
   } catch (err) {

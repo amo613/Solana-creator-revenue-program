@@ -252,6 +252,7 @@ const TOC: { num: string; id: string; label: string; sub?: { num: string; id: st
     { num: "6.1", id: "s-6-1", label: "OAuth Pipeline" },
     { num: "6.2", id: "s-6-2", label: "The Off-Chain Oracle Problem" },
     { num: "6.3", id: "s-6-3", label: "Admin Trust Model" },
+    { num: "6.4", id: "s-6-4", label: "The Klout Score" },
   ]},
   { num: "7", id: "dividends", label: "Quarterly Dividends", sub: [
     { num: "7.1", id: "s-7-1", label: "Snapshot Pipeline" },
@@ -270,17 +271,24 @@ const TOC: { num: string; id: string; label: string; sub?: { num: string; id: st
     { num: "9.1", id: "s-9-1", label: "Fixed-Price Presale" },
     { num: "9.2", id: "s-9-2", label: "Atomic End-of-Presale Flow" },
     { num: "9.3", id: "s-9-3", label: "Presale SOL Split" },
+    { num: "9.4", id: "s-9-4", label: "Soft Cap & Investor Refund" },
   ]},
-  { num: "10", id: "security", label: "Security Model", sub: [
-    { num: "10.1", id: "s-10-1", label: "On-Chain Account Constraints" },
-    { num: "10.2", id: "s-10-2", label: "Integer Math Safety" },
-    { num: "10.3", id: "s-10-3", label: "Replay Protection" },
-    { num: "10.4", id: "s-10-4", label: "RPC Resilience" },
-    { num: "10.5", id: "s-10-5", label: "Known Limitations" },
+  { num: "10", id: "marketplace", label: "The Brand–Creator Marketplace", sub: [
+    { num: "10.1", id: "s-10-1", label: "Two Modes: Deals & Quests" },
+    { num: "10.2", id: "s-10-2", label: "Deterministic Verification" },
+    { num: "10.3", id: "s-10-3", label: "Escrow & Money-Out" },
+    { num: "10.4", id: "s-10-4", label: "Wedge & Dividend Coupling" },
   ]},
-  { num: "11", id: "economics", label: "Economics" },
-  { num: "12", id: "roadmap", label: "Roadmap" },
-  { num: "13", id: "conclusion", label: "Conclusion" },
+  { num: "11", id: "security", label: "Security Model", sub: [
+    { num: "11.1", id: "s-11-1", label: "On-Chain Account Constraints" },
+    { num: "11.2", id: "s-11-2", label: "Integer Math Safety" },
+    { num: "11.3", id: "s-11-3", label: "Replay Protection" },
+    { num: "11.4", id: "s-11-4", label: "RPC Resilience" },
+    { num: "11.5", id: "s-11-5", label: "Known Limitations" },
+  ]},
+  { num: "12", id: "economics", label: "Economics" },
+  { num: "13", id: "roadmap", label: "Roadmap" },
+  { num: "14", id: "conclusion", label: "Conclusion" },
   { num: "A", id: "appendix-a", label: "Appendix A — Program IDs" },
   { num: "B", id: "appendix-b", label: "Appendix B — Key PDA Seeds" },
   { num: "C", id: "appendix-c", label: "Appendix C — Glossary" },
@@ -321,8 +329,8 @@ export default function WhitepaperPage() {
             display: "flex", alignItems: "center", gap: 18,
             fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-3)",
           }}>
-            <span className="hidden sm:inline">v1.1 · May 2026</span>
-            <span className="hidden md:inline">~28 min read</span>
+            <span className="hidden sm:inline">v1.0 · June 2026</span>
+            <span className="hidden md:inline">~32 min read</span>
             <Link href="/" style={{
               color: "var(--ink-1)", textDecoration: "none",
               padding: "4px 10px", borderRadius: 6,
@@ -361,7 +369,7 @@ export default function WhitepaperPage() {
             marginBottom: 28,
           }}>
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--lime)", boxShadow: "0 0 6px var(--lime)" }} />
-            Whitepaper · Version 1.1
+            Whitepaper · Version 1.0
           </div>
           <h1 style={{
             fontFamily: "var(--font-sans)", fontWeight: 500,
@@ -389,7 +397,7 @@ export default function WhitepaperPage() {
             <span style={{ color: "var(--ink-4)" }}>·</span>
             <span>Network: Solana</span>
             <span style={{ color: "var(--ink-4)" }}>·</span>
-            <span>Programs: 4 Anchor programs</span>
+            <span>Programs: 5 Anchor programs</span>
             <span style={{ color: "var(--ink-4)" }}>·</span>
             <span>Token Standard: SPL Token-2022</span>
           </div>
@@ -486,9 +494,12 @@ export default function WhitepaperPage() {
                 a creator's trading-fee income and a portion of their IPO proceeds are
                 held in escrow and released only when they pay holders. A missed quarter
                 redirects that escrow to holders as a wrapped-SOL dividend and burns a
-                tranche of the creator's locked equity. The system has been operating on
-                Solana Devnet since early 2026 with real users, real transactions, and
-                four production Anchor programs.
+                tranche of the creator's locked equity. A second on-chain venue, a
+                brand–creator marketplace, escrows sponsorship payments in USDC and
+                releases them against deterministically verified deliverables, feeding
+                the same creators into the equity product. The system has been operating
+                on Solana Devnet since early 2026 with real users, real transactions, and
+                five production Anchor programs.
               </P>
             </div>
 
@@ -563,8 +574,10 @@ export default function WhitepaperPage() {
 
             <SubSection id="s-2-1" num="2.1" label="Programs and actors." />
             <P>
-              Klout is built as four Anchor programs deployed on Solana. They are
-              composable, permissioned where necessary, and otherwise public.
+              Klout is built as five Anchor programs deployed on Solana. They are
+              composable, permissioned where necessary, and otherwise public. The first
+              four implement the creator-equity protocol; the fifth (<C>brand-escrow</C>)
+              is the brand–creator marketplace described in §10.
             </P>
             <DataTable
               headers={["Program", "Purpose", "Key Authority"]}
@@ -573,6 +586,7 @@ export default function WhitepaperPage() {
                 ["creator-market-v2",  "Custom constant-product AMM. Owns presale, post-presale activation, swaps, and LP positions for every listed creator.",          "Permissionless trading; creator-initiated init (admin co-signs)"],
                 ["vesting",            "Locks the creator's retained shares. Releases a 5% tranche each time a dividend round is funded.",                                "Permissionless release (gated by dividend state)"],
                 ["dividend-distributor","Merkle-root-anchored USDC distributor. Verifies holder snapshots and processes individual claims.",                              "Per-round admin initialization"],
+                ["brand-escrow",       "Brand→creator sponsorship marketplace. Escrows USDC campaign funds and releases them against deterministically verified deliverables (Deal milestones / Quest claims). See §10.", "Permissionless money-out; admin signs only on a dispute"],
               ]}
             />
             <P>
@@ -584,6 +598,7 @@ export default function WhitepaperPage() {
                 ["Creator", "Connects social accounts, completes revenue verification, sets a target raise percentage, launches the IPO, funds quarterly distributions."],
                 ["Investor", "Buys at the fixed IPO price, holds for dividends, trades on the AMM, claims quarterly USDC against the Merkle distributor."],
                 ["Liquidity Provider", "Deposits SOL into the creator's pool to deepen liquidity. Earns a share of trading fees proportional to time-weighted contribution."],
+                ["Brand", "Posts a sponsorship campaign (Deal or Quest), funds it with USDC into on-chain escrow, and pays creators against verified deliverables (§10)."],
               ]}
             />
 
@@ -717,7 +732,7 @@ Full release ≈ 20 funded rounds ≈ 5 years
             <P>
               The design intent is alignment: the creator's largest holding only
               unlocks if they actually pay their holders. Skipped quarters do not just
-              mean skipped unlocks — since v1.1 they mean an actively <Em>burned</Em>{" "}
+              mean skipped unlocks — they mean an actively <Em>burned</Em>{" "}
               tranche. A missed round burns the same <C>5%</C> of locked supply that a
               funded round would have released, escalating to a full burn of the
               remaining locked stake after three consecutive misses (§8.4). A creator
@@ -835,7 +850,7 @@ where:
               ]}
             />
             <P>
-              As of v1.1, the creator's <C>30%</C> share is no longer paid out on each
+              The creator's <C>30%</C> share is no longer paid out on each
               trade. Instead of leaving the pool for the creator wallet, it accrues into
               an on-chain escrow held inside <C>pool_state</C>
               (<C>creator_fee_escrow_lamports</C>) and is released to the creator only
@@ -924,7 +939,7 @@ pending(position) = position.weight ×
             <SubSection id="s-5-5" num="5.5" label="Dynamic per-pool threshold." />
             <P>
               The weight curve in §5.2 has an inflection point — the deposit size at
-              which a position's marginal weight stops growing super-linearly. In v1.0
+              which a position's marginal weight stops growing super-linearly. Originally
               this was a single global constant (40 SOL) shared by every pool. That is
               wrong at the extremes: a creator with a $40k fully-diluted valuation and
               one with a $40M FDV do not share a notion of <em>deep</em> liquidity, so a
@@ -932,7 +947,7 @@ pending(position) = position.weight ×
               under-rewards them in large ones.
             </P>
             <P>
-              v1.1 makes the inflection point <Em>per pool</Em>. It is stored on{" "}
+              The current design makes the inflection point <Em>per pool</Em>. It is stored on{" "}
               <C>lp_vault_state.lp_threshold_lam</C> and set at AMM activation to
               roughly <C>10%</C> of the pool's fully-diluted valuation, clamped to a{" "}
               <C>[10 SOL, 1,000,000 SOL]</C> range. The curve's <em>shape</em> is
@@ -944,12 +959,12 @@ pending(position) = position.weight ×
             <Formula label="Per-pool LP inflection point">
 {`lp_threshold_lam = clamp(0.10 × fdv_lamports, 10 SOL, 1,000,000 SOL)
 
-fallback (lp_threshold_lam == 0) → 40 SOL   (pre-v1.1 pools)`}
+fallback (lp_threshold_lam == 0) → 40 SOL   (legacy pools)`}
             </Formula>
             <P>
               The threshold is set by an admin-only <C>set_lp_threshold</C> instruction
               and is <Em>locked</Em> the moment the first liquidity position exists, so
-              it can never be changed out from under live LPs. Pools created before v1.1
+              it can never be changed out from under live LPs. Pools created before this change
               read a zero threshold and transparently fall back to the 40 SOL default,
               leaving their behaviour unchanged. The minimum deposit was also raised from
               0.1 SOL to <C>1 SOL</C> to keep position accounting meaningful relative to
@@ -1033,6 +1048,57 @@ fallback (lp_threshold_lam == 0) → 40 SOL   (pre-v1.1 pools)`}
               new listings would be at risk, existing listings would not be.
             </P>
 
+            <SubSection id="s-6-4" num="6.4" label="The Klout Score." />
+            <P>
+              The same platform-API reads that drive verification also produce a{" "}
+              <Em>Klout Score</Em>: a single, universal <C>0–1000</C> number that ranks a
+              creator independently of any one metric. Where the indicative IPO valuation
+              is denominated in dollars (and the landing-page figure is deliberately
+              inflated for psychological effect), the Klout Score is built from{" "}
+              <Em>honest, un-inflated numbers</Em> — it is meant to be trustworthy enough
+              to gate on (e.g. "400+ to enter an event"). It is computed from seven
+              pillars, each scored <C>0–100</C> and combined by weight.
+            </P>
+            <DataTable
+              headers={["Pillar", "Weight", "What it measures"]}
+              rows={[
+                ["Reach",         "13%", "Audience size (log-scaled, 100 → 50M)."],
+                ["Resonance",     "18%", "Engagement rate vs. a per-platform 'excellent' benchmark (sqrt-rewarded)."],
+                ["Momentum",      "12%", "Current reach relative to the existing base — a velocity proxy."],
+                ["Consistency",   "10%", "Publishing cadence, with a gentle spam penalty above ~45 posts/month."],
+                ["Earning Power", "18%", "Estimated monthly revenue (raw, log-scaled, $100 → $500k)."],
+                ["Influence",     "12%", "Credibility signals: verification, list memberships, account age, real reach efficiency, cross-platform presence."],
+                ["Potential",     "17%", "Forward-looking trajectory from single-fetch proxies: in-sample view trend, acceleration vs. lifetime average, age-adjusted growth, viral ceiling."],
+              ]}
+            />
+            <P>
+              The pillars are combined as a weighted average and scaled to a headline{" "}
+              <C>0–1000</C> figure, then mapped to a named tier. The tiers give the number
+              a human shape and define the thresholds the platform gates on:
+            </P>
+            <Formula label="Klout Score tiers">
+{`Emerging     0 – 199
+Rising     200 – 399
+Established 400 – 599
+Elite      600 – 749
+Powerhouse 750 – 899
+Supreme    900 – 1000`}
+            </Formula>
+            <P>
+              Scoring is not one-size-fits-all. Every creator is assigned one of{" "}
+              <Em>sixteen categories</Em> (Finance &amp; Crypto, Gaming, Music, Beauty
+              &amp; Fashion, …), each carrying its own <C>revenueMultiplier</C> and a
+              per-follower fanbase baseline (<C>fanbaseUsdPerFollower</C>). These capture
+              that a finance channel monetizes very differently from an entertainment one
+              — so the same raw audience yields a category-appropriate earning estimate
+              rather than a flat number. The score is recomputed on the daily metrics
+              cron and persisted on the creator (<C>kloutScore</C>,{" "}
+              <C>kloutScorePillars</C>, <C>kloutScoreTier</C>), and is also exposed as a
+              standalone, shareable lookup for any public handle — a discovery surface
+              that doubles as the top of the funnel into the equity and marketplace
+              products.
+            </P>
+
             {/* ─── §7 DIVIDENDS ──────────────────────────────── */}
             <SectionMarker id="dividends" num="7" label="Quarterly Dividends" />
 
@@ -1107,9 +1173,9 @@ eligible_supply = total_supply − Σ(excluded_balances)`}
             <SectionMarker id="dividend-enforcement" num="8" label="Dividend Enforcement" />
             <P>
               Section 7 specifies how a funded quarter is distributed. It does not, on
-              its own, make funding happen. The original design (§10.5) was explicit
+              its own, make funding happen. The original design (§11.5) was explicit
               about this gap: dividend funding was voluntary, and the protocol could not
-              compel a creator to pay. v1.1 closes the gap with an on-chain enforcement
+              compel a creator to pay. The protocol closes the gap with an on-chain enforcement
               layer built from three primitives — an escrow that withholds creator
               cashflow, a default path that redistributes that escrow to holders, and a
               burn that destroys creator equity when a quarter is missed.
@@ -1268,9 +1334,10 @@ missed quarter        →  burn    5% of locked supply
               verifying the authenticity of the revenue inputs that feed the
               algorithm. Shares are
               available to anyone with a Solana wallet at that fixed price until
-              either the entire float sells out or the 7-day window expires.
-              Slippage during presale is structurally zero; every buyer pays the
-              same per-share price.
+              either the entire float sells out or the 7-day window expires — subject
+              to the soft cap of §9.4, which determines whether a time-expired presale
+              succeeds at all. Slippage during presale is structurally zero; every
+              buyer pays the same per-share price.
             </P>
 
             <SubSection id="s-9-2" num="9.2" label="Atomic end-of-presale flow." />
@@ -1360,10 +1427,146 @@ missed quarter        →  burn    5% of locked supply
               reflect the thin book.
             </P>
 
-            {/* ─── §10 SECURITY ──────────────────────────────── */}
-            <SectionMarker id="security" num="10" label="Security Model" />
+            <SubSection id="s-9-4" num="9.4" label="Soft cap and investor refund." />
+            <P>
+              A presale can also <Em>fail</Em>. Without a floor, a creator could sell a
+              sliver of their float, collect 95% of a trivial raise, and list with no real
+              skin in the game. Klout therefore imposes a <Em>soft cap</Em>: a presale that
+              reaches its 7-day timer must have sold at least{" "}
+              <C>MIN_RAISE_BPS = 7000</C> (70%) of its offered shares to count as a
+              success. A full sell-out always succeeds (100% ≥ 70%).
+            </P>
+            <Formula label="Soft cap (time-expired presale)">
+{`soft_cap_shares = presale_total × MIN_RAISE_BPS / 10_000
 
-            <SubSection id="s-10-1" num="10.1" label="On-chain account constraints." />
+success  ⇔  presale_sold == presale_total          (sold out)
+            OR  presale_sold >= soft_cap_shares      (≥ 70% at expiry)`}
+            </Formula>
+            <P>
+              On failure, nothing pays out. The on-chain <C>end_presale</C> instruction
+              rejects the call (<C>PresaleBelowSoftCap</C>), so{" "}
+              <C>presale_complete</C> stays false, the AMM never activates, and the creator
+              receives zero. Each investor reclaims their SOL through a new permissionless
+              instruction, <C>refund_presale</C>: they return their presale tokens and
+              receive <C>tokens × presale_price</C> back. The refund is token-balance-based
+              (so it needs no per-buyer record) and recovers roughly <C>99%</C> — the 1%
+              Token-2022 transfer fee already paid at buy time is not refundable.
+            </P>
+            <P>
+              The threshold is a single global constant (mirrored by the backend monitor,
+              which simply refuses to call <C>end_presale</C> on a sub-cap raise); the
+              on-chain guard is the backstop that makes a forced payout impossible even for
+              a buggy or rogue caller. Because no <C>PoolState</C> field was added, this is
+              a strictly additive upgrade that does not touch any existing live pool. The
+              soft cap is a distinct axis from dividend-enforcement retention (§8.5):
+              retention decides how much of a <em>successful</em> raise is held back pending
+              dividends; the soft cap decides whether the IPO succeeds at all.
+            </P>
+
+            {/* ─── §10 MARKETPLACE ───────────────────────────── */}
+            <SectionMarker id="marketplace" num="10" label="The Brand–Creator Marketplace" />
+            <P>
+              The four programs above implement the creator-equity protocol. A fifth,{" "}
+              <C>brand-escrow</C> (Appendix A), approaches the same creators from the other
+              side: it is a two-sided marketplace where brands pay creators for sponsored
+              content, with the payment held in on-chain <Em>USDC escrow</Em> and released
+              only against verified deliverables. It is deliberately decoupled from the
+              IPO / AMM / vesting machinery — a separate program, separate accounts, and a
+              separate frontend — and it functions as the top of the funnel: a creator can
+              earn here long before they are verified for an IPO, and those earnings feed
+              directly into the protocol's reputation and (optionally, later) dividend
+              layers.
+            </P>
+
+            <SubSection id="s-10-1" num="10.1" label="Two modes: deals and quests." />
+            <P>
+              A brand opens a campaign in one of two modes, fixed at creation. Both escrow
+              USDC in a vault owned by the campaign PDA; they differ only in how that money
+              is released.
+            </P>
+            <DataTable
+              headers={["Mode", "Structure", "Release mechanism"]}
+              rows={[
+                ["Deal",  "1:1 brief bound to one creator, with up to 10 milestones whose amounts are persisted on-chain at open_deal.", "release_milestone pays the milestone's share to the creator. Over-release is impossible — amounts are read from chain state, never from a caller argument."],
+                ["Quest", "A fixed pool with a fixed per-winner amount and rolling first-come-first-served winners.", "A Merkle distributor (mirroring the dividend distributor's dual caps): each participant who qualifies pulls their share via claim_quest the instant they qualify — no waiting for the quest to end. Unclaimed funds revert after the claim window via reclaim_quest_expired."],
+              ]}
+            />
+            <Callout kind="note" title="Campaign constants">
+              The minimum campaign size is <C>$50</C> USDC
+              (<C>MIN_CAMPAIGN_USDC = 50_000_000</C>). USDC is the only accepted mint,
+              pinned once at config initialization to prevent fake-mint games. A{" "}
+              <C>5%</C> platform fee (<C>500 BPS</C>, hard-capped at{" "}
+              <C>MAX_FEE_BPS = 2000</C>) is charged on top of the pool at{" "}
+              <C>create_campaign</C> and paid straight to the treasury — it never enters the
+              escrow vault and is non-refundable.
+            </Callout>
+
+            <SubSection id="s-10-2" num="10.2" label="Deterministic verification." />
+            <P>
+              The defining rule of the marketplace is that <Em>no AI and no human
+              discretion</Em> ever decides whether a creator gets paid. Verification is 100%
+              deterministic and off-chain: a structural URL check, then an official
+              platform-API (or Apify) fetch, then binary content predicates — is the post
+              reachable, posted by the right account, does it contain the required
+              tags or mentions, did it hit the required metric — plus the Telegram bot's{" "}
+              <C>getChatMember</C> for join quests. Every predicate is a binary API fact.
+              When they all pass, the backend (holding the platform admin keypair) releases
+              the deal escrow or rolls the quest winner set on-chain automatically; quest
+              winners then pull their own share by Merkle claim.
+            </P>
+            <Callout kind="key" title="The admin is needed exactly once">
+              The platform admin signs exactly one kind of decision: a <Em>dispute</Em>.
+              Nothing is ever queued for an admin to review in the normal flow.{" "}
+              <C>resolve_dispute</C> is the single human-judgement instruction, and even it
+              is bounded — it can only split a milestone's escrowed funds between the
+              creator and the brand (<C>amount_to_creator + amount_to_brand</C>), never
+              invent funds or redirect them to a third party.
+            </Callout>
+
+            <SubSection id="s-10-3" num="10.3" label="Escrow and money-out." />
+            <P>
+              All of a campaign's funds live in a single USDC vault — the campaign PDA's
+              associated token account, validated and pinned once at creation. Every
+              money-out path (milestone release, dispute split, refund, quest claim, expiry
+              reclaim) checks against that one pubkey and is authorized by the program
+              signing as the campaign PDA. The accounting obeys one invariant at all times:
+            </P>
+            <Formula label="Escrow invariant (INV-escrow)">
+{`vault.amount == total_amount − released_amount`}
+            </Formula>
+            <P>
+              <C>released_amount</C> tracks everything that has ever left the vault. Replay
+              is prevented by per-event PDAs: a shared <C>ms_rel</C> marker makes a
+              milestone's release and its dispute resolution mutually exclusive and each
+              one-shot, and a <C>quest_claim</C> marker makes each winner's claim one-shot.
+              An emergency <C>paused</C> flag can halt <em>new</em> business
+              (<C>create_campaign</C>, <C>open_deal</C>) but deliberately leaves every
+              money-out path open — participants must always be able to reach their funds,
+              even while the marketplace is paused.
+            </P>
+
+            <SubSection id="s-10-4" num="10.4" label="Wedge and dividend coupling." />
+            <P>
+              The marketplace is the wedge. Brands have immediate, budgeted demand for
+              creators; the equity product needs verified, engaged creators. By paying
+              creators for real work and verifying it deterministically, the marketplace
+              produces exactly the audited track record the equity side wants. Verified
+              marketplace earnings feed the Klout Score (§6.4) from day one.
+            </P>
+            <P>
+              A single thin coupling between the two domains is planned but deferred, and is
+              gated on the creator having listed: once a creator has completed an IPO, a{" "}
+              <Em>configurable share</Em> of their marketplace escrow earnings can be routed
+              into their dividend pool, turning sponsorship income into holder yield. That
+              is the only place the marketplace and the equity protocol touch, and it is
+              intentionally opt-in and downstream — the two systems are otherwise fully
+              independent.
+            </P>
+
+            {/* ─── §11 SECURITY ──────────────────────────────── */}
+            <SectionMarker id="security" num="11" label="Security Model" />
+
+            <SubSection id="s-11-1" num="11.1" label="On-chain account constraints." />
             <P>
               Every Anchor instruction in the protocol verifies the structural
               identity of every account it touches. Mints are validated against the
@@ -1375,7 +1578,7 @@ missed quarter        →  burn    5% of locked supply
               instruction body, so failure happens before any state mutation.
             </P>
 
-            <SubSection id="s-10-2" num="10.2" label="Integer math safety." />
+            <SubSection id="s-11-2" num="11.2" label="Integer math safety." />
             <P>
               Every arithmetic operation on financial quantities uses the checked
               variants (<C>checked_mul</C>, <C>checked_add</C>, <C>checked_sub</C>,{" "}
@@ -1386,7 +1589,7 @@ missed quarter        →  burn    5% of locked supply
               <C>try_into()</C> so that overflow is detected rather than masked.
             </P>
 
-            <SubSection id="s-10-3" num="10.3" label="Replay protection." />
+            <SubSection id="s-11-3" num="11.3" label="Replay protection." />
             <P>
               Four operations require replay protection: vesting tranche release,
               dividend claim, creator-escrow release (§8.2), and vesting burn-on-default
@@ -1411,7 +1614,7 @@ missed quarter        →  burn    5% of locked supply
               sides respectively.
             </P>
 
-            <SubSection id="s-10-4" num="10.4" label="RPC resilience." />
+            <SubSection id="s-11-4" num="11.4" label="RPC resilience." />
             <P>
               Solana RPC endpoints expose two transaction-confirmation primitives:
               <C>signatureSubscribe</C> (WebSocket-based) and{" "}
@@ -1425,10 +1628,10 @@ missed quarter        →  burn    5% of locked supply
               the protocol's backend operations RPC-implementation-agnostic.
             </P>
 
-            <SubSection id="s-10-5" num="10.5" label="Known limitations." />
+            <SubSection id="s-11-5" num="11.5" label="Known limitations." />
             <Callout kind="warn" title="Where the protocol asks for trust">
               The protocol does not eliminate trust; it bounds it. Trust assumptions
-              that remain in v1.1:
+              that remain:
               <br /><br />
               <strong>(a)</strong> The creator drives the lifecycle (token
               creation, IPO launch, dividend funding) from their own dashboard,
@@ -1466,18 +1669,19 @@ missed quarter        →  burn    5% of locked supply
               (§8.5) so this asymmetry is priced in rather than hidden.
             </Callout>
 
-            {/* ─── §11 ECONOMICS ─────────────────────────────── */}
-            <SectionMarker id="economics" num="11" label="Economics" />
+            {/* ─── §12 ECONOMICS ─────────────────────────────── */}
+            <SectionMarker id="economics" num="12" label="Economics" />
             <P>
-              The protocol earns from two distinct streams, both on-chain and
+              The protocol earns from three distinct streams, all on-chain and
               automatic. The first is the platform's share of AMM trading fees:{" "}
               <C>35%</C> of the configurable trading fee (currently 1% of trade
               notional). The second is the 1% SPL Token-2022 transfer fee, which
               accrues on every share movement, including third-party DEX routing
-              and peer-to-peer transfers. Both fees are non-discretionary at the
-              program level; the platform admin can update the fee BPS within the{" "}
-              <C>MAX_FEE_BPS</C> cap but cannot redirect collected fees to a
-              different recipient.
+              and peer-to-peer transfers. The third is the marketplace's <C>5%</C>{" "}
+              fee on every funded brand campaign (§10.1). All three are
+              non-discretionary at the program level; the platform admin can update
+              a fee's BPS within its hard-coded cap but cannot redirect collected
+              fees to a different recipient.
             </P>
             <P>
               Creators earn from the same three streams, but two of them are now
@@ -1494,17 +1698,18 @@ missed quarter        →  burn    5% of locked supply
             <DataTable
               headers={["Counterparty", "Cashflow leg", "Frequency"]}
               rows={[
-                ["Platform",  "AMM fee 35% + transfer fee 1%",                                     "Per trade / per transfer"],
-                ["Creator",   "Presale (≤95%) + AMM fee 30% — escrowed, released on payment; vesting +5%/funded round, −5%/missed round", "Released per funded round"],
+                ["Platform",  "AMM fee 35% + transfer fee 1% + marketplace fee 5%",                "Per trade / transfer / campaign"],
+                ["Creator",   "Presale (≤95%) + AMM fee 30% — escrowed, released on payment; vesting +5%/funded round, −5%/missed round; plus marketplace USDC on verified delivery", "Released per funded round / per deliverable"],
                 ["LP",        "AMM fee 35% pool",                                                  "Per trade, claimable any time"],
                 ["Holder",    "Quarterly distribution — USDC if funded, wSOL if defaulted",        "Quarterly (per funded or defaulted round)"],
+                ["Brand",     "Funds campaigns in USDC into escrow; pays the 5% platform fee on top", "Per campaign"],
               ]}
             />
 
-            {/* ─── §12 ROADMAP ───────────────────────────────── */}
-            <SectionMarker id="roadmap" num="12" label="Roadmap" />
+            {/* ─── §13 ROADMAP ───────────────────────────────── */}
+            <SectionMarker id="roadmap" num="13" label="Roadmap" />
             <P>
-              The protocol is live on Solana Devnet as of Q1 2026 with the four
+              The protocol is live on Solana Devnet as of Q1 2026 with the five
               programs described in this paper in production. Subsequent phases
               extend the system in three directions: deeper instruments, broader
               creator reach, and stronger compliance posture.
@@ -1512,15 +1717,15 @@ missed quarter        →  burn    5% of locked supply
             <DataTable
               headers={["Phase", "Window", "Deliverables"]}
               rows={[
-                ["Foundation (done)", "Q1–Q2 2026", "V2 AMM, creator onboarding, quarterly distributions, on-chain dividend enforcement (escrow + default + burn), per-pool LP thresholds, bundles, leaderboard, real-time trading"],
+                ["Foundation (done)", "Q1–Q2 2026", "V2 AMM, creator onboarding, quarterly distributions, on-chain dividend enforcement (escrow + default + burn), per-pool LP thresholds, IPO soft cap + investor refund, the Klout Score, the brand–creator marketplace (escrow + deterministic verification), bundles, leaderboard, real-time trading"],
                 ["Growth",            "Q3 2026",    "First 50 verified creators, referral system, copy trading, mobile-PWA, viral embed widgets, mainnet"],
                 ["Scale",             "Q4 2026",    "Institutional API access, premium analytics tier, portfolio sharing, multi-chain bridge exploration"],
-                ["Ecosystem",         "2027",       "Creator index funds, broader platform revenue verification, underwriting partnerships, brand–creator sponsorship escrow with milestone-gated payouts and protocol-routed dividend allocation"],
+                ["Ecosystem",         "2027",       "Creator index funds, broader platform revenue verification, underwriting partnerships, and the IPO-gated routing of marketplace earnings into creator dividend pools (§10.4)"],
               ]}
             />
 
-            {/* ─── §13 CONCLUSION ────────────────────────────── */}
-            <SectionMarker id="conclusion" num="13" label="Conclusion" />
+            {/* ─── §14 CONCLUSION ────────────────────────────── */}
+            <SectionMarker id="conclusion" num="14" label="Conclusion" />
             <P>
               The creator economy is the largest emerging asset class without a
               capital market. Klout proposes a specific way to build one: tokenize a
@@ -1553,12 +1758,14 @@ missed quarter        →  burn    5% of locked supply
                 ["creator-market-v2",     "5vrwM6HTvMMvuEsQNe4fdut8Xe4uZAzvaEir1C65PyED"],
                 ["vesting",               "97ApgradvGz4agEnAJoBswGt5L95wrboEnsoTZYcLnt"],
                 ["dividend-distributor",  "8t5iv74Uq9wRkFuEkC5tPrGkisRH4gYUqjEUbr9zxkYU"],
+                ["brand-escrow",          "4wk5snimHXu4XYNWTQTnwX4ktb9Rx4goPpT4iHwsSizG"],
               ]}
             />
             <P>
-              All four programs are deployed to Solana Devnet. Mainnet deployment is
+              All five programs are deployed to Solana Devnet. Mainnet deployment is
               scheduled for Q3 2026 contingent on a third-party audit of{" "}
-              <C>creator-market-v2</C> and <C>dividend-distributor</C>.
+              <C>creator-market-v2</C>, <C>dividend-distributor</C>, and{" "}
+              <C>brand-escrow</C>.
             </P>
 
             {/* ─── APPENDIX B ────────────────────────────────── */}
@@ -1589,7 +1796,17 @@ dividend-distributor:
   dd_config            = ["dd_config"]
   distributor          = ["dividend_distributor", mint, round, year_le]
   claim_status         = ["claim_status", distributor, claimant]
-  # distributor.funding_source: 0 = creator-funded USDC, 1 = default-funded wSOL (§8.3)`}
+  # distributor.funding_source: 0 = creator-funded USDC, 1 = default-funded wSOL (§8.3)
+
+brand-escrow:
+  escrow_config        = ["escrow_config"]
+  brand_state          = ["brand", brand_wallet]
+  campaign             = ["campaign", brand_wallet, index_le]
+  campaign_vault       = ATA(USDC, campaign)        (campaign PDA is the vault authority)
+  deal                 = ["deal", campaign, creator]
+  milestone_release    = ["ms_rel", deal, milestone_index]   (§10.3 replay marker)
+  quest_distributor    = ["quest", campaign]
+  quest_claim          = ["quest_claim", quest_distributor, claimant]`}
             </CodeBlock>
 
             {/* ─── APPENDIX C ────────────────────────────────── */}
@@ -1598,17 +1815,25 @@ dividend-distributor:
               {[
                 ["AMM", "Automated Market Maker. A program that quotes prices algorithmically from on-chain reserves, replacing the traditional orderbook."],
                 ["ATA", "Associated Token Account. The canonical SPL token account for a given (owner, mint) pair, derived deterministically."],
+                ["Brand", "A business that posts a sponsorship campaign on the marketplace and funds it with USDC into on-chain escrow, paying creators against verified deliverables (§10)."],
                 ["Burn-on-default", "Destruction of a tranche of the creator's locked vesting supply when a quarterly dividend is missed — 5% per miss, escalating to the full remaining stake after three consecutive misses (§8.4)."],
+                ["Campaign", "A brand's funded marketplace job, in Deal or Quest mode. Its USDC is escrowed in the campaign PDA's vault (§10.1)."],
                 ["CPMM", "Constant-Product Market Maker. The class of AMM that preserves x · y = k across swaps."],
+                ["Deal", "Marketplace mode: a 1:1 brief bound to one creator, paid out across up to ten on-chain milestones (§10.1)."],
                 ["Default", "Failure to fund a quarterly USDC dividend within the 10-day grace window. Triggers automatic distribution of the creator's escrow to holders as wSOL, plus a vesting burn (§8.3–8.4)."],
                 ["Fee escrow", "The creator's 30% trading-fee share, held in the pool (creator_fee_escrow_lamports) instead of paid out, and released only when the quarter's dividend is funded (§8.1)."],
                 ["Float", "The portion of total supply available for public trading. For Klout, set by offered_pct (5–50%)."],
                 ["IPO", "Initial Public Offering. In Klout, the fixed-price presale phase before AMM trading."],
                 ["IPO retention", "The portion of presale proceeds a high-trust creator keeps in escrow rather than withdrawing — released 25%/quarter on payment, swept to holders on default (§8.5)."],
+                ["Klout Score", "A universal 0–1000 creator score from seven weighted pillars, using honest un-inflated numbers and mapped to named tiers (§6.4)."],
                 ["LP", "Liquidity Provider. An actor who deposits SOL into a creator's pool in exchange for a share of trading fees."],
                 ["Merkle proof", "A cryptographic proof of inclusion in a Merkle tree, verifiable by re-hashing along the path to the root."],
+                ["Milestone", "One installment of a Deal. Its amount is fixed on-chain at open_deal and released on verified delivery via release_milestone (§10.1)."],
                 ["PDA", "Program-Derived Address. A deterministic Solana address controlled by a program rather than a private key."],
+                ["Quest", "Marketplace mode: a fixed pool with a fixed per-winner amount and rolling FCFS winners, claimed individually by Merkle proof the moment a participant qualifies (§10.1)."],
+                ["Refund (presale)", "An investor's reclaim of presale SOL after a failed IPO (a raise below the soft cap), by returning presale tokens via refund_presale (§9.4)."],
                 ["Reserve vault", "The 5% of supply held by the token-factory PDA, released into the AMM pool at activation to seed token-side liquidity."],
+                ["Soft cap", "The minimum 70% of offered shares a time-expired presale must sell to succeed; below it the IPO fails and investors refund (§9.4)."],
                 ["SPL Token-2022", "The current SPL token standard on Solana, supporting extensions like TransferFee and MetadataPointer used by Klout."],
                 ["Vesting tranche", "A 5% slice of the creator's locked supply — released to the creator on a funded dividend round, or burned on a missed one."],
                 ["wSOL", "Wrapped SOL. The SPL token a default distributor pays out; it is auto-unwrapped to native SOL when a holder claims (§8.3)."],
@@ -1649,7 +1874,7 @@ dividend-distributor:
                 fontFamily: "var(--font-sans)", fontSize: 14, color: "var(--ink-2)",
                 lineHeight: 1.65,
               }}>
-                Klout Whitepaper · v1.1 · May 2026 · Authors: Klout Labs.
+                Klout Whitepaper · v1.0 · June 2026 · Authors: Klout Labs.
                 Comments and corrections may be submitted on GitHub or via the
                 platform's contact page. This document is a technical specification,
                 not investment advice; Klout shares are not securities and the
@@ -1673,7 +1898,7 @@ dividend-distributor:
       <footer style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 flex flex-wrap justify-between items-center gap-4">
           <p style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-4)", margin: 0 }}>
-            © {new Date().getFullYear()} Klout-Market · Solana Devnet Beta · Whitepaper v1.1
+            © {new Date().getFullYear()} Klout-Market · Solana Devnet Beta · Whitepaper v1.0
           </p>
           <nav style={{ display: "flex", gap: 20, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--ink-4)" }}>
             <Link href="/" className="hover:text-white transition-colors" style={{ textDecoration: "none", color: "inherit" }}>Home</Link>

@@ -503,13 +503,23 @@ export function useAnnouncements(handle: string | null) {
   return { announcements, loading, error, refetch };
 }
 
-// Price Alerts (B4)
+// In-app toasts (B4) — price alerts AND the general notify() fan-out (dividends, IPO,
+// deals, …). One WS, two message shapes, distinguished by `kind`.
 export interface AlertNotification {
   id: string;
-  creatorHandle: string;
-  targetPriceSol: string;
-  direction: "ABOVE" | "BELOW";
   triggeredAt: number;
+  kind: "price" | "event";
+  // price-alert shape
+  creatorHandle?: string;
+  targetPriceSol?: string;
+  direction?: "ABOVE" | "BELOW";
+  // notify() event shape (payload = { badge, heading, body, ctaText, ctaUrl })
+  event?: string;
+  badge?: string;
+  heading?: string;
+  body?: string;
+  ctaText?: string;
+  ctaUrl?: string;
 }
 
 export function usePriceAlerts() {
@@ -563,29 +573,31 @@ export function usePriceAlerts() {
 
       ws.onmessage = (e) => {
         try {
-          const payload = JSON.parse(e.data);
-          if (payload.type === "PRICE_ALERT") {
+          const msg = JSON.parse(e.data);
+          let notif: AlertNotification | null = null;
+          if (msg.type === "PRICE_ALERT") {
             // targetPrice is in lamports; convert to SOL for display
-            const solPrice = payload.targetPrice
-              ? (Number(payload.targetPrice) / 1e9).toFixed(8)
-              : "?";
-            const notif: AlertNotification = {
-              id: payload.alertId ?? String(Date.now()),
-              creatorHandle: payload.creatorHandle ?? "unknown",
-              targetPriceSol: solPrice,
-              direction: payload.direction ?? "ABOVE",
+            const solPrice = msg.targetPrice ? (Number(msg.targetPrice) / 1e9).toFixed(8) : "?";
+            notif = {
+              id: msg.alertId ?? String(Date.now()), kind: "price",
+              creatorHandle: msg.creatorHandle ?? "unknown",
+              targetPriceSol: solPrice, direction: msg.direction ?? "ABOVE",
               triggeredAt: Date.now(),
             };
-            setNotifications((prev) =>
-              prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev].slice(0, 5)
-            );
-            // Auto-dismiss after 8s
-            setTimeout(() => {
-              setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
-            }, 8000);
-            // Refresh active alerts list
-            refetch();
+            refetch(); // a triggered alert changes the active-alerts list
+          } else if (msg.event && msg.payload) {
+            // general notify() fan-out (notifs:<wallet>) — dividends, IPO, deals, …
+            const p = msg.payload;
+            notif = {
+              id: `${msg.event}:${msg.timestamp ?? Date.now()}`, kind: "event",
+              event: msg.event, badge: p.badge, heading: p.heading, body: p.body,
+              ctaText: p.ctaText, ctaUrl: p.ctaUrl, triggeredAt: Date.now(),
+            };
           }
+          if (!notif) return;
+          const n = notif;
+          setNotifications((prev) => prev.some((x) => x.id === n.id) ? prev : [n, ...prev].slice(0, 5));
+          setTimeout(() => setNotifications((prev) => prev.filter((x) => x.id !== n.id)), 8000);
         } catch { /* ignore */ }
       };
 

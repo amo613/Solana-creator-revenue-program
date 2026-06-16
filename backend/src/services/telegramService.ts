@@ -98,12 +98,16 @@ export async function handleTelegramUpdate(update: any): Promise<void> {
   logger.info(`[Telegram] linked tg:${fromId} → ${contact.walletAddress.slice(0, 8)}…`);
 }
 
-export async function sendTelegramMessage(chatId: number | string, text: string): Promise<void> {
-  if (!BOT_TOKEN || !chatId) return;
+// Returns true on a confirmed send, false otherwise — so notify() can roll back its
+// dedup log and retry. Existing fire-and-forget callers (marketplace) simply ignore it.
+export async function sendTelegramMessage(chatId: number | string, text: string): Promise<boolean> {
+  if (!BOT_TOKEN || !chatId) return false;
   try {
     await axios.post(`${API}/sendMessage`, { chat_id: chatId, text }, { timeout: 10_000 });
+    return true;
   } catch (err) {
     logger.warn({ err: (err as Error).message }, "[Telegram] sendMessage failed");
+    return false;
   }
 }
 

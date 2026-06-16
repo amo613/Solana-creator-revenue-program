@@ -92,7 +92,9 @@ export async function alertRoutes(app: FastifyInstance) {
       return;
     }
 
-    const channel = `alerts:${wallet}`;
+    // alerts: = price-alert pushes (alertService); notifs: = the general notification
+    // fan-out (notify() in-app channel — dividends, IPO, deals, …). One socket, both.
+    const channels = [`alerts:${wallet}`, `notifs:${wallet}`];
 
     const sub = redis.duplicate();
     let closed = false;
@@ -113,7 +115,7 @@ export async function alertRoutes(app: FastifyInstance) {
       socket.send(message);
     }
 
-    sub.subscribe(channel, (err) => {
+    sub.subscribe(...channels, (err) => {
       if (err) logger.error({ err }, "[AlertsWS] subscribe error");
     });
 
@@ -123,13 +125,13 @@ export async function alertRoutes(app: FastifyInstance) {
 
     socket.on("close", () => {
       closed = true;
-      sub.unsubscribe(channel).catch(() => {});
+      sub.unsubscribe(...channels).catch(() => {});
       sub.quit().catch(() => {});
     });
 
     socket.on("error", () => {
       closed = true;
-      sub.unsubscribe(channel).catch(() => {});
+      sub.unsubscribe(...channels).catch(() => {});
       sub.quit().catch(() => {});
     });
   });

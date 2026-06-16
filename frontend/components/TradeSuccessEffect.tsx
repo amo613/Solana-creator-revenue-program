@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import ToastCard from "@/components/ToastCard";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 export type TradeEffectType = "buy" | "sell" | "dividend" | "vesting";
@@ -13,48 +14,30 @@ interface Toast {
     txSig?: string;
 }
 
-// ─── Toast item ─────────────────────────────────────────────────────────────
+// type → accent + badge for the SHARED ToastCard (one look across all toasts).
+const ACCENT: Record<TradeEffectType, string> = { buy: "var(--lime)", sell: "var(--down)", dividend: "var(--warn)", vesting: "var(--info)" };
+const BADGE: Record<TradeEffectType, string> = { buy: "Buy", sell: "Sell", dividend: "Dividend", vesting: "Vesting" };
+
+// ─── Toast item (renders the shared ToastCard) ───────────────────────────────
 function ToastEl({ toast, onDone }: { toast: Toast; onDone: () => void }) {
     useEffect(() => {
         const t = setTimeout(onDone, 4000);
         return () => clearTimeout(t);
     }, [onDone]);
 
-    const cfg = {
-        buy: { bg: "rgba(74,222,128,0.12)", border: "rgba(74,222,128,0.35)", text: "#4ade80", icon: "✅" },
-        sell: { bg: "rgba(239,68,68,0.12)", border: "rgba(239,68,68,0.35)", text: "#f87171", icon: "✅" },
-        dividend: { bg: "rgba(250,204,21,0.12)", border: "rgba(250,204,21,0.35)", text: "#fbbf24", icon: "🎉" },
-        vesting: { bg: "rgba(167,139,250,0.12)", border: "rgba(167,139,250,0.35)", text: "#a78bfa", icon: "🔓" },
-    }[toast.type];
+    // the card carries its own status dot, so drop a leading status emoji from the copy
+    const heading = toast.message.replace(/^(✅|💰|🔓|🎉)\s*/, "");
 
     return (
-        <div style={{
-            background: cfg.bg,
-            border: `1px solid ${cfg.border}`,
-            borderRadius: 12,
-            padding: "12px 18px",
-            maxWidth: 340,
-            color: cfg.text,
-            fontWeight: 600,
-            fontSize: 14,
-            lineHeight: 1.5,
-            marginBottom: 8,
-            animation: "tradeToastIn 0.35s cubic-bezier(0.34,1.56,0.64,1) both",
-            backdropFilter: "blur(16px)",
-            boxShadow: `0 4px 24px ${cfg.border}`,
-        }}>
-            {cfg.icon} {toast.message}
-            {toast.txSig && (
-                <a
-                    href={`https://solscan.io/tx/${toast.txSig}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ display: "block", marginTop: 4, fontSize: 11, opacity: 0.7, color: "inherit" }}
-                >
-                    View on Solscan ↗
-                </a>
-            )}
-        </div>
+        <ToastCard d={{
+            id: String(toast.id),
+            badge: BADGE[toast.type],
+            accent: ACCENT[toast.type],
+            heading,
+            linkText: toast.txSig ? "View on Solscan ↗" : undefined,
+            linkHref: toast.txSig ? `https://solscan.io/tx/${toast.txSig}` : undefined,
+            onDismiss: onDone,
+        }} />
     );
 }
 
@@ -174,19 +157,12 @@ export function useTradeEffect() {
     // This way React reconciles normally without unmounting/remounting on each state change.
     const portal = typeof window === "undefined" ? null : createPortal(
         <>
-            <style>{`
-        @keyframes tradeToastIn {
-          from { opacity: 0; transform: translateX(40px) scale(0.9); }
-          to   { opacity: 1; transform: translateX(0) scale(1); }
-        }
-      `}</style>
-
-            {/* Toast stack – bottom right */}
+            {/* Toast stack – bottom right (shared ToastCard look) */}
             {toasts.length > 0 && (
                 <div style={{
                     position: "fixed", bottom: 24, right: 24,
                     zIndex: 10000, display: "flex", flexDirection: "column-reverse",
-                    alignItems: "flex-end",
+                    alignItems: "flex-end", gap: 10,
                 }}>
                     {toasts.map((t) => (
                         <ToastEl key={t.id} toast={t} onDone={() => removeToast(t.id)} />

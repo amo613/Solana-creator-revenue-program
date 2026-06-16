@@ -202,7 +202,7 @@
     background:linear-gradient(90deg,#22c55e 0%, var(--lime) 30%, var(--lime) 60%, var(--ink-mute) 100%);
     box-shadow:0 0 24px -2px var(--lime-glow);
   }
-  .rh-row{display:grid;grid-template-columns:repeat(4,1fr);gap:30px;width:100%;position:relative;margin-top:0}
+  .rh-row{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;width:100%;position:relative;margin-top:0}
   .rh-step{display:flex;flex-direction:column;align-items:flex-start;gap:18px;position:relative;padding-top:60px}
   .rh-dot{position:absolute;top:-13px;left:12px;width:24px;height:24px;border-radius:50%;background:var(--ink-mute);box-shadow:0 0 0 6px rgba(255,255,255,.04)}
   .rh-step.live .rh-dot{background:#22c55e;box-shadow:0 0 0 8px rgba(34,197,94,.18), 0 0 24px #22c55e}
@@ -213,23 +213,7 @@
   .rh-step.future .rh-q{color:var(--ink-dim)}
   .rh-h{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.2;max-width:340px}
 
-  /* ───────────── SLIDE 6 (team) ───────────── */
-  .team-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;margin-top:60px;align-content:center}
-  .member{display:flex;flex-direction:column;gap:18px;align-items:flex-start}
-  .member .avatar{
-    width:340px;height:340px;border-radius:24px;overflow:hidden;
-    border:1px solid rgba(207,252,4,.25);
-    box-shadow:0 30px 60px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(207,252,4,.04);
-    position:relative;
-  }
-  .member .avatar img{width:100%;height:100%;object-fit:cover;filter:saturate(.9) contrast(1.05)}
-  .member .name{font-size:44px;font-weight:700;letter-spacing:-.02em}
-  .member .role{font-family:'JetBrains Mono',monospace;font-size:18px;letter-spacing:.18em;color:var(--lime);text-transform:uppercase}
-  .team-foot{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;margin-top:48px;padding-top:32px;border-top:1px solid var(--line-soft)}
-  .team-foot .v{font-family:'JetBrains Mono',monospace;font-size:54px;color:var(--lime);letter-spacing:-.02em;line-height:1}
-  .team-foot .l{color:var(--ink-dim);font-size:20px;letter-spacing:.15em;text-transform:uppercase;margin-top:10px}
-
-  /* ───────────── SLIDE 7 (QR) ───────────── */
+  /* ───────────── SLIDE 6 (QR) ───────────── */
   .qr-wrap{display:grid;grid-template-columns:1fr 1fr;gap:80px;flex:1;align-items:center;margin-top:20px}
   .qr-h{font-size:140px;line-height:.92;letter-spacing:-.04em;font-weight:800;margin:0}
   .qr-url{
@@ -267,7 +251,7 @@
           <svg viewBox="0 0 32 32" fill="none"><path d="M16 2 L19.6 12.4 L30.4 12.8 L21.8 19.6 L25 30 L16 23.6 L7 30 L10.2 19.6 L1.6 12.8 L12.4 12.4 Z" fill="#CFFC04" stroke="#CFFC04" stroke-linejoin="round" stroke-width="1.2"/></svg>
           <span>Klout</span>
         </div>
-        <div class="slide-num">01 / 07</div>
+        <div class="slide-num">01 / 06</div>
       </div>
     </div>
 
@@ -336,7 +320,7 @@
     <div class="slide-pad">
       <div class="topbar">
         <div class="eyebrow">/ Problem</div>
-        <div class="slide-num">02 / 07</div>
+        <div class="slide-num">02 / 06</div>
       </div>
 
       <h2 style="font-size:96px;line-height:.95;letter-spacing:-.04em;margin:20px 0 0;font-weight:800">
@@ -383,7 +367,7 @@
     <div class="slide-pad">
       <div class="topbar">
         <div class="eyebrow">/ Solution</div>
-        <div class="slide-num">03 / 07</div>
+        <div class="slide-num">03 / 06</div>
       </div>
 
       <div class="solution-wrap">
@@ -393,7 +377,7 @@
             <span class="sl-line">One IPO to lift <span class="accent">creators.</span></span>
             <span class="sl-line">One dividend to pay <span class="accent">supporters.</span></span>
             <span class="sl-line">One AMM to attract <span class="accent">degens.</span></span>
-            <span class="sl-line">And the LP <span class="accent">provides them all.</span></span>
+            <span class="sl-line">Brands fund the deals — <span class="accent">a cut returns as dividends.</span></span>
           </h2>
         </div>
 
@@ -401,30 +385,48 @@
           <div class="ring-outer"></div>
           <div class="ring-inner"></div>
 
+          <!-- directional flow: the full circle -->
+          <svg class="flow-arc" viewBox="0 0 760 760" aria-hidden="true"
+               style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1">
+            <defs>
+              <marker id="flowhead" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+                <path d="M1 1 L9 5 L1 9" fill="none" stroke="#CFFC04" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </marker>
+            </defs>
+            <path d="M 380 40 A 340 340 0 1 1 40 380" fill="none"
+                  stroke="rgba(207,252,4,.40)" stroke-width="2" stroke-dasharray="2 12"
+                  stroke-linecap="round" marker-end="url(#flowhead)"/>
+          </svg>
+
           <div class="circle-center">
             <svg viewBox="0 0 32 32" fill="none"><path d="M16 2 L19.6 12.4 L30.4 12.8 L21.8 19.6 L25 30 L16 23.6 L7 30 L10.2 19.6 L1.6 12.8 L12.4 12.4 Z" fill="#CFFC04"/></svg>
           </div>
 
-          <!-- 4 nodes around -->
+          <!-- 5 nodes around (the full circle) -->
           <div class="node" style="left:50%;top:0">
             <div class="ico">🎬</div>
             <div class="t">Creators</div>
-            <div class="s">Get IPO</div>
+            <div class="s">Get IPO + deals</div>
           </div>
-          <div class="node" style="left:100%;top:50%">
+          <div class="node" style="left:97.6%;top:34.5%">
             <div class="ico">💎</div>
             <div class="t">Investors</div>
             <div class="s">Get Dividends</div>
           </div>
-          <div class="node" style="left:50%;top:100%;width:300px">
+          <div class="node" style="left:79.4%;top:90.5%">
             <div class="ico">🌊</div>
             <div class="t">LP&nbsp;Providers</div>
             <div class="s">Get Fees</div>
           </div>
-          <div class="node" style="left:0;top:50%">
+          <div class="node" style="left:20.6%;top:90.5%">
             <div class="ico">🎲</div>
             <div class="t">Degens</div>
             <div class="s">Can Trade</div>
+          </div>
+          <div class="node" style="left:2.4%;top:34.5%">
+            <div class="ico">📣</div>
+            <div class="t">Brands</div>
+            <div class="s">Fund Deals</div>
           </div>
         </div>
       </div>
@@ -437,7 +439,7 @@
     <div class="slide-pad">
       <div class="topbar">
         <div class="eyebrow">/ Where we stand</div>
-        <div class="slide-num">04 / 07</div>
+        <div class="slide-num">04 / 06</div>
       </div>
 
       <h2 style="font-size:120px;line-height:.95;letter-spacing:-.04em;margin:24px 0 0;font-weight:800">
@@ -447,15 +449,20 @@
       <div class="built-grid">
         <div class="built-card big">
           <div class="k">Core protocol</div>
-          <div class="h">IPO + Dividends + 3-way fee split</div>
+          <div class="h">IPO + dividends + on-chain enforcement</div>
           <div class="chk">●</div>
         </div>
         <div class="built-card">
-          <div class="k">Valuation</div>
-          <div class="h">Valuation Tool</div>
+          <div class="k">Score</div>
+          <div class="h">Klout Score · 0–1000</div>
           <div class="chk">●</div>
         </div>
 
+        <div class="built-card">
+          <div class="k">Marketplace</div>
+          <div class="h">Brand ↔ Creator escrow</div>
+          <div class="chk">●</div>
+        </div>
         <div class="built-card">
           <div class="k">Liquidity</div>
           <div class="h">AMM</div>
@@ -466,15 +473,11 @@
           <div class="h">ETF-style baskets</div>
           <div class="chk">●</div>
         </div>
-        <div class="built-card">
-          <div class="k">Infra</div>
-          <div class="h">JITO integration</div>
-          <div class="chk">●</div>
-        </div>
 
         <div class="built-card status-card">
           <div class="k">Status</div>
-          <div class="h">Every program tested with real users.</div>
+          <div class="h">Tested with real users.</div>
+          <div class="status-sub">Soft-cap IPOs · JITO · 5 Anchor programs — live on Devnet.</div>
           <div class="chk">●</div>
         </div>
       </div>
@@ -487,7 +490,7 @@
     <div class="slide-pad">
       <div class="topbar">
         <div class="eyebrow">/ Roadmap</div>
-        <div class="slide-num">05 / 07</div>
+        <div class="slide-num">05 / 06</div>
       </div>
 
       <h2 style="font-size:96px;line-height:.95;letter-spacing:-.04em;margin:24px 0 0;font-weight:800">
@@ -500,7 +503,7 @@
           <div class="rh-step live">
             <div class="rh-dot"></div>
             <div class="rh-q">Now · Devnet</div>
-            <div class="rh-h">Live with real users</div>
+            <div class="rh-h">Everything live — equity + marketplace, real users</div>
           </div>
           <div class="rh-step next">
             <div class="rh-dot"></div>
@@ -509,13 +512,8 @@
           </div>
           <div class="rh-step future">
             <div class="rh-dot"></div>
-            <div class="rh-q">Q1 · 2027</div>
-            <div class="rh-h">Advertisers close the loop</div>
-          </div>
-          <div class="rh-step future">
-            <div class="rh-dot"></div>
-            <div class="rh-q">2027 →</div>
-            <div class="rh-h">The full circle of content</div>
+            <div class="rh-q">Q4 · 2026</div>
+            <div class="rh-h">200 creators + 50–100 brands</div>
           </div>
         </div>
       </div>
@@ -523,56 +521,15 @@
   </section>
 
 
-  <!-- ───────────── SLIDE 6: TEAM ───────────── -->
-  <section data-screen-label="06 Team">
-    <div class="slide-pad">
-      <div class="topbar">
-        <div class="eyebrow">/ Team</div>
-        <div class="slide-num">06 / 07</div>
-      </div>
-
-      <h2 style="font-size:120px;line-height:.95;letter-spacing:-.04em;margin:24px 0 0;font-weight:800">
-        Not our <span class="accent">first rodeo.</span>
-      </h2>
-
-      <div class="team-grid">
-        <div class="member">
-          <div class="avatar"><img src="assets/armin-comic.png" alt="Armin" /></div>
-          <div class="role">Co-Founder · CEO</div>
-          <div class="name">Armin</div>
-        </div>
-        <div class="member">
-          <div class="avatar"><img src="assets/adesoye-comic.jpg" alt="Adesoye" /></div>
-          <div class="role">Co-Founder · CMO</div>
-          <div class="name">Adesoye</div>
-        </div>
-        <div class="member">
-          <div class="avatar"><img src="assets/taku.jpg" alt="Taku" /></div>
-          <div class="role">Co-Founder · CTO</div>
-          <div class="name">Taku</div>
-        </div>
-      </div>
-
-      <div class="team-foot">
-        <div><div class="v">20+ yrs</div><div class="l">Combined experience</div></div>
-        <div><div class="v">3+ projects</div><div class="l">Shipped together</div></div>
-        <div><div class="v">100%</div><div class="l">Full-time on Klout</div></div>
-      </div>
-
-
-    </div>
-  </section>
-
-
-  <!-- ───────────── SLIDE 7: QR / CTA ───────────── -->
-  <section data-screen-label="07 Get on">
+  <!-- ───────────── SLIDE 6: QR / CTA ───────────── -->
+  <section data-screen-label="06 Get on">
     <div class="slide-pad">
       <div class="topbar">
         <div class="logo">
           <svg viewBox="0 0 32 32" fill="none"><path d="M16 2 L19.6 12.4 L30.4 12.8 L21.8 19.6 L25 30 L16 23.6 L7 30 L10.2 19.6 L1.6 12.8 L12.4 12.4 Z" fill="#CFFC04"/></svg>
           <span>Klout</span>
         </div>
-        <div class="slide-num">07 / 07</div>
+        <div class="slide-num">06 / 06</div>
       </div>
 
       <div class="qr-wrap">
