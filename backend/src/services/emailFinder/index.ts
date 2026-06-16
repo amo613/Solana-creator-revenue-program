@@ -48,7 +48,7 @@ export async function findCreatorEmail(platform: string, handle: string, opts?: 
   // crawl linked pages + their contact subpages (EU creators are legally
   // required to publish a contact e-mail in /impressum — high-value target)
   const checked: string[] = [];
-  for (const link of expandWithContactPages(dedupeLinks(profile.links)).slice(0, maxLinks)) {
+  for (const link of withContactPages(dedupeLinks(profile.links)).slice(0, maxLinks)) {
     checked.push(link);
     for (const h of await emailsFromUrl(link)) add(h);
     if (hits.size > 0 && [...hits.values()].some((x) => x.source.startsWith("business") || x.source.startsWith("bio"))) break; // already have a strong hit
@@ -66,16 +66,23 @@ export async function findCreatorEmail(platform: string, handle: string, opts?: 
   };
 }
 
-// for each homepage, also probe the usual contact subpages (DE/EU + EN)
+// for each homepage, also probe the usual contact subpages (DE/EU + EN). Single
+// source — also used by resolver.ts (B2 headless). Scheme-less bio links (TikTok's
+// "kybba.world/tour") are normalized to https:// so callers don't each re-do it.
 const CONTACT_PATHS = ["impressum", "kontakt", "contact", "about", "ueber-mich", "legal"];
-function expandWithContactPages(links: string[]): string[] {
+function normalizeUrl(l: string): string {
+  const t = l.trim();
+  return /^https?:\/\//i.test(t) ? t : `https://${t.replace(/^\/+/, "")}`;
+}
+export function withContactPages(links: string[]): string[] {
   const out: string[] = [];
-  for (const l of links) {
+  for (const raw of links) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const l = normalizeUrl(raw);
     out.push(l);
     try {
       const u = new URL(l);
-      const isHome = u.pathname === "/" || u.pathname === "";
-      if (isHome) for (const p of CONTACT_PATHS) out.push(`${u.origin}/${p}`);
+      if (u.pathname === "/" || u.pathname === "") for (const p of CONTACT_PATHS) out.push(`${u.origin}/${p}`);
     } catch { /* skip */ }
   }
   return [...new Set(out)];

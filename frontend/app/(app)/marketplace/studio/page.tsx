@@ -12,8 +12,8 @@ import {
   getMktMyBrand, upsertMktBrand, uploadBrandLogo, createMktCampaign, fundInit, fundConfirm,
   createMktBundle, bundleFundInit, bundleFundConfirm,
   getMktHireCreators, getMktDiscoverCreators, inviteDiscoveryCreator, signAndSendInstructions, fmtUsdc, toRawUsdc,
-  MktBrand, MktCampaign, MktHireCreator,
-  RequiredElements, DEAL_PLATFORMS, PLATFORM_METRIC_OPTIONS, PLATFORM_TASK_OPTIONS, PLATFORM_ELEMENT_FIELDS, PLATFORM_MEDIA_OPTIONS,
+  getMktCapabilities, MktBrand, MktCampaign, MktHireCreator,
+  RequiredElements, MktCapabilities,
 } from "@/lib/marketplace";
 import { MPanel, MStatus, ModeBadge, Bar, Icon, Segmented, TASK_LABELS, BrandLogo } from "@/components/marketplace/ui";
 
@@ -237,6 +237,14 @@ const TASK_PARAM_PH: Record<string, string> = { FOLLOW: "@account", POST_HASHTAG
 // task types that need NO param field (just "do the action / post a video|image")
 const NO_PARAM_TASKS = new Set(["POST_VIDEO", "POST_IMAGE"]);
 
+// Robust http(s) URL check (CLICKS destinations) — real URL parse, not a loose regex.
+function isHttpUrl(s: string): boolean {
+  const t = (s || "").trim();
+  if (!t || /\s/.test(t)) return false;
+  try { const u = new URL(t); return (u.protocol === "http:" || u.protocol === "https:") && /\.[a-z]{2,}$/i.test(u.hostname); }
+  catch { return false; }
+}
+
 function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: () => void }) {
   const router = useRouter();
   const wallet = useWallet();
@@ -249,9 +257,9 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
     req: {} as RequiredElements,             // required content elements, each its own field (P1)
     minScore: "", minFollowers: "", endAt: "",
     // DEAL milestones: metric gate + threshold + amount (brand-escrow parity, P1)
-    milestones: [{ metric: "POSTED" as string, threshold: "", amount: "" }],
+    milestones: [{ metric: "POSTED" as string, threshold: "", amount: "", clickDestUrl: "", clickLocation: "" }],
     pool: "100", winnerCount: "10",
-    tasks: [{ type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "" }] as { type: string; platform: string; param: string; minMetric: string; metricKey: string }[],
+    tasks: [{ type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "", clickDestUrl: "", clickLocation: "" }] as { type: string; platform: string; param: string; minMetric: string; metricKey: string; clickDestUrl: string; clickLocation: string }[],
     aiGuidelines: "",                        // optional non-binding vision hint (V2)
     invited: [] as string[], inviteMsg: "", openApply: true,
     // off-platform discovery picks (e.g. MrBeast) → outreach on fund, deal only on claim+accept
@@ -275,6 +283,11 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
     if (m.metric === "POSTED") return true;
     const t = Number(m.threshold);
     if (!(t > 0)) return false;
+    // CLICKS additionally needs a valid destination URL + a placement location
+    if (m.metric === "CLICKS") {
+      if (!isHttpUrl(m.clickDestUrl)) return false;
+      if (!m.clickLocation) return false;
+    }
     // ascending only WITHIN the same metric — comparing LIKES vs VIEWS is meaningless (CodeRabbit)
     const prevSameMetric = form.milestones.slice(0, i).filter((x) => x.metric === m.metric).map((x) => Number(x.threshold));
     return prevSameMetric.every((p) => t > p);
@@ -284,19 +297,39 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
   const [errMsg, setErrMsg] = React.useState("");
   const [campaignId, setCampaignId] = React.useState<string | null>(null);
 
+  // Capability matrix — fetched from the backend (single source of truth, Option B).
+  // The wizard body waits for it so the platform/metric/task dropdowns are never stale.
+  const [caps, setCaps] = React.useState<MktCapabilities | null>(null);
+  const [capsErr, setCapsErr] = React.useState(false);
+  React.useEffect(() => { getMktCapabilities().then(setCaps).catch(() => setCapsErr(true)); }, []);
+
+  // Quest LINK_CLICKS tasks need a valid dest URL + a supported placement + a positive
+  // integer click goal — gate them frontend-side (mirrors msValid for deals) so the wizard
+  // fails early instead of only at create-campaign after "Fund & launch" (CodeRabbit).
+  const tasksValid = !isQuest || !caps || form.tasks.every((t) => {
+    if (t.type !== "LINK_CLICKS") return true;
+    const allowedLocs = caps.clickLocations[t.platform] ?? [];
+    const goal = Number(t.minMetric);
+    return isHttpUrl(t.clickDestUrl)
+      && allowedLocs.some((o) => o.v === t.clickLocation)
+      && Number.isSafeInteger(goal) && goal > 0;
+  });
+
   const paramKeyFor = (type: string) =>
     type === "FOLLOW" ? "account" : type === "POST_HASHTAG" ? "hashtag" : type === "POST_CASHTAG" ? "cashtag"
     : type === "POST_MENTION" ? "mention" : type === "POST_LINK" ? "link" : ["RETWEET", "QUOTE", "REPLY"].includes(type) ? "post"
     : type === "TELEGRAM_JOIN" ? "account" : "keyword";
 
   // metric → label for the auto-generated milestone title (DealMilestone.title is required)
-  const METRIC_TITLE: Record<string, string> = { POSTED: "Deliver the post", LIKES: "Likes", VIEWS: "Views", COMMENTS: "Comments", SHARES: "Shares" };
+  const METRIC_TITLE: Record<string, string> = { POSTED: "Deliver the post", LIKES: "Likes", VIEWS: "Views", COMMENTS: "Comments", SHARES: "Shares", CLICKS: "Link clicks" };
   const milestonePayload = () =>
     form.milestones.filter((m) => Number(m.amount) > 0).map((m, i) => ({
       title: m.metric === "POSTED" ? `Milestone ${i + 1} — delivery` : `${METRIC_TITLE[m.metric]} ≥ ${Number(m.threshold).toLocaleString()}`,
       metric: m.metric,
       threshold: m.metric === "POSTED" ? undefined : String(Math.round(Number(m.threshold))),
       amountUsdc: toRawUsdc(m.amount),
+      // CLICKS only: destination + placement location (backend mints the tracked link)
+      ...(m.metric === "CLICKS" ? { clickDestUrl: (m.clickDestUrl || "").trim(), clickLocation: m.clickLocation } : {}),
     }));
 
   // Off-platform picks: outreach only (PendingInvite + resolve e-mail + Resend mail).
@@ -359,8 +392,14 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
         body.questType = "FCFS";
         body.tasks = form.tasks.map((t) => {
           const params: Record<string, unknown> = {};
-          if (!NO_PARAM_TASKS.has(t.type) && t.param) params[paramKeyFor(t.type)] = t.param;
-          if (t.minMetric && t.metricKey) { params.minMetric = Number(t.minMetric); params.metricKey = t.metricKey; }
+          if (t.type === "LINK_CLICKS") {
+            params.clickDestUrl = (t.clickDestUrl || "").trim();
+            params.clickLocation = t.clickLocation;
+            params.minMetric = Number(t.minMetric);
+          } else {
+            if (!NO_PARAM_TASKS.has(t.type) && t.param) params[paramKeyFor(t.type)] = t.param;
+            if (t.minMetric && t.metricKey) { params.minMetric = Number(t.minMetric); params.metricKey = t.metricKey; }
+          }
           return { type: t.type, platform: t.platform, params };
         });
       } else {
@@ -389,6 +428,16 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
   const next = () => setStep((s) => Math.min(steps.length - 1, s + 1));
   const back = () => (step === 0 ? onExit() : setStep((s) => s - 1));
   const inp: React.CSSProperties = { width: "100%", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "10px 12px", color: "var(--ink-0)", fontSize: 13.5, outline: "none" };
+
+  if (!caps) {
+    return (
+      <div style={{ maxWidth: 1080, margin: "0 auto", padding: "60px 32px", textAlign: "center", color: capsErr ? "var(--down)" : "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 13 }}>
+        {capsErr
+          ? <>Couldn’t load campaign options. <a onClick={() => { setCapsErr(false); getMktCapabilities().then(setCaps).catch(() => setCapsErr(true)); }} style={{ color: "var(--lime)", cursor: "pointer" }}>Retry</a></>
+          : "Loading campaign options…"}
+      </div>
+    );
+  }
 
   return (
     <div style={{ background: "var(--bg-0)", minHeight: "100%" }}>
@@ -461,7 +510,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                   <div>
                     <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 8, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Target platform</div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {DEAL_PLATFORMS.map((p) => {
+                      {caps.dealPlatforms.map((p) => {
                         const on = form.platform === p;
                         return <button key={p} onClick={() => setForm((f) => ({ ...f, platform: p, req: {} }))}
                           style={{ padding: "8px 14px", borderRadius: 6, border: `1px solid ${on ? "var(--lime)" : "var(--line-1)"}`, background: on ? "var(--lime-soft)" : "var(--bg-2)", color: on ? "var(--lime)" : "var(--ink-2)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>{p}</button>;
@@ -475,9 +524,9 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                       Required elements <span style={{ textTransform: "none", color: "var(--ink-4)" }}>— the creator's post must contain these (verified, not free text)</span>
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                      {(PLATFORM_ELEMENT_FIELDS[form.platform] ?? []).map((k) => k === "media" ? (
+                      {(caps.elementFields[form.platform] ?? []).map((k) => k === "media" ? (
                         <select key={k} value={form.req.media ?? ""} onChange={(e) => setReq("media", e.target.value)} style={inp}>
-                          {(PLATFORM_MEDIA_OPTIONS[form.platform] ?? PLATFORM_MEDIA_OPTIONS.X).map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                          {(caps.mediaOptions[form.platform] ?? caps.mediaOptions.X).map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                         </select>
                       ) : (
                         <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "0 10px" }}>
@@ -505,7 +554,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
               </div>
               <div style={{ display: "grid", gap: 10 }}>
                 {form.milestones.map((m, i) => {
-                  const opts = PLATFORM_METRIC_OPTIONS[form.platform] ?? PLATFORM_METRIC_OPTIONS.X;
+                  const opts = caps.metricOptions[form.platform] ?? caps.metricOptions.X;
                   const upd = (patch: any) => set("milestones", form.milestones.map((x, j) => j === i ? { ...x, ...patch } : x));
                   // per-row validation (highlight the exact bad field, red — not one generic line)
                   const badAmount = !(Number(m.amount) > 0);
@@ -532,8 +581,25 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                     </div>
                     {(badAmount || badThreshold) && (
                       <div style={{ fontSize: 11, color: "var(--down)", fontFamily: "var(--font-mono)", marginTop: 4, paddingLeft: 32 }}>
-                        {badAmount ? "Betrag muss > 0 sein." : `${m.metric}-Schwelle muss höher sein als die vorige ${m.metric}-Stufe (gleiche Metrik steigt; andere Metriken sind unabhängig).`}
+                        {badAmount ? "Amount must be > 0." : `${m.metric} threshold must be higher than the previous ${m.metric} tier (the same metric ascends; different metrics are independent).`}
                       </div>
+                    )}
+                    {m.metric === "CLICKS" && (
+                      <>
+                        <div style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) 170px 32px", gap: 8, alignItems: "center", marginTop: 6 }}>
+                          <span />
+                          <input value={m.clickDestUrl} onChange={(e) => upd({ clickDestUrl: e.target.value })} placeholder="https://your-landing-page.com"
+                            style={{ ...inp, minWidth: 0, ...(m.clickDestUrl && !isHttpUrl(m.clickDestUrl) ? { border: red } : {}) }} />
+                          <select value={m.clickLocation} onChange={(e) => upd({ clickLocation: e.target.value })} style={{ ...inp, minWidth: 0 }}>
+                            <option value="">Where? *</option>
+                            {(caps.clickLocations[form.platform] ?? caps.clickLocations.X).map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                          </select>
+                          <span />
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 4, paddingLeft: 32 }}>
+                          We mint a tracked <span style={{ color: "var(--lime)" }}>klout.online/l/…</span> link the creator places; unique, bot-filtered clicks count toward the threshold.
+                        </div>
+                      </>
                     )}
                     </div>
                   );
@@ -552,8 +618,8 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                   })}
                 </div>
               </div>
-              <button onClick={() => set("milestones", [...form.milestones, { metric: "POSTED", threshold: "", amount: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }} disabled={form.milestones.length >= 10}><Icon.plus /> Add milestone</button>
-              <div style={{ marginTop: 8, fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Verschiedene Metriken (z.B. 100 Likes, dann 5 Kommentare) sind frei kombinierbar — nur dieselbe Metrik muss aufsteigen.</div>
+              <button onClick={() => set("milestones", [...form.milestones, { metric: "POSTED", threshold: "", amount: "", clickDestUrl: "", clickLocation: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }} disabled={form.milestones.length >= 10}><Icon.plus /> Add milestone</button>
+              <div style={{ marginTop: 8, fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Different metrics (e.g. 100 likes, then 5 comments) can be mixed freely — only the same metric has to ascend.</div>
             </div>
           )}
 
@@ -571,14 +637,16 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
               <div style={{ fontSize: 12, color: "var(--ink-3)", marginBottom: 8, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Required tasks <span style={{ textTransform: "none", color: "var(--ink-4)" }}>— only what the platform can verify</span></div>
               <div style={{ display: "grid", gap: 10 }}>
                 {form.tasks.map((t, i) => {
-                  const typeOpts = PLATFORM_TASK_OPTIONS[t.platform] ?? [];
-                  const metricOpts = (PLATFORM_METRIC_OPTIONS[t.platform] ?? []).filter((o) => o.v !== "POSTED");
-                  const needsParam = !NO_PARAM_TASKS.has(t.type) && t.type !== "TELEGRAM_JOIN";
+                  const typeOpts = caps.taskOptions[t.platform] ?? [];
+                  const isClicks = t.type === "LINK_CLICKS";
+                  const metricOpts = (caps.metricOptions[t.platform] ?? []).filter((o) => o.v !== "POSTED" && o.v !== "CLICKS");
+                  const needsParam = !NO_PARAM_TASKS.has(t.type) && t.type !== "TELEGRAM_JOIN" && !isClicks;
+                  const clickLocs = caps.clickLocations[t.platform] ?? caps.clickLocations.X;
                   const upd = (patch: any) => set("tasks", form.tasks.map((x, j) => j === i ? { ...x, ...patch } : x));
                   return (
                     <div key={i} style={{ display: "grid", gap: 6, padding: 10, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
                       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        <select value={t.platform} onChange={(e) => { const p = e.target.value; upd({ platform: p, type: (PLATFORM_TASK_OPTIONS[p] ?? ["FOLLOW"])[0], param: "", minMetric: "", metricKey: "" }); }} style={{ ...inp, width: 116 }}>
+                        <select value={t.platform} onChange={(e) => { const p = e.target.value; upd({ platform: p, type: (caps.taskOptions[p] ?? ["FOLLOW"])[0], param: "", minMetric: "", metricKey: "", clickDestUrl: "", clickLocation: "" }); }} style={{ ...inp, width: 116 }}>
                           {["X", "YOUTUBE", "TIKTOK", "TELEGRAM"].map((p) => <option key={p}>{p}</option>)}
                         </select>
                         <select value={t.type} onChange={(e) => upd({ type: e.target.value, param: "" })} style={{ ...inp, flex: 1 }}>
@@ -600,11 +668,25 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                           {t.metricKey && <input value={t.minMetric} onChange={(e) => upd({ minMetric: e.target.value })} placeholder="threshold" style={{ ...inp, width: 130, fontFamily: "var(--font-mono)" }} />}
                         </div>
                       )}
+                      {/* CLICKS task: destination URL + placement + click goal (we mint a per-creator tracked link) */}
+                      {isClicks && (
+                        <>
+                          <input value={t.clickDestUrl} onChange={(e) => upd({ clickDestUrl: e.target.value })} placeholder="https://your-landing-page.com" style={{ ...inp, fontFamily: "var(--font-mono)" }} />
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <select value={t.clickLocation} onChange={(e) => upd({ clickLocation: e.target.value })} style={{ ...inp, width: 180 }}>
+                              <option value="">Where? *</option>
+                              {clickLocs.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                            </select>
+                            <input value={t.minMetric} onChange={(e) => upd({ minMetric: e.target.value })} placeholder="clicks to win" style={{ ...inp, width: 130, fontFamily: "var(--font-mono)" }} />
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Each winner places their unique <span style={{ color: "var(--lime)" }}>klout.online/l/…</span> link; unique bot-filtered clicks count.</div>
+                        </>
+                      )}
                     </div>
                   );
                 })}
               </div>
-              <button onClick={() => set("tasks", [...form.tasks, { type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }}><Icon.plus /> Add task</button>
+              <button onClick={() => set("tasks", [...form.tasks, { type: "POST_HASHTAG", platform: "X", param: "", minMetric: "", metricKey: "", clickDestUrl: "", clickLocation: "" }])} className="btn btn-ghost" style={{ marginTop: 12, padding: "8px 14px", fontSize: 12.5 }}><Icon.plus /> Add task</button>
             </div>
           )}
 
@@ -665,7 +747,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                       <span className="mono tabular" style={{ fontSize: 22, fontWeight: 600, color: "var(--lime)" }}>${total.toLocaleString()} <span style={{ fontSize: 12, color: "var(--ink-2)" }}>USDC</span></span>
                     </div>
                   </div>
-                  <button onClick={launch} disabled={state !== "idle" && state !== "error" || !wallet.connected || subtotal < 50 || !msValid || (isBundle && form.invited.length < 2)} className="btn btn-primary" style={{ width: "100%", justifyContent: "center", padding: 13, fontSize: 14.5 }}>
+                  <button onClick={launch} disabled={state !== "idle" && state !== "error" || !wallet.connected || subtotal < 50 || !msValid || !tasksValid || (isBundle && form.invited.length < 2)} className="btn btn-primary" style={{ width: "100%", justifyContent: "center", padding: 13, fontSize: 14.5 }}>
                     {state === "creating" ? "Creating campaign…" : state === "signing" ? "Sign in your wallet…" : state === "confirming" ? "Confirming on-chain…" : <><Icon.wallet /> Fund ${total.toLocaleString()} & launch campaign</>}
                   </button>
                   {!wallet.connected && <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--warn)", fontFamily: "var(--font-mono)", textAlign: "center" }}>Connect your wallet to fund.</div>}
@@ -681,7 +763,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
           {state !== "done" && (
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: 28, paddingTop: 20, borderTop: "1px solid var(--line-1)" }}>
               <button onClick={back} disabled={state !== "idle" && state !== "error"} className="btn btn-ghost" style={{ padding: "9px 16px" }}>{step === 0 ? "Cancel" : "← Back"}</button>
-              {step < 5 && <button onClick={next} disabled={step === 2 && !isQuest && !msValid} className="btn btn-primary" style={{ padding: "9px 18px", opacity: step === 2 && !isQuest && !msValid ? 0.4 : 1 }}>Continue →</button>}
+              {step < 5 && <button onClick={next} disabled={step === 2 && (isQuest ? !tasksValid : !msValid)} className="btn btn-primary" style={{ padding: "9px 18px", opacity: step === 2 && (isQuest ? !tasksValid : !msValid) ? 0.4 : 1 }}>Continue →</button>}
             </div>
           )}
         </div>

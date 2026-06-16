@@ -32,6 +32,13 @@ const nextConfig = {
     };
     return config;
   },
+  // Branded click-tracking short links: klout.online/l/<id> proxies to the backend
+  // redirector. The backend reads x-forwarded-for for the real client IP (dedup), so
+  // the host proxy must forward it (Railway/Vercel do).
+  async rewrites() {
+    const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+    return [{ source: "/l/:slug", destination: `${api}/l/:slug` }];
+  },
   async headers() {
     return [
       {

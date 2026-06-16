@@ -611,12 +611,50 @@ model Campaign {
   winners                 QuestWinner[]
   disputes                Dispute[]
   escrowEvents            EscrowEvent[]
+  trackedLinks            TrackedLink[]
 
   @@unique([brandId, campaignIndex])
   @@index([status, mode])
   @@index([brandId])
   @@index([createdAt])
   @@index([briefGroupId])
+}
+
+// CLICKS metric (§ link-tracking): a unique branded redirect minted per creator (deal)
+// or per quest pool. The creator must place it (post or bio); each hit runs through
+// the redirector's anti-fraud (IP-hash dedup + bot filter) and increments `clicks`.
+model TrackedLink {
+  id             String      @id @default(cuid())
+  shortId        String      @unique // the /l/<shortId> slug
+  campaignId     String
+  creatorId      String? // per-creator (deals); null = open quest pool link
+  milestoneIndex Int? // deal milestone this link serves
+  taskId         String? // quest task this link serves
+  destinationUrl String
+  location       String // "POST" | "BIO" — where the creator must place it
+  // NOTE: the click count is NOT cached here — it is ALWAYS derived from
+  // count(LinkClick) (single source of truth) so it can never diverge.
+  createdAt      DateTime    @default(now())
+  campaign       Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  clickEvents    LinkClick[]
+
+  @@index([campaignId])
+  @@index([creatorId])
+}
+
+// One de-duplicated, bot-filtered click. We store only a salted IP HASH (no raw IP)
+// for privacy. The @@unique enforces "one valid click per IP per link" (v1 dedup).
+model LinkClick {
+  id            String      @id @default(cuid())
+  trackedLinkId String
+  ipHash        String // sha256(ip + salt)
+  fpHash        String? // device fingerprint (v2)
+  ua            String?
+  countedAt     DateTime    @default(now())
+  trackedLink   TrackedLink @relation(fields: [trackedLinkId], references: [id], onDelete: Cascade)
+
+  @@unique([trackedLinkId, ipHash])
+  @@index([trackedLinkId])
 }
 
 model CampaignTask {
@@ -884,6 +922,8 @@ enum MarketTaskType {
   POST_VIDEO
   TELEGRAM_JOIN
   TELEGRAM_POST
+  // place a brand tracked link (post or bio); winners reach a unique-click threshold
+  LINK_CLICKS
 }
 
 enum MarketPlatform {

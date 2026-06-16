@@ -214,6 +214,15 @@ export default function ManageCampaignPage() {
                       <MStatus status={m.status} size="sm" />
                     </div>
                   </div>
+                  {m.status === "TRACKING" && m.metric && (
+                    <div style={{ marginBottom: 12, padding: "10px 13px", background: "rgba(106,160,255,0.06)", border: "1px solid rgba(106,160,255,0.25)", borderRadius: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12.5, color: "var(--info)", fontWeight: 500 }}>
+                        <span className="live-dot" style={{ width: 7, height: 7, borderRadius: 999, background: "var(--info)" }} />
+                        Tracking {m.metric.label ?? m.metric.key ?? "metric"} — {(m.metric.current ?? 0).toLocaleString()} / {(m.metric.target ?? 0).toLocaleString()}
+                      </div>
+                      <div style={{ marginTop: 9 }}><Bar pct={m.metric.pct ?? 0} color="var(--info)" h={5} /></div>
+                    </div>
+                  )}
                   {m.verifyVerdict && <VerdictView verdict={m.verifyVerdict} />}
                   {m.status === "APPROVED_PENDING_RELEASE" && (
                     <div style={{ marginTop: 12 }}>

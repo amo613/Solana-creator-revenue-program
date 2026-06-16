@@ -97,11 +97,11 @@ async function processAutoReleases() {
       notify(deal.creator.walletAddress, "MARKET_MILESTONE_RELEASED", {
         dedupeKey: `mkt-rel:${m.id}`,
         payload: {
-          subject: `Milestone freigegeben — ${fmtUsdc(m.amountUsdc)} USDC ausgezahlt`,
-          badge: "AUSGEZAHLT",
-          heading: `${fmtUsdc(m.amountUsdc)} USDC sind in deinem Wallet`,
-          body: `"${m.title}" (${campaign.title}) hat das Challenge-Window ohne Einspruch passiert — der Escrow hat automatisch an dein Wallet ausgezahlt.`,
-          ctaText: "Zu My Deals →",
+          subject: `Milestone released — ${fmtUsdc(m.amountUsdc)} USDC paid out`,
+          badge: "PAID OUT",
+          heading: `${fmtUsdc(m.amountUsdc)} USDC landed in your wallet`,
+          body: `"${m.title}" (${campaign.title}) cleared the challenge window with no dispute — the escrow paid out to your wallet automatically.`,
+          ctaText: "Go to My Deals →",
           ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
         },
       }).catch(() => null);
@@ -272,11 +272,11 @@ export async function rollQuestWinners(campaignId: string): Promise<void> {
     notify(p.creator.walletAddress, "MARKET_QUEST_CLAIMABLE", {
       dedupeKey: `mkt-quest-win:${c.id}:${p.creatorId}`,
       payload: {
-        subject: `Quest geschafft — ${fmtUsdc(perWinner)} USDC SOFORT claimbar`,
-        badge: "GEWONNEN",
-        heading: `Du hast "${c.title}" abgeschlossen`,
-        body: `Alle Tasks verifiziert. Dein Anteil von ${fmtUsdc(perWinner)} USDC ist on-chain reserviert — claime ihn JETZT in My Deals (kein Warten auf Quest-Ende).`,
-        ctaText: "Jetzt claimen →",
+        subject: `Quest complete — ${fmtUsdc(perWinner)} USDC claimable NOW`,
+        badge: "WON",
+        heading: `You completed "${c.title}"`,
+        body: `All tasks verified. Your ${fmtUsdc(perWinner)} USDC share is reserved on-chain — claim it NOW in My Deals (no waiting for the quest to end).`,
+        ctaText: "Claim now →",
         ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
       },
     }).catch(() => null);

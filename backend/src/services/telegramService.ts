@@ -82,19 +82,19 @@ export async function handleTelegramUpdate(update: any): Promise<void> {
 
   const token = text.split(/\s+/)[1]?.trim();
   if (!token) {
-    await sendTelegramMessage(chatId, "Hi! Öffne den Verbindungs-Link aus deinem Klout-Profil, um deinen Account zu verknüpfen.");
+    await sendTelegramMessage(chatId, "Hi! Open the connect link from your Klout profile to link your account.");
     return;
   }
   const contact = await prisma.notificationContact.findFirst({ where: { telegramLinkToken: token } });
   if (!contact) {
-    await sendTelegramMessage(chatId, "Dieser Link ist ungültig oder abgelaufen — hole dir in Klout (My Deals) einen neuen.");
+    await sendTelegramMessage(chatId, "This link is invalid or expired — get a fresh one in Klout (My Deals).");
     return;
   }
   await prisma.notificationContact.update({
     where: { walletAddress: contact.walletAddress },
     data: { telegramChatId: String(fromId) },
   });
-  await sendTelegramMessage(chatId, "✅ Verbunden! Telegram-Quests können jetzt automatisch verifiziert werden.");
+  await sendTelegramMessage(chatId, "✅ Connected! Telegram quests can now be verified automatically.");
   logger.info(`[Telegram] linked tg:${fromId} → ${contact.walletAddress.slice(0, 8)}…`);
 }
 

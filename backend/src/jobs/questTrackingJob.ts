@@ -16,9 +16,9 @@
 import { keccak256 } from "js-sha3";
 import logger from "../config/logger";
 import prisma from "../config/database";
-import { notify } from "../services/notificationService";
+import { notifyMilestoneHold } from "../services/notificationService";
 import { anchorVerificationOnChain } from "../services/escrowService";
-import { metricFetchKey } from "../services/platformCapabilities";
+import { metricFetchKey, isClickMetric, isClickTask } from "../services/platformCapabilities";
 import {
   fetchContent,
   promoteIfQualified,
@@ -28,13 +28,47 @@ import {
 
 const INTERVAL_MS = Number(process.env.QUEST_TRACK_INTERVAL_MIN || "30") * 60_000;
 const HOLD_HOURS = Number(process.env.MILESTONE_RELEASE_HOLD_HOURS || "48");
-const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 
 function metricValue(metrics: Record<string, number>, key: string): number {
   return Number(metrics[key] ?? metrics.views ?? 0);
+}
+
+// Shared metric-reached → x402 anchor + APPROVED_PENDING_RELEASE + D1 hold + notify.
+// Used by the periodic poll (social metrics) AND the event-driven click path. Anchor
+// failure ⇒ leaves it TRACKING (snapshot saved) so the next trigger retries (fail-closed).
+async function anchorAndHold(m: any, key: string, target: number, current: number, metricSnap: any): Promise<boolean> {
+  const verdict = { ...((m.verifyVerdict as any) ?? {}), metricReached: { key, target, current, at: metricSnap.lastCheckedAt } };
+  const verdictHash16 = keccak256(JSON.stringify(verdict)).slice(0, 16);
+  let verifyTx: string;
+  try {
+    ({ sig: verifyTx } = await anchorVerificationOnChain({ milestoneId: m.id, pass: true, amountUsdc: m.amountUsdc, verdictHash16 }));
+  } catch (err) {
+    logger.error({ err, milestoneId: m.id }, "[QuestTracking] metric anchor failed — staying TRACKING");
+    await prisma.dealMilestone.update({ where: { id: m.id }, data: { metric: metricSnap } }).catch(() => null);
+    return false;
+  }
+  await prisma.dealMilestone.update({
+    where: { id: m.id },
+    data: {
+      metric: metricSnap,
+      status: "APPROVED_PENDING_RELEASE",
+      verifyVerdict: { ...verdict, verifyTx, verdictHash16 } as any,
+      releaseEligibleAt: new Date(Date.now() + HOLD_HOURS * 3600_000),
+      approvedAt: new Date(),
+    },
+  });
+  const campaign = m.deal.campaign;
+  notifyMilestoneHold({
+    brandWallet: campaign.brand.walletAddress, milestoneId: m.id,
+    campaignId: campaign.id, campaignTitle: campaign.title, amountUsdc: m.amountUsdc,
+    heading: `"${m.title}" hit its metric target`,
+    detailLine: `${key} ${current.toLocaleString()} / ${target.toLocaleString()} reached — deterministically verified.`,
+  });
+  logger.info(`[QuestTracking] milestone ${m.id} hit ${key} ${current}/${target} → anchored ${verifyTx.slice(0, 8)}… + hold started`);
+  return true;
 }
 
 async function trackSubmissions() {
@@ -51,27 +85,39 @@ async function trackSubmissions() {
   for (const sub of subs) {
     const params = (sub.task.params as any) ?? {};
     const min = Number(params.minMetric ?? 0);
-    // metricKey holds a MilestoneMetric name (LIKES/VIEWS/…); resolve to the
-    // platform's fetcher key via the capability matrix (P9). Falls back to raw.
-    const key = metricFetchKey(sub.platform, String(params.metricKey ?? "")) || String(params.metricKey ?? "views");
-    if (!sub.postUrl || !min) continue;
-    const content = await fetchContent(sub.platform, sub.postUrl).catch(() => null);
-    if (!content) {
-      await prisma.submission.update({ where: { id: sub.id }, data: { lastCheckedAt: new Date() } });
-      continue;
+    if (!min) continue;
+
+    // CLICKS task: read OUR redirector count (per-participant TrackedLink) — no social
+    // API, no postUrl needed. Everything else: fetch the post + read the platform metric.
+    let current: number;
+    let label: string;
+    let snapshot: Record<string, number> | undefined;
+    if (isClickTask(sub.task.type)) {
+      const tl = await prisma.trackedLink.findFirst({ where: { campaignId: sub.campaignId, creatorId: sub.creatorId, taskId: sub.taskId } });
+      current = tl ? await prisma.linkClick.count({ where: { trackedLinkId: tl.id } }) : 0;
+      label = "CLICKS";
+    } else {
+      if (!sub.postUrl) continue;
+      label = metricFetchKey(sub.platform, String(params.metricKey ?? "")) || String(params.metricKey ?? "views");
+      const content = await fetchContent(sub.platform, sub.postUrl).catch(() => null);
+      if (!content) {
+        await prisma.submission.update({ where: { id: sub.id }, data: { lastCheckedAt: new Date() } });
+        continue;
+      }
+      current = metricValue(content.metrics, label);
+      snapshot = content.metrics;
     }
-    const current = metricValue(content.metrics, key);
     const reached = current >= min;
     await prisma.submission.update({
       where: { id: sub.id },
       data: {
-        metricsSnapshot: content.metrics as any,
+        ...(snapshot ? { metricsSnapshot: snapshot as any } : {}),
         lastCheckedAt: new Date(),
         ...(reached ? { status: "PASSED" } : {}),
       },
     });
     if (reached) {
-      logger.info(`[QuestTracking] submission ${sub.id} hit ${key} ${current}/${min} → PASSED`);
+      logger.info(`[QuestTracking] submission ${sub.id} hit ${label} ${current}/${min} → PASSED`);
       await promoteIfQualified(sub.campaignId, sub.creatorId).catch((err) =>
         logger.error({ err, submissionId: sub.id }, "[QuestTracking] promote failed")
       );
@@ -90,14 +136,28 @@ async function trackMilestones() {
     const metric = (m.metric as any) ?? {};
     const lastChecked = metric.lastCheckedAt ? new Date(metric.lastCheckedAt) : null;
     if (lastChecked && lastChecked > stale) continue;
-    const url = (m.evidence as any)?.url as string | undefined;
     const target = Number(metric.target ?? 0);
+    if (!target) continue;
     const platform = (m.deal.campaign.platforms?.[0] as string) ?? "X";
-    // metric.key is a MilestoneMetric name (LIKES/VIEWS/…) → platform fetcher key (P9)
-    const key = metricFetchKey(platform, String(metric.key ?? "")) || String(metric.key ?? "views");
-    if (!url || !target) continue;
-    const content = await fetchContent(platform, url).catch(() => null);
-    const current = content ? metricValue(content.metrics, key) : Number(metric.current ?? 0);
+    const clicksMetric = isClickMetric(String(metric.key ?? ""));
+
+    // CLICKS: count OUR redirector clicks (count(LinkClick) = single source of truth)
+    // — no social API. Everything else: fetch the post and read the platform metric.
+    let current: number;
+    let key: string;
+    if (clicksMetric) {
+      key = "CLICKS";
+      const tl = await prisma.trackedLink.findFirst({
+        where: { campaignId: m.deal.campaignId, creatorId: m.deal.creatorId, milestoneIndex: m.index },
+      });
+      current = tl ? await prisma.linkClick.count({ where: { trackedLinkId: tl.id } }) : Number(metric.current ?? 0);
+    } else {
+      const url = (m.evidence as any)?.url as string | undefined;
+      if (!url) continue;
+      key = metricFetchKey(platform, String(metric.key ?? "")) || String(metric.key ?? "views");
+      const content = await fetchContent(platform, url).catch(() => null);
+      current = content ? metricValue(content.metrics, key) : Number(metric.current ?? 0);
+    }
     const reached = current >= target;
     const metricSnap = { ...metric, current, pct: Math.min(100, Math.round((current / target) * 100)), lastCheckedAt: new Date().toISOString() };
 
@@ -106,46 +166,51 @@ async function trackMilestones() {
       continue;
     }
 
-    // x402 C′ (§21.3 / §20.6 Bug-1 fix): the threshold moment IS the deterministic
-    // PASS of a metric milestone — without the anchor here, the verifyTx release
-    // gate would withhold it forever. Anchor failure ⇒ stay TRACKING, next tick.
-    const verdict = { ...((m.verifyVerdict as any) ?? {}), metricReached: { key, target, current, at: metricSnap.lastCheckedAt } };
-    const verdictHash16 = keccak256(JSON.stringify(verdict)).slice(0, 16);
-    let verifyTx: string;
-    try {
-      ({ sig: verifyTx } = await anchorVerificationOnChain({ milestoneId: m.id, pass: true, amountUsdc: m.amountUsdc, verdictHash16 }));
-    } catch (err) {
-      logger.error({ err, milestoneId: m.id }, "[QuestTracking] metric anchor failed — staying TRACKING");
-      await prisma.dealMilestone.update({ where: { id: m.id }, data: { metric: metricSnap as any } }).catch(() => null);
-      continue;
-    }
+    // threshold moment = deterministic PASS → x402 anchor + hold (shared helper)
+    await anchorAndHold(m, key, target, current, metricSnap);
+  }
+}
 
-    await prisma.dealMilestone.update({
-      where: { id: m.id },
-      data: {
-        metric: metricSnap as any,
-        status: "APPROVED_PENDING_RELEASE",
-        verifyVerdict: { ...verdict, verifyTx, verdictHash16 } as any,
-        releaseEligibleAt: new Date(Date.now() + HOLD_HOURS * 3600_000),
-        approvedAt: new Date(),
-      },
+// Event-driven click resolution: called by the redirector the instant a NEW unique
+// click is recorded. Clicks live on OUR redirector, so we know the exact threshold
+// moment — no polling needed (the periodic job stays only as a crash backstop). Runs
+// async (never blocks the 302). Resolves BOTH a deal CLICKS milestone and a quest
+// LINK_CLICKS task the moment its goal is hit.
+export async function onClickRecorded(trackedLinkId: string): Promise<void> {
+  const tl = await prisma.trackedLink.findUnique({ where: { id: trackedLinkId } });
+  if (!tl || !tl.creatorId) return;
+  const creatorId = tl.creatorId;
+  const count = await prisma.linkClick.count({ where: { trackedLinkId } });
+
+  if (tl.milestoneIndex != null) {
+    const deal = await prisma.deal.findFirst({ where: { campaignId: tl.campaignId, creatorId } });
+    if (!deal) return;
+    const m = await prisma.dealMilestone.findFirst({
+      where: { dealId: deal.id, index: tl.milestoneIndex, status: "TRACKING" },
+      include: { deal: { include: { campaign: { include: { brand: true } } } } },
     });
-
-    // D1: same hold-started event the instant-pass path sends (verifyDealMilestone)
-    const campaign = m.deal.campaign;
-    const amount = (Number(m.amountUsdc) / 1e6).toLocaleString();
-    notify(campaign.brand.walletAddress, "MARKET_MILESTONE_HOLD", {
-      dedupeKey: `mkt-hold:${m.id}`,
-      payload: {
-        subject: `Challenge-Window gestartet — ${campaign.title}`,
-        badge: "CHALLENGE-WINDOW",
-        heading: `"${m.title}" hat das Metrik-Ziel erreicht`,
-        body: `${key} ${current.toLocaleString()} / ${target.toLocaleString()} erreicht — deterministisch verifiziert. ${amount} USDC werden nach Ablauf des ${HOLD_HOURS}h-Fensters automatisch freigegeben — Einspruch ist deine einzige Aktion (im Studio).`,
-        ctaText: "Im Studio ansehen →",
-        ctaUrl: `${FRONTEND_URL}/marketplace/studio/${campaign.id}`,
-      },
-    }).catch(() => null);
-    logger.info(`[QuestTracking] milestone ${m.id} hit ${key} ${current}/${target} → anchored ${verifyTx.slice(0, 8)}… + hold started`);
+    if (!m) return;
+    const metric = (m.metric as any) ?? {};
+    if (!isClickMetric(String(metric.key ?? ""))) return;
+    const target = Number(metric.target ?? 0);
+    if (!target) return;
+    const metricSnap = { ...metric, current: count, pct: Math.min(100, Math.round((count / target) * 100)), lastCheckedAt: new Date().toISOString() };
+    if (count < target) {
+      await prisma.dealMilestone.update({ where: { id: m.id }, data: { metric: metricSnap as any } });
+      return;
+    }
+    await anchorAndHold(m, "CLICKS", target, count, metricSnap);
+  } else if (tl.taskId) {
+    const sub = await prisma.submission.findFirst({
+      where: { campaignId: tl.campaignId, creatorId, taskId: tl.taskId, status: "TRACKING" },
+      include: { task: true },
+    });
+    if (!sub) return;
+    const min = Number((sub.task.params as any)?.minMetric ?? 0);
+    if (!min || count < min) return;
+    await prisma.submission.update({ where: { id: sub.id }, data: { status: "PASSED", lastCheckedAt: new Date() } });
+    logger.info(`[QuestTracking] submission ${sub.id} hit CLICKS ${count}/${min} → PASSED (event)`);
+    await promoteIfQualified(sub.campaignId, sub.creatorId).catch((err) => logger.error({ err, submissionId: sub.id }, "[QuestTracking] promote failed"));
   }
 }
 

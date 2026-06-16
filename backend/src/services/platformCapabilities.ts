@@ -9,13 +9,38 @@
 export type MarketPlatform = "X" | "YOUTUBE" | "TIKTOK" | "TELEGRAM";
 
 // Deal milestone gate (Brand-Escrow MilestoneMetric parity).
-export type MilestoneMetric = "POSTED" | "LIKES" | "VIEWS" | "COMMENTS" | "SHARES";
+// CLICKS is special: NOT platform-reported — counted by OUR branded redirector
+// (routes/redirect.ts). It has no fetcher key; the tracking poll reads
+// TrackedLink.clicks instead of fetchContent(). Telegram can't host a verifiable
+// clickable link, so CLICKS is offered on X / YouTube / TikTok only.
+export type MilestoneMetric = "POSTED" | "LIKES" | "VIEWS" | "COMMENTS" | "SHARES" | "CLICKS";
+
+// Sentinel fetcher key for CLICKS — never hits a social API.
+export const CLICK_METRIC_KEY = "__clicks__";
+export function isClickMetric(metric: string): boolean {
+  return metric === "CLICKS";
+}
+// Where a tracked link can be placed + verified, per platform. POST = link in the
+// post/caption/description; BIO = link in the profile bio (the real one for TikTok,
+// whose captions aren't clickable). Telegram: none.
+// order = wizard display order; TikTok lists BIO first (its captions aren't clickable).
+export const PLATFORM_CLICK_LOCATIONS: Record<MarketPlatform, ("POST" | "BIO")[]> = {
+  X: ["POST", "BIO"],
+  YOUTUBE: ["POST", "BIO"],
+  TIKTOK: ["BIO", "POST"],
+  TELEGRAM: [],
+};
 
 // Quest content-predicate task types (subset of MarketTaskType the engine verifies).
 export type QuestTaskType =
   | "FOLLOW" | "RETWEET" | "QUOTE" | "REPLY"
   | "POST_HASHTAG" | "POST_CASHTAG" | "POST_MENTION" | "POST_LINK"
-  | "POST_IMAGE" | "POST_VIDEO" | "TELEGRAM_JOIN";
+  | "POST_IMAGE" | "POST_VIDEO" | "TELEGRAM_JOIN" | "LINK_CLICKS";
+
+// quest CLICKS task (per-participant tracked link → unique-click threshold)
+export function isClickTask(type: string): boolean {
+  return type === "LINK_CLICKS";
+}
 
 // Required content elements (Brand-Escrow Required parity — each its OWN field).
 export type RequiredElements = {
@@ -29,10 +54,12 @@ export type RequiredElements = {
 // ── DEAL: which milestone metrics are real per platform, mapped to the fetcher
 //    metric key (verificationService FetchedContent.metrics[...]). "" = POSTED
 //    (delivery-only, no threshold). A metric absent here is NOT offerable. ──────
+// NOTE: key order here IS the wizard's dropdown display order (buildWizardCapabilities
+// derives the option list from Object.keys). YouTube/TikTok list VIEWS before LIKES.
 export const PLATFORM_METRICS: Record<MarketPlatform, Partial<Record<MilestoneMetric, string>>> = {
-  X:        { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "replies", SHARES: "retweets" },
-  YOUTUBE:  { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "comments" },
-  TIKTOK:   { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "comments", SHARES: "shares" },
+  X:        { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "replies", SHARES: "retweets", CLICKS: CLICK_METRIC_KEY },
+  YOUTUBE:  { POSTED: "", VIEWS: "views", LIKES: "likes", COMMENTS: "comments", CLICKS: CLICK_METRIC_KEY },
+  TIKTOK:   { POSTED: "", VIEWS: "views", LIKES: "likes", COMMENTS: "comments", SHARES: "shares", CLICKS: CLICK_METRIC_KEY },
   TELEGRAM: { POSTED: "" },
 };
 
@@ -42,9 +69,9 @@ export const PLATFORM_METRICS: Record<MarketPlatform, Partial<Record<MilestoneMe
 // offered: verified via the creator's followings (checkXFollows). Only verifiable
 // types are ever offered (user directive).
 export const PLATFORM_TASKS: Record<MarketPlatform, QuestTaskType[]> = {
-  X: ["FOLLOW", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
-  YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO"],
-  TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO"],
+  X: ["FOLLOW", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO", "LINK_CLICKS"],
+  YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO", "LINK_CLICKS"],
+  TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO", "LINK_CLICKS"],
   TELEGRAM: ["TELEGRAM_JOIN"],
 };
 
@@ -108,4 +135,50 @@ export function buildElementsCheck(platform: string, raw: any): RequiredElements
   }
   if (allowed.includes("media") && ["video", "image", "post"].includes(raw.media)) out.media = raw.media;
   return Object.keys(out).length ? out : null;
+}
+
+// ── Wizard presentation matrix (P9 §4 / Option B) ─────────────────────────────
+// The campaign wizard FETCHES this from GET /api/marketplace/capabilities so the
+// capability source of truth lives ONLY here — it is no longer mirrored in the
+// frontend (kills the cross-stack drift risk). Labels are derived from the sets
+// above + a thin label layer (no second copy of the matrix).
+const METRIC_LABEL_BASE: Record<MilestoneMetric, string> = {
+  POSTED: "Delivery (just post)", LIKES: "Likes", VIEWS: "Views",
+  COMMENTS: "Comments", SHARES: "Shares", CLICKS: "Link clicks",
+};
+function metricLabel(platform: MarketPlatform, metric: MilestoneMetric): string {
+  if (platform === "X" && metric === "COMMENTS") return "Replies"; // X terminology
+  if (platform === "X" && metric === "SHARES") return "Reposts";
+  return METRIC_LABEL_BASE[metric];
+}
+const CLICK_LOCATION_LABEL: Record<MarketPlatform, Partial<Record<"POST" | "BIO", string>>> = {
+  X: { POST: "In the post", BIO: "In the bio" },
+  YOUTUBE: { POST: "In the description", BIO: "In channel links" },
+  TIKTOK: { BIO: "In the bio (recommended)", POST: "In the caption" },
+  TELEGRAM: {},
+};
+
+export type WizardCapabilities = {
+  dealPlatforms: string[];
+  metricOptions: Record<string, { v: MilestoneMetric; label: string }[]>;
+  clickLocations: Record<string, { v: "POST" | "BIO"; label: string }[]>;
+  taskOptions: Record<string, string[]>;
+  elementFields: Record<string, string[]>;
+  mediaOptions: Record<string, { v: string; label: string }[]>;
+};
+
+export function buildWizardCapabilities(): WizardCapabilities {
+  const metricOptions: WizardCapabilities["metricOptions"] = {};
+  const clickLocations: WizardCapabilities["clickLocations"] = {};
+  const taskOptions: WizardCapabilities["taskOptions"] = {};
+  const elementFields: WizardCapabilities["elementFields"] = {};
+  for (const p of ALL_PLATFORMS) {
+    const metrics = Object.keys(PLATFORM_METRICS[p]) as MilestoneMetric[];
+    if (metrics.length) metricOptions[p] = metrics.map((m) => ({ v: m, label: metricLabel(p, m) }));
+    const locs = PLATFORM_CLICK_LOCATIONS[p];
+    if (locs.length) clickLocations[p] = locs.map((v) => ({ v, label: CLICK_LOCATION_LABEL[p][v] ?? v }));
+    taskOptions[p] = PLATFORM_TASKS[p];
+    elementFields[p] = PLATFORM_ELEMENTS[p] as string[];
+  }
+  return { dealPlatforms: DEAL_PLATFORMS, metricOptions, clickLocations, taskOptions, elementFields, mediaOptions: PLATFORM_MEDIA_OPTIONS };
 }

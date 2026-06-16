@@ -192,7 +192,36 @@ function QuestTasks({ c, onSubmitted }: { c: MktCampaign; onSubmitted: () => voi
                       }}>{busy === t.id ? "Checking…" : "Verify follow"}</button>
                   </div>
                 )}
-                {open && t.type !== "TELEGRAM_JOIN" && t.type !== "FOLLOW" && (
+                {/* CLICKS task: the creator's per-participant tracked link + live count */}
+                {open && t.type === "LINK_CLICKS" && (() => {
+                  const tl = (c.myTrackedLinks ?? []).find((x) => x.taskId === t.id);
+                  if (!tl) return <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Join the quest to get your tracked link.</div>;
+                  const goal = (t.params as any).minMetric;
+                  return (
+                    <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+                      <div style={{ padding: "10px 12px", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
+                        <div style={{ fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Your tracked link — place it {tl.location === "BIO" ? "in your bio" : "in your post"}</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, color: "var(--lime)", fontFamily: "var(--font-mono)" }}>{tl.url}</code>
+                          <button onClick={() => navigator.clipboard?.writeText(tl.url)} className="btn btn-ghost" style={{ padding: "5px 10px", fontSize: 11.5, flexShrink: 0 }}>Copy</button>
+                        </div>
+                        <div style={{ marginTop: 7, fontSize: 11.5, color: "var(--info)", fontFamily: "var(--font-mono)" }}>{tl.clicks} unique click{tl.clicks === 1 ? "" : "s"}{goal ? ` · goal ${Number(goal).toLocaleString()}` : ""}</div>
+                      </div>
+                      {tl.location === "BIO" ? (
+                        <button disabled={busy === t.id} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5, width: "fit-content" }}
+                          onClick={async () => { setBusy(t.id); try { await submitTask(t.id, ""); setMsg((m) => ({ ...m, [t.id]: "Verifying placement…" })); onSubmitted(); } catch (e: any) { setMsg((m) => ({ ...m, [t.id]: e.message })); } finally { setBusy(null); } }}>I've added the link — verify</button>
+                      ) : (
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <input value={urls[t.id] ?? ""} onChange={(e) => setUrls((u) => ({ ...u, [t.id]: e.target.value }))} placeholder="Paste the post URL containing your link…"
+                            style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "8px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />
+                          <button disabled={busy === t.id || !(urls[t.id] ?? "").trim()} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
+                            onClick={async () => { setBusy(t.id); try { await submitTask(t.id, urls[t.id].trim()); setMsg((m) => ({ ...m, [t.id]: "Submitted — verifying…" })); onSubmitted(); } catch (e: any) { setMsg((m) => ({ ...m, [t.id]: e.message })); } finally { setBusy(null); } }}>Submit & verify</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+                {open && t.type !== "TELEGRAM_JOIN" && t.type !== "FOLLOW" && t.type !== "LINK_CLICKS" && (
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     <input value={urls[t.id] ?? ""} onChange={(e) => setUrls((u) => ({ ...u, [t.id]: e.target.value }))} placeholder="Paste your post URL…"
                       style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "8px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />

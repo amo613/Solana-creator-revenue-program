@@ -21,38 +21,21 @@ export type SerializedIx = {
   data: string;
 };
 
-// ── platform capability matrix — MIRRORS backend/services/platformCapabilities.ts
-//    (single source of truth, P9). Only offer what the engine can actually verify.
-export type MilestoneMetric = "POSTED" | "LIKES" | "VIEWS" | "COMMENTS" | "SHARES";
+// ── platform capability matrix ───────────────────────────────────────────────
+// The matrix (which platform offers which metrics/tasks/locations/elements) is the
+// backend's single source of truth (services/platformCapabilities.ts) and is FETCHED
+// via getMktCapabilities() — it is NOT mirrored here anymore (P9 §4, Option B), so the
+// frontend can never drift out of sync with what the engine actually verifies.
+export type MilestoneMetric = "POSTED" | "LIKES" | "VIEWS" | "COMMENTS" | "SHARES" | "CLICKS";
 export type RequiredElements = { hashtag?: string; cashtag?: string; mention?: string; link?: string; media?: "video" | "image" | "post" };
 
-export const DEAL_PLATFORMS = ["X", "YOUTUBE", "TIKTOK"] as const;
-
-// milestone metrics offerable per platform (label shown in the dropdown)
-export const PLATFORM_METRIC_OPTIONS: Record<string, { v: MilestoneMetric; label: string }[]> = {
-  X:       [{ v: "POSTED", label: "Delivery (just post)" }, { v: "LIKES", label: "Likes" }, { v: "VIEWS", label: "Views" }, { v: "COMMENTS", label: "Replies" }, { v: "SHARES", label: "Reposts" }],
-  YOUTUBE: [{ v: "POSTED", label: "Delivery (just post)" }, { v: "VIEWS", label: "Views" }, { v: "LIKES", label: "Likes" }, { v: "COMMENTS", label: "Comments" }],
-  TIKTOK:  [{ v: "POSTED", label: "Delivery (just post)" }, { v: "VIEWS", label: "Views" }, { v: "LIKES", label: "Likes" }, { v: "COMMENTS", label: "Comments" }, { v: "SHARES", label: "Shares" }],
-};
-
-// quest content-predicate task types per platform
-// only verifiable types — RETWEET/QUOTE/REPLY dropped (no verifier); FOLLOW kept (followings check)
-export const PLATFORM_TASK_OPTIONS: Record<string, string[]> = {
-  X: ["FOLLOW", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO"],
-  YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO"],
-  TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO"],
-  TELEGRAM: ["TELEGRAM_JOIN"],
-};
-
-// which required-element fields a platform can verify (drives the Brief step).
-// media only on X — YouTube/TikTok are inherently video (no image/plain-post).
-export const PLATFORM_ELEMENT_FIELDS: Record<string, (keyof RequiredElements)[]> = {
-  X: ["hashtag", "cashtag", "mention", "link", "media"],
-  YOUTUBE: ["hashtag", "mention", "link"],
-  TIKTOK: ["hashtag", "mention"],
-};
-export const PLATFORM_MEDIA_OPTIONS: Record<string, { v: string; label: string }[]> = {
-  X: [{ v: "", label: "Media type — any" }, { v: "video", label: "Must be a video" }, { v: "image", label: "Must contain an image" }, { v: "post", label: "Plain post" }],
+export type MktCapabilities = {
+  dealPlatforms: string[];
+  metricOptions: Record<string, { v: MilestoneMetric; label: string }[]>;
+  clickLocations: Record<string, { v: "POST" | "BIO"; label: string }[]>;
+  taskOptions: Record<string, string[]>;
+  elementFields: Record<string, (keyof RequiredElements)[]>;
+  mediaOptions: Record<string, { v: string; label: string }[]>;
 };
 
 export interface MktBrand {
@@ -71,8 +54,10 @@ export interface MktMilestone {
   deadline: string | null; releaseEligibleAt: string | null; status: string;
   evidence: { url?: string; kind?: string } | null;
   verifyVerdict: MktVerdict | null;
-  metric: { label?: string; target?: number; current?: number; pct?: number } | null;
+  metric: { label?: string; target?: number; current?: number; pct?: number; key?: string } | null;
   releaseTx: string | null; approvedAt: string | null;
+  // CLICKS milestones: the creator's branded tracked link + live count (from /me)
+  trackedLink?: { url: string; location: "POST" | "BIO"; clicks: number; destinationUrl: string } | null;
 }
 
 export interface MktVerdict {
@@ -110,6 +95,8 @@ export interface MktCampaign {
   // brand-only off-platform outreach (PendingInvites) — never exposed publicly
   pendingInvites?: { platform: string; handle: string; status: string; emailed: boolean; contactEmail: string | null; emailSentAt: string | null; createdAt: string; displayName: string | null; avatarUrl: string | null }[];
   mySubmissions?: { taskId: string; status: string; verdict: MktVerdict | null; postUrl: string | null }[];
+  // CLICKS quest tasks: the viewing creator's per-participant tracked link + live count
+  myTrackedLinks?: { taskId: string | null; url: string; location: "POST" | "BIO"; clicks: number; destinationUrl: string }[];
   deal?: {
     id: string; creatorId: string; handle: string; displayName: string;
     totalUsdc: string; status: string; deadline: string | null; milestones: MktMilestone[];
@@ -148,6 +135,7 @@ export interface MktEscrowEvent {
 
 // ── reads ────────────────────────────────────────────────────────────────────
 
+export const getMktCapabilities = () => fetchAPI<MktCapabilities>("/api/marketplace/capabilities");
 export const getMktStats = () => fetchAPI<MktStats>("/api/marketplace/stats");
 export const getMktCampaigns = (q: { mode?: string; status?: string; category?: string; sort?: string } = {}) => {
   const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
@@ -224,8 +212,10 @@ export const rejectApplication = (campaignId: string, appId: string) =>
 export const participateInQuest = (campaignId: string) =>
   post<{ ok: boolean }>(`/api/marketplace/campaigns/${campaignId}/participate`);
 
-export const submitMilestone = (milestoneId: string, url: string) =>
-  post<{ ok: boolean; status: string }>(`/api/marketplace/milestones/${milestoneId}/submit`, { url });
+// url is optional: CLICKS milestones placed in the BIO are verified via the profile,
+// so the creator just confirms placement with no post URL.
+export const submitMilestone = (milestoneId: string, url?: string) =>
+  post<{ ok: boolean; status: string }>(`/api/marketplace/milestones/${milestoneId}/submit`, { url: url ?? "" });
 
 export const submitTask = (taskId: string, url: string) =>
   post<{ ok: boolean; submissionId: string; status: string }>(`/api/marketplace/tasks/${taskId}/submit`, { url });

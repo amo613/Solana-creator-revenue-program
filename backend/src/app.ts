@@ -27,6 +27,7 @@ import { platformRoutes } from "./routes/platform";
 import { liquidityRoutes } from "./routes/liquidity";
 import { notificationRoutes } from "./routes/notifications";
 import { marketplaceRoutes } from "./routes/marketplace";
+import redirectRoutes from "./routes/redirect";
 import { arcjetProtection } from "./middleware/arcjet";
 import { csrfProtection } from "./middleware/csrf";
 
@@ -149,6 +150,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Brand-escrow marketplace — feature-flagged (T-000: ships dark when off)
   if (process.env.MARKETPLACE_ENABLED === "true") {
     await app.register(marketplaceRoutes, { prefix: "/api/marketplace" });
+    // branded click-tracking redirector (CLICKS metric) — root-level short links
+    // `${FRONTEND_URL}/l/<shortId>` proxy here via a Next.js rewrite.
+    await app.register(redirectRoutes, { prefix: "/l" });
   }
 
   return app;

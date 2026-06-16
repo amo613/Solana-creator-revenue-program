@@ -259,7 +259,7 @@ export function VerdictView({ verdict, compact = false }: { verdict: MktVerdict 
         verdict.visionOpinion.match ? (
           <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 6 }}>
             <span style={{ color: "var(--up)", fontSize: 10, display: "inline-flex" }}><Icon.check /></span>
-            <span style={{ fontSize: 10.5, color: "var(--up)" }}>Inhalt passt.</span>
+            <span style={{ fontSize: 10.5, color: "var(--up)" }}>Looks like a match.</span>
           </div>
         ) : (
           <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 6 }}>
@@ -267,7 +267,7 @@ export function VerdictView({ verdict, compact = false }: { verdict: MktVerdict 
               width: 12, height: 12, borderRadius: "50%", border: "1.5px solid var(--warn)", flexShrink: 0,
               display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 9, color: "var(--warn)", lineHeight: 1,
             }}>–</span>
-            <span style={{ fontSize: 10.5, color: "var(--warn)" }}>Inhalt might not be what you wanted.</span>
+            <span style={{ fontSize: 10.5, color: "var(--warn)" }}>Might not be what you wanted.</span>
           </div>
         )
       )}
@@ -276,7 +276,7 @@ export function VerdictView({ verdict, compact = false }: { verdict: MktVerdict 
       {verdict.verifyTx && (
         <a href={`https://explorer.solana.com/tx/${verdict.verifyTx}?cluster=devnet`} target="_blank" rel="noreferrer"
           style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 7, fontSize: 10, color: "var(--info)", fontFamily: "var(--font-mono)", textDecoration: "none" }}>
-          ⛓ Verifiziert on-chain: {verdict.verifyTx.slice(0, 8)}…{verdict.verifyTx.slice(-6)}
+          ⛓ Verified on-chain: {verdict.verifyTx.slice(0, 8)}…{verdict.verifyTx.slice(-6)}
         </a>
       )}
 
@@ -353,11 +353,14 @@ export function ReleaseHold({ amountUsdc, releaseEligibleAt, brandSide = false, 
 
 // ── campaign card ────────────────────────────────────────────────────────────
 
+// only task types the engine actually offers (platformCapabilities.PLATFORM_TASKS) —
+// RETWEET/QUOTE/REPLY/TELEGRAM_POST were never createable (no verifier), so no labels.
 export const TASK_LABELS: Record<string, string> = {
-  FOLLOW: "Follow account", RETWEET: "Repost", QUOTE: "Quote post", REPLY: "Reply",
+  FOLLOW: "Follow account",
   POST_HASHTAG: "Post with hashtag", POST_CASHTAG: "Post with cashtag", POST_MENTION: "Post with mention",
   POST_IMAGE: "Create post with image", POST_LINK: "Post with link", POST_VIDEO: "Create video",
-  TELEGRAM_JOIN: "Join Telegram", TELEGRAM_POST: "Post in Telegram group",
+  TELEGRAM_JOIN: "Join Telegram",
+  LINK_CLICKS: "Drive link clicks",
 };
 
 export function CampaignCard({ c }: { c: MktCampaign }) {

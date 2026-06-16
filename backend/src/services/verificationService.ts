@@ -21,6 +21,7 @@ import axios from "axios";
 import { keccak256 } from "js-sha3";
 import prisma from "../config/database";
 import logger from "../config/logger";
+import { metricFetchKey } from "./platformCapabilities";
 
 const HOLD_HOURS = Number(process.env.MILESTONE_RELEASE_HOLD_HOURS || "48");
 const MODE = (process.env.VERIFICATION_MODE || "content_only") as "content_only" | "author_bound";
@@ -35,6 +36,10 @@ export type Verdict = {
   predicates: Predicate[];
   // V2: NON-BINDING AI opinion on the media (display only — never affects `pass`)
   visionOpinion?: { checked: boolean; match: boolean | null; opinion: string | null; scope: string | null };
+  // the post's fetched metrics (carried up so the caller can evaluate a threshold
+  // immediately at submit — no second fetch, no 30-min wait for an already-met target)
+  metrics?: Record<string, number>;
+  metricReached?: { key: string; target: number; current: number; at: string };
 };
 
 export type FetchedContent = {
@@ -280,7 +285,47 @@ export async function buildVerdict(opts: {
     if (v.checked) visionOpinion = v;
   }
 
-  return { pass: true, retryable: false, source: `${platform} API`, reason: "All required checks passed (deterministic).", predicates, ...(visionOpinion ? { visionOpinion } : {}) };
+  return { pass: true, retryable: false, source: `${platform} API`, reason: "All required checks passed (deterministic).", predicates, metrics: content.metrics, ...(visionOpinion ? { visionOpinion } : {}) };
+}
+
+// ── CLICKS metric: tracked-link placement check ──────────────────────────────
+// Did the creator actually publish OUR tracked link? Matched on the `/l/<shortId>`
+// path (robust to host changes / t.co-style wrapping). POST = scan the post text;
+// BIO = scan the profile bio + links (fetchProfile). The click COUNT itself comes
+// from TrackedLink.clicks (the redirector) — this only proves placement.
+export async function verifyTrackedLinkPlacement(opts: {
+  platform: string;
+  location: "POST" | "BIO";
+  shortId: string;
+  postUrl?: string | null;
+  profileHandle?: string | null;
+}): Promise<Verdict> {
+  const needle = `/l/${opts.shortId}`.toLowerCase();
+
+  if (opts.location === "POST") {
+    const url = opts.postUrl ?? "";
+    const structural = structuralCheck(url, opts.platform);
+    if (!structural.ok) return { pass: false, retryable: false, source: "structural", reason: "Evidence URL is invalid or on the wrong platform.", predicates: structural.predicates };
+    const content = await fetchContent(opts.platform, url);
+    if (!content) return { pass: false, retryable: true, source: "fetch", reason: `Could not fetch the ${opts.platform} post — will retry.`, predicates: [{ label: "Post fetched", pass: false, detail: "fetch failed" }] };
+    const hay = `${content.text} ${JSON.stringify(content.raw ?? "")}`.toLowerCase();
+    const found = hay.includes(needle);
+    const preds: Predicate[] = [{ label: "Post fetched", pass: true, detail: opts.platform }, { label: "Post contains your tracked link", pass: found, detail: found ? "found" : "not found" }];
+    return found
+      ? { pass: true, retryable: false, source: `${opts.platform} API`, reason: "Tracked link found in the post.", predicates: preds }
+      : { pass: false, retryable: false, source: "content-predicates", reason: "Your tracked link is not in the post.", predicates: preds };
+  }
+
+  // BIO
+  const { fetchProfile } = await import("./emailFinder/platforms");
+  const prof = await fetchProfile(opts.platform, (opts.profileHandle ?? "").replace(/^@/, ""));
+  if (!prof) return { pass: false, retryable: true, source: "fetch", reason: `Could not fetch the ${opts.platform} profile — will retry.`, predicates: [{ label: "Profile fetched", pass: false, detail: "fetch failed" }] };
+  const hay = `${prof.bio} ${prof.links.join(" ")}`.toLowerCase();
+  const found = hay.includes(needle);
+  const preds: Predicate[] = [{ label: "Profile fetched", pass: true, detail: opts.platform }, { label: "Bio contains your tracked link", pass: found, detail: found ? "found" : "not found" }];
+  return found
+    ? { pass: true, retryable: false, source: `${opts.platform} profile`, reason: "Tracked link found in the bio.", predicates: preds }
+    : { pass: false, retryable: false, source: "content-predicates", reason: "Your tracked link is not in your bio.", predicates: preds };
 }
 
 // ── entry points ─────────────────────────────────────────────────────────────
@@ -308,16 +353,41 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
   // field — brand-escrow parity). media:"post" carries no media requirement.
   const req = (campaign.requiredElements as any) ?? {};
   const reqMedia = req.media === "video" ? "video" : req.media === "image" ? "image" : undefined;
+  const metricObj = (m.metric as any) ?? null;
 
-  const verdict = await buildVerdict({
-    url: url ?? "",
-    platform,
-    params: { hashtag: req.hashtag, cashtag: req.cashtag, mention: req.mention, link: req.link },
-    boundHandle: boundHandleFor(m.deal.creator, platform),
-    requireMedia: reqMedia,
-    // brand's wished content (free text) → non-binding V2 opinion shown in the hold window
-    visionWant: campaign.aiGuidelines ?? null,
-  });
+  let verdict;
+  if (metricObj?.key === "CLICKS") {
+    // CLICKS milestone: verify the creator actually placed OUR tracked link (post or
+    // bio). The click COUNT is tracked afterwards by questTrackingJob from
+    // TrackedLink.clicks (the redirector). Placement pass → TRACKING.
+    const tl = await prisma.trackedLink.findFirst({
+      where: { campaignId: campaign.id, creatorId: m.deal.creatorId, milestoneIndex: m.index },
+    });
+    if (!tl) {
+      await prisma.dealMilestone.update({
+        where: { id: m.id },
+        data: { status: "REJECTED", verifyVerdict: { pass: false, retryable: false, source: "config", reason: "Tracked link was not minted for this milestone.", predicates: [] } as any },
+      });
+      return;
+    }
+    verdict = await verifyTrackedLinkPlacement({
+      platform,
+      location: tl.location as "POST" | "BIO",
+      shortId: tl.shortId,
+      postUrl: url,
+      profileHandle: boundHandleFor(m.deal.creator, platform),
+    });
+  } else {
+    verdict = await buildVerdict({
+      url: url ?? "",
+      platform,
+      params: { hashtag: req.hashtag, cashtag: req.cashtag, mention: req.mention, link: req.link },
+      boundHandle: boundHandleFor(m.deal.creator, platform),
+      requireMedia: reqMedia,
+      // brand's wished content (free text) → non-binding V2 opinion shown in the hold window
+      visionWant: campaign.aiGuidelines ?? null,
+    });
+  }
 
   if (verdict.retryable) {
     const attempts = Number(evidence.attempts ?? 0) + 1;
@@ -340,9 +410,23 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
     return;
   }
 
+  // Metric milestone: the post was JUST fetched (buildVerdict carries its metrics), so
+  // evaluate the threshold RIGHT NOW instead of parking it for the periodic job. Already
+  // met → straight to the on-chain hold below; not yet → TRACKING with the REAL current
+  // value shown, and the job re-polls only for further growth. CLICKS has no fetched
+  // metric here (counted by the redirector) → current 0 → TRACKING, as before.
+  let metricSnap: any = null;
   if (m.metric) {
-    await prisma.dealMilestone.update({ where: { id: m.id }, data: { status: "TRACKING", verifyVerdict: verdict as any } });
-    return;
+    const target = Number(metricObj?.target ?? 0);
+    const fkey = metricFetchKey(platform, String(metricObj?.key ?? "")) || String(metricObj?.key ?? "views");
+    const current = Number(verdict.metrics?.[fkey] ?? 0);
+    metricSnap = { ...metricObj, current, pct: target ? Math.min(100, Math.round((current / target) * 100)) : 0, lastCheckedAt: new Date().toISOString() };
+    if (current < target) {
+      await prisma.dealMilestone.update({ where: { id: m.id }, data: { status: "TRACKING", metric: metricSnap, verifyVerdict: verdict as any } });
+      return;
+    }
+    // threshold already reached at submit → record the checked values, fall through to anchor + hold
+    verdict = { ...verdict, metricReached: { key: String(metricObj.key), target, current, at: metricSnap.lastCheckedAt } };
   }
 
   // x402 C′ (§21.3): anchor the verification result + its checked VALUES on-chain
@@ -367,6 +451,7 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
     where: { id: m.id },
     data: {
       status: "APPROVED_PENDING_RELEASE",
+      ...(metricSnap ? { metric: metricSnap } : {}),
       verifyVerdict: { ...verdict, verifyTx, verdictHash16 } as any,
       releaseEligibleAt: new Date(Date.now() + HOLD_HOURS * 3600_000),
       approvedAt: new Date(),
@@ -374,20 +459,13 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
   });
 
   // D1: tell the BRAND the challenge window started (their only action: dispute)
-  const { notify } = await import("./notificationService");
-  const frontend = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
-  const amount = (Number(m.amountUsdc) / 1e6).toLocaleString();
-  notify(campaign.brand.walletAddress, "MARKET_MILESTONE_HOLD", {
-    dedupeKey: `mkt-hold:${m.id}`,
-    payload: {
-      subject: `Challenge-Window gestartet — ${campaign.title}`,
-      badge: "CHALLENGE-WINDOW",
-      heading: `"${m.title}" wurde verifiziert`,
-      body: `Alle deterministischen Checks bestanden. ${amount} USDC werden nach Ablauf des ${HOLD_HOURS}h-Fensters automatisch freigegeben — Einspruch ist deine einzige Aktion (im Studio).`,
-      ctaText: "Im Studio ansehen →",
-      ctaUrl: `${frontend}/marketplace/studio/${campaign.id}`,
-    },
-  }).catch(() => null);
+  const { notifyMilestoneHold } = await import("./notificationService");
+  notifyMilestoneHold({
+    brandWallet: campaign.brand.walletAddress, milestoneId: m.id,
+    campaignId: campaign.id, campaignTitle: campaign.title, amountUsdc: m.amountUsdc,
+    heading: `"${m.title}" was verified`,
+    detailLine: "All deterministic checks passed.",
+  });
   logger.info(`[Verify] milestone ${m.id} → hold (deterministic pass)`);
 }
 
@@ -411,6 +489,13 @@ export async function verifyQuestSubmission(submissionId: string): Promise<void>
     verdict = follows === null
       ? { pass: false, retryable: true, source: "follow-check", reason: "Could not read followings yet — will retry.", predicates: [{ label: `Follows @${target}`, pass: false, detail: "unavailable" }] }
       : { pass: follows, retryable: false, source: "follow-check", reason: follows ? `@${me} follows @${target}.` : `@${me} does not follow @${target}.`, predicates: [{ label: `Follows @${target}`, pass: follows, detail: follows ? "following" : "not following" }] };
+  } else if (sub.task.type === "LINK_CLICKS") {
+    // CLICKS quest: verify the creator placed THEIR per-participant tracked link; the
+    // count is tracked afterwards by questTrackingJob.trackSubmissions from TrackedLink.clicks.
+    const tl = await prisma.trackedLink.findFirst({ where: { campaignId: sub.campaignId, creatorId: sub.creatorId, taskId: sub.taskId } });
+    verdict = !tl
+      ? { pass: false, retryable: false, source: "config", reason: "Tracked link was not minted for this task.", predicates: [] }
+      : await verifyTrackedLinkPlacement({ platform: sub.platform, location: tl.location as "POST" | "BIO", shortId: tl.shortId, postUrl: sub.postUrl, profileHandle: boundHandleFor(sub.creator, sub.platform) });
   } else {
     verdict = await buildVerdict({
       url: sub.postUrl ?? "",

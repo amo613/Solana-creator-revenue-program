@@ -194,9 +194,25 @@ function QuestWins({ me, onChanged }: { me: MktMe; onChanged: () => void }) {
 }
 
 function DealCard({ deal, onChanged }: { deal: MktMe["deals"][number]; onChanged: () => void }) {
-  const [urls, setUrls] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState<string | null>(null);
   const [msg, setMsg] = React.useState<Record<string, string>>({});
+  // ONE post link for the whole deal — submitted to every post-based milestone via the
+  // existing per-milestone endpoint; the jobs verify + track each from there. CLICKS-in-BIO
+  // milestones verify via the profile, so they're confirmed separately (one tap) below.
+  const [dealUrl, setDealUrl] = React.useState("");
+  const [dealBusy, setDealBusy] = React.useState(false);
+  const [dealMsg, setDealMsg] = React.useState("");
+  const needLink = deal.milestones.filter(
+    (m) => m.trackedLink?.location !== "BIO" && ["PENDING", "REJECTED", "VERIFYING"].includes(m.status)
+  );
+  const submitDealUrl = async () => {
+    setDealBusy(true); setDealMsg("");
+    try {
+      for (const m of needLink) await submitMilestone(m.id, dealUrl.trim());
+      setDealUrl(""); onChanged();
+    } catch (e: any) { setDealMsg(e.message); }
+    finally { setDealBusy(false); }
+  };
   return (
     <MPanel title={`${deal.brand} Deal`}
       right={<span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
@@ -207,6 +223,23 @@ function DealCard({ deal, onChanged }: { deal: MktMe["deals"][number]; onChanged
         <div style={{ fontSize: 15, fontWeight: 500 }}>{deal.title}</div>
         <span className="mono tabular" style={{ fontSize: 16, fontWeight: 500 }}>{fmtUsdc(deal.totalUsdc)}</span>
       </div>
+
+      {/* ONE post link for the WHOLE deal — verifies every post-based milestone at once. */}
+      {deal.status === "ACTIVE" && needLink.length > 0 && (
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--line-1)", background: "var(--bg-2)" }}>
+          <div style={{ fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 7 }}>
+            Your post link <span style={{ textTransform: "none", color: "var(--ink-4)" }}>— one link, we verify every milestone against it</span>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input value={dealUrl} onChange={(e) => setDealUrl(e.target.value)} placeholder="Paste your post / video URL…"
+              style={{ flex: 1, background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "9px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />
+            <button disabled={dealBusy || !dealUrl.trim()} className="btn btn-primary" style={{ padding: "9px 16px", fontSize: 12.5, whiteSpace: "nowrap" }}
+              onClick={submitDealUrl}>Submit & verify</button>
+          </div>
+          {dealMsg && <div style={{ marginTop: 7, fontSize: 11.5, color: "var(--down)", fontFamily: "var(--font-mono)" }}>{dealMsg}</div>}
+        </div>
+      )}
+
       <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
         {deal.milestones.map((m) => (
           <div key={m.id} style={{ background: "var(--bg-1)", padding: 16 }}>
@@ -224,6 +257,22 @@ function DealCard({ deal, onChanged }: { deal: MktMe["deals"][number]; onChanged
               </div>
             </div>
 
+            {/* CLICKS milestone: the creator's branded tracked link to place + live count */}
+            {m.trackedLink && m.status !== "APPROVED" && (
+              <div style={{ marginTop: 12, padding: "12px 14px", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
+                <div style={{ fontSize: 10.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 7 }}>
+                  Your tracked link — place it {m.trackedLink.location === "BIO" ? "in your bio" : "in your post"}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, color: "var(--lime)", fontFamily: "var(--font-mono)" }}>{m.trackedLink.url}</code>
+                  <button onClick={() => navigator.clipboard?.writeText(m.trackedLink!.url)} className="btn btn-ghost" style={{ padding: "5px 10px", fontSize: 11.5, flexShrink: 0 }}>Copy</button>
+                </div>
+                <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--info)", fontFamily: "var(--font-mono)" }}>
+                  {m.trackedLink.clicks} unique click{m.trackedLink.clicks === 1 ? "" : "s"} so far{m.metric?.target ? ` · goal ${m.metric.target.toLocaleString()}` : ""}
+                </div>
+              </div>
+            )}
+
             {m.status === "APPROVED_PENDING_RELEASE" && (
               <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
                 {m.verifyVerdict && <VerdictView verdict={m.verifyVerdict} compact />}
@@ -236,13 +285,7 @@ function DealCard({ deal, onChanged }: { deal: MktMe["deals"][number]; onChanged
                   <span className="live-dot" style={{ width: 7, height: 7, borderRadius: 999, background: "var(--warn)" }} />
                   Running deterministic verification — post fetch + required elements + author binding…
                 </div>
-                {/* resubmit allowed while verifying — a hung check must never trap the creator (P11/§20.6) */}
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input value={urls[m.id] ?? ""} onChange={(e) => setUrls((u) => ({ ...u, [m.id]: e.target.value }))} placeholder="Wrong link? Paste a corrected URL…"
-                    style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "8px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />
-                  <button disabled={busy === m.id || !(urls[m.id] ?? "").trim()} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 12.5 }}
-                    onClick={async () => { setBusy(m.id); try { await submitMilestone(m.id, urls[m.id].trim()); onChanged(); } catch (e: any) { setMsg((x) => ({ ...x, [m.id]: e.message })); } finally { setBusy(null); } }}>Resubmit</button>
-                </div>
+                {/* wrong link? just re-paste it in the single field above — it re-verifies every milestone */}
               </div>
             )}
             {m.status === "TRACKING" && m.metric && (
@@ -257,17 +300,18 @@ function DealCard({ deal, onChanged }: { deal: MktMe["deals"][number]; onChanged
             {(m.status === "PENDING" || m.status === "REJECTED") && deal.status === "ACTIVE" && (
               <div style={{ marginTop: 12 }}>
                 {m.status === "REJECTED" && m.verifyVerdict && <div style={{ marginBottom: 10 }}><VerdictView verdict={m.verifyVerdict} compact /></div>}
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input value={urls[m.id] ?? ""} onChange={(e) => setUrls((u) => ({ ...u, [m.id]: e.target.value }))} placeholder="Paste post / video URL…"
-                    style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "8px 11px", color: "var(--ink-0)", fontFamily: "var(--font-mono)", fontSize: 12.5, outline: "none" }} />
-                  <button disabled={busy === m.id || !(urls[m.id] ?? "").trim()} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
+                {/* CLICKS-in-BIO is the ONLY per-milestone action: confirm the bio link once (verified via the profile). Everything else is covered by the single post-link field above. */}
+                {m.trackedLink?.location === "BIO" ? (
+                  <button disabled={busy === m.id} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
                     onClick={async () => {
                       setBusy(m.id);
-                      try { await submitMilestone(m.id, urls[m.id].trim()); onChanged(); }
+                      try { await submitMilestone(m.id); onChanged(); }
                       catch (e: any) { setMsg((x) => ({ ...x, [m.id]: e.message })); }
                       finally { setBusy(null); }
-                    }}>Submit & verify</button>
-                </div>
+                    }}>I've added the link — verify placement</button>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>Awaiting your post link above.</div>
+                )}
                 {msg[m.id] && <div style={{ marginTop: 7, fontSize: 11.5, color: "var(--down)", fontFamily: "var(--font-mono)" }}>{msg[m.id]}</div>}
               </div>
             )}

@@ -284,21 +284,21 @@ export async function sendBrandOutreachEmail(opts: {
     await sendMail({
         from: { email: FROM_EMAIL, name: FROM_NAME },
         to: [{ email: opts.email }],
-        subject: `${opts.brandName} möchte mit dir auf Klout zusammenarbeiten`,
+        subject: `${opts.brandName} wants to collaborate with you on Klout`,
         headers: { "List-Unsubscribe": `<mailto:${FROM_EMAIL}?subject=unsubscribe>` },
         html: emailShell({
-            preheader: `${opts.brandName} hat dir ein Kooperationsangebot hinterlegt.`,
+            preheader: `${opts.brandName} left you a collaboration offer.`,
             accent: a,
-            badge: "BRAND-ANFRAGE",
-            heading: `${opts.brandName} will mit dir arbeiten.`,
+            badge: "BRAND REQUEST",
+            heading: `${opts.brandName} wants to work with you.`,
             body:
-                para(`Hi @${opts.creatorHandle}, <strong style="color:${INK_0};">${opts.brandName}</strong> hat dir über Klout (deine ${opts.platform}-Präsenz) ein Kooperationsangebot hinterlegt.`) +
+                para(`Hi @${opts.creatorHandle}, <strong style="color:${INK_0};">${opts.brandName}</strong> left you a collaboration offer via Klout (your ${opts.platform} presence).`) +
                 offer +
-                para("Klicke unten, um dein Profil zu beanspruchen und das Angebot mit on-chain-gesichertem Escrow anzusehen — kein Risiko, Zahlung erst nach geprüfter Lieferung."),
-            ctaText: "Profil beanspruchen & Angebot ansehen →",
+                para("Click below to claim your profile and view the offer with on-chain-secured escrow — no risk, payment only after verified delivery."),
+            ctaText: "Claim profile & view offer →",
             ctaUrl: opts.claimUrl,
             unsubscribeUrl: `mailto:${FROM_EMAIL}?subject=unsubscribe`,
-            footerNote: `Du erhältst diese einmalige B2B-Anfrage, weil deine Geschäftsadresse öffentlich auf deinem ${opts.platform}-Profil hinterlegt ist.`,
+            footerNote: `You're receiving this one-time B2B request because your business address is publicly listed on your ${opts.platform} profile.`,
         }),
     });
 }
@@ -392,10 +392,10 @@ function renderEvent(
                     badge: (p.badge as string) ?? "MARKETPLACE",
                     heading: (p.heading as string) ?? subject,
                     body: para(bodyText),
-                    ctaText: (p.ctaText as string) ?? "Zum Marketplace →",
+                    ctaText: (p.ctaText as string) ?? "Go to the Marketplace →",
                     ctaUrl: (p.ctaUrl as string) ?? `${FRONTEND_URL}/marketplace`,
                     unsubscribeUrl,
-                    footerNote: "Du erhältst diese E-Mail für Aktivität im Klout-Marketplace.",
+                    footerNote: "You're receiving this email because of activity in the Klout Marketplace.",
                 }),
             };
         }

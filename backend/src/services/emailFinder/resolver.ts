@@ -6,7 +6,7 @@
 //   C) persist the outcome → the discovery DB self-enriches over time
 import prisma from "../../config/database";
 import logger from "../../config/logger";
-import { findCreatorEmail } from "./index";
+import { findCreatorEmail, withContactPages } from "./index";
 import { fetchProfile } from "./platforms";
 import { emailsFromUrlsHeadless } from "./headless";
 
@@ -19,23 +19,9 @@ export type ResolveResult = {
   usedHeadless: boolean;
 };
 
-const CONTACT_PATHS = ["impressum", "kontakt", "contact", "about", "legal"];
-// Bio links often come WITHOUT a scheme (e.g. TikTok returns "kybba.world/tour").
-// Playwright's page.goto() needs an absolute URL with protocol, so normalise here —
-// otherwise the headless render silently fails and the e-mail is never found.
-function normalizeUrl(l: string): string {
-  const t = l.trim();
-  return /^https?:\/\//i.test(t) ? t : `https://${t.replace(/^\/+/, "")}`;
-}
-function withContactPages(links: string[]): string[] {
-  const out: string[] = [];
-  for (const raw of links) {
-    const l = normalizeUrl(raw);
-    out.push(l);
-    try { const u = new URL(l); if (u.pathname === "/" || u.pathname === "") for (const p of CONTACT_PATHS) out.push(`${u.origin}/${p}`); } catch { /* ignore */ }
-  }
-  return [...new Set(out)];
-}
+// withContactPages (single source in ./index) normalizes scheme-less bio links
+// (TikTok "kybba.world/tour") + probes the usual contact subpages — Playwright's
+// page.goto() needs an absolute URL or the headless render silently finds nothing.
 
 export async function resolveDiscoveryEmail(platform: string, handle: string): Promise<ResolveResult> {
   const mktPlatform = platform.toUpperCase() as any;

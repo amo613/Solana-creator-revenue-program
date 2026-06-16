@@ -25,32 +25,32 @@ export default function ClaimPage() {
   return (
     <div style={{ maxWidth: 520, margin: "60px auto", padding: "0 24px" }}>
       <div style={{ background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: "var(--radius-lg)", padding: 28 }}>
-        <div style={{ fontSize: 11, color: "var(--info)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Profil beanspruchen</div>
+        <div style={{ fontSize: 11, color: "var(--info)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Claim profile</div>
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 6px" }}>@{handle}</h1>
-        <div style={{ fontSize: 13, color: "var(--ink-3)", marginBottom: 20 }}>auf {platform}</div>
+        <div style={{ fontSize: 13, color: "var(--ink-3)", marginBottom: 20 }}>on {platform}</div>
 
         {!done ? (
           <>
             <p style={{ fontSize: 13.5, color: "var(--ink-2)", lineHeight: 1.6, marginBottom: 20 }}>
-              Eine Brand möchte mit dir arbeiten. Verbinde deinen <strong>{platform}</strong>-Account
-              ({`@${handle}`}) per OAuth in deinem Profil — dann gehört dieses Profil dir und alle
-              hinterlegten Angebote werden zu echten Einladungen in „My Deals".
+              A brand wants to work with you. Connect your <strong>{platform}</strong> account
+              ({`@${handle}`}) via OAuth in your profile — then this profile is yours and any
+              pending offers become real invites in “My Deals”.
             </p>
             {err && <div style={{ fontSize: 12.5, color: "var(--down)", marginBottom: 14, padding: "9px 12px", background: "var(--down-soft)", borderRadius: 7 }}>{err}</div>}
             <div style={{ display: "flex", gap: 9 }}>
-              <button onClick={claim} disabled={busy} className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }}>{busy ? "Prüfe…" : "Profil beanspruchen"}</button>
-              <button onClick={() => router.push("/profile")} className="btn" style={{ padding: "11px 18px", fontSize: 14 }}>Account verbinden</button>
+              <button onClick={claim} disabled={busy} className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }}>{busy ? "Checking…" : "Claim profile"}</button>
+              <button onClick={() => router.push("/profile")} className="btn" style={{ padding: "11px 18px", fontSize: 14 }}>Connect account</button>
             </div>
           </>
         ) : (
           <>
-            <div style={{ fontSize: 14, color: "var(--up)", marginBottom: 8 }}>✓ Profil beansprucht!</div>
+            <div style={{ fontSize: 14, color: "var(--up)", marginBottom: 8 }}>✓ Profile claimed!</div>
             <p style={{ fontSize: 13.5, color: "var(--ink-2)", lineHeight: 1.6, marginBottom: 20 }}>
               {done.invitesConverted > 0
-                ? `${done.invitesConverted} wartende Einladung(en) sind jetzt in My Deals.`
-                : "Du bist jetzt als Creator gelistet. Künftige Angebote landen in My Deals."}
+                ? `${done.invitesConverted} pending invite(s) are now in My Deals.`
+                : "You're now listed as a creator. Future offers will land in My Deals."}
             </p>
-            <button onClick={() => router.push("/marketplace/my-deals")} className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }}>Zu My Deals →</button>
+            <button onClick={() => router.push("/marketplace/my-deals")} className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }}>Go to My Deals →</button>
           </>
         )}
       </div>

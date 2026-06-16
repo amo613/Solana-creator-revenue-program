@@ -18,14 +18,14 @@ import {
   refundOnChain,
   campaignPda as deriveCampaignPda,
 } from "../services/escrowService";
-import { randomUUID } from "crypto";
+import { randomUUID, randomBytes } from "crypto";
 import { indexEscrowTransaction } from "../services/escrowIndexerService";
 import { resolveDiscoveryEmail } from "../services/emailFinder/resolver";
 import { sendBrandOutreachEmail } from "../services/resendMailerService";
 import { getPresignedUploadUrl } from "../config/r2";
 import {
-  isMetricValid, isTaskValid, buildElementsCheck,
-  DEAL_PLATFORMS, type RequiredElements,
+  isMetricValid, isTaskValid, buildElementsCheck, isClickMetric,
+  PLATFORM_CLICK_LOCATIONS, DEAL_PLATFORMS, buildWizardCapabilities, type RequiredElements,
 } from "../services/platformCapabilities";
 import { PublicKey } from "@solana/web3.js";
 
@@ -44,6 +44,29 @@ const s = (v: bigint | null | undefined) => (v == null ? null : v.toString());
 // malformed amount returns 400 instead of throwing inside BigInt() → 500 (CodeRabbit).
 const isRawAmt = (v: unknown): boolean =>
   (typeof v === "string" && /^\d+$/.test(v)) || (typeof v === "number" && Number.isInteger(v) && v >= 0);
+
+// metric/click count threshold guard → a FINITE positive integer. Plain `Number(x) > 0`
+// would accept "1e309" (→ Infinity → JSON.stringify = null) and decimals; counts must be
+// whole positive numbers before they reach metric.target / a click goal (CodeRabbit).
+function positiveSafeInt(v: unknown): number | null {
+  if (typeof v === "number") return Number.isSafeInteger(v) && v > 0 ? v : null;
+  if (typeof v === "string" && /^\d+$/.test(v.trim())) {
+    const n = Number(v.trim());
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+// Robust http(s) URL check (used for CLICKS destinations) — a real URL parse, not a
+// loose regex: requires http/https + a dotted hostname + no whitespace.
+function isValidHttpUrl(v: unknown): boolean {
+  const s = String(v ?? "").trim();
+  if (!s || /\s/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return (u.protocol === "http:" || u.protocol === "https:") && /\.[a-z]{2,}$/i.test(u.hostname);
+  } catch { return false; }
+}
 
 function pubCampaign(c: any) {
   return {
@@ -120,6 +143,36 @@ const SPENT_STATUSES = ["FUNDED", "ACTIVE", "COMPLETING", "SETTLED", "DISPUTED"]
 // shared with the test + the matrix module (single source).
 const buildRequiredElements = buildElementsCheck;
 
+// Shared milestone validation (brand-escrow parity, P1) — one definition used by both
+// the single /campaigns create AND each /campaigns/bundle leg (was duplicated). Returns
+// an error string (caller 400s with it) or null when valid. `withClicks` enables the
+// CLICKS destination+location check (single deals only); `prefix` tags per-leg errors.
+type MilestoneInput = { title?: string; amountUsdc?: string; metric?: string; threshold?: string; clickDestUrl?: string; clickLocation?: string };
+function validateMilestones(platform: string, milestones: MilestoneInput[], opts: { withClicks?: boolean; prefix?: string } = {}): string | null {
+  const px = opts.prefix ?? "";
+  if (milestones.length < 1 || milestones.length > 10) return `${px}1-10 milestones required`;
+  const prevByMetric: Record<string, number> = {}; // ascending only WITHIN the same metric (CodeRabbit)
+  for (const m of milestones) {
+    if (!isRawAmt(m.amountUsdc)) return `${px}milestone amountUsdc must be a non-negative integer (raw USDC)`;
+    if (BigInt(m.amountUsdc as string) <= 0n) return `${px}milestone amounts must be > 0`;
+    const metric = m.metric || "POSTED";
+    if (!isMetricValid(platform, metric)) return `${px}metric "${metric}" is not verifiable on ${platform}`;
+    if (metric !== "POSTED") {
+      const t = positiveSafeInt(m.threshold);
+      if (t == null) return `${px}milestone "${m.title || metric}" needs a positive integer threshold`;
+      if (t <= (prevByMetric[metric] ?? 0)) return `${px}${metric} thresholds must ascend across milestones`;
+      prevByMetric[metric] = t;
+    }
+    if (opts.withClicks && isClickMetric(metric)) {
+      if (!isValidHttpUrl(String(m.clickDestUrl ?? "").trim())) return `${px}CLICKS milestone "${m.title || ""}" needs a valid destination URL (http/https)`;
+      const loc = String(m.clickLocation ?? "");
+      const allowed = PLATFORM_CLICK_LOCATIONS[platform as keyof typeof PLATFORM_CLICK_LOCATIONS] ?? [];
+      if (!allowed.includes(loc as "POST" | "BIO")) return `${px}CLICKS location "${loc}" is not supported on ${platform} (use ${allowed.join("/") || "—"})`;
+    }
+  }
+  return null;
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 
 export async function marketplaceRoutes(app: FastifyInstance) {
@@ -130,9 +183,13 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     "/campaigns",
     async (req) => {
       const { mode, status, category, sort } = req.query;
-      const where: any = { status: { not: "DRAFT" } };
+      // Public browse: never expose DRAFT (abandoned wizard) or REFUNDED (cancelled,
+      // money returned) — those stay private to the brand in their Studio. An explicit
+      // ?status= filter is still clamped to the publicly-visible set.
+      const PUBLIC_HIDDEN = ["DRAFT", "REFUNDED"];
+      const where: any = { status: { notIn: PUBLIC_HIDDEN } };
       if (mode === "DEAL" || mode === "QUEST") where.mode = mode;
-      if (status) where.status = status;
+      if (status && !PUBLIC_HIDDEN.includes(status)) where.status = status;
       if (category) where.category = category;
       const campaigns = await prisma.campaign.findMany({
         where,
@@ -164,6 +221,14 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       paidToCreatorsUsdc: s(releasedAgg._sum.amountUsdc ?? 0n),
       brands,
     };
+  });
+
+  // Capability matrix (Option B / P9 §4): the wizard FETCHES what each platform can
+  // offer + verify from HERE, so the matrix is single-source in the backend (no
+  // frontend mirror to drift). Static → safe to cache hard.
+  app.get("/capabilities", async (_req, reply) => {
+    reply.header("cache-control", "public, max-age=300");
+    return buildWizardCapabilities();
   });
 
   // optional auth — decode the wallet if a valid JWT is present, else null (public)
@@ -238,10 +303,38 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
     // the viewing creator's own quest task submissions (verdict + status) — P7
     let mySubmissions: any[] | undefined;
+    let myTrackedLinks: any[] | undefined;
     if (c.mode === "QUEST" && me) {
       const subs = await prisma.submission.findMany({ where: { campaignId: c.id, creatorId: me.id }, select: { taskId: true, status: true, verdict: true, postUrl: true } });
       mySubmissions = subs.map((x) => ({ taskId: x.taskId, status: x.status, verdict: x.verdict, postUrl: x.postUrl }));
+      // CLICKS quest tasks: the creator's per-participant tracked link + live count
+      // (count derived from LinkClick rows — single source of truth).
+      const tls = await prisma.trackedLink.findMany({ where: { campaignId: c.id, creatorId: me.id } });
+      const counts = await prisma.linkClick.groupBy({ by: ["trackedLinkId"], where: { trackedLinkId: { in: tls.map((t) => t.id) } }, _count: { _all: true } });
+      const countMap = new Map(counts.map((x) => [x.trackedLinkId, x._count._all]));
+      myTrackedLinks = tls.map((t) => ({ taskId: t.taskId, url: `${FRONTEND_URL}/l/${t.shortId}`, location: t.location, clicks: countMap.get(t.id) ?? 0, destinationUrl: t.destinationUrl }));
     }
+
+    // live click counts for the deal's CLICKS milestones (count(LinkClick) = single
+    // source) so the brand/detail view shows the SAME fresh number as My Deals — no
+    // poll-cycle lag. Same groupBy /me already uses, just on this campaign's links.
+    const dealClicks = new Map<number, number>();
+    if (c.deal) {
+      const tls = await prisma.trackedLink.findMany({ where: { campaignId: c.id, creatorId: c.deal.creatorId } });
+      if (tls.length) {
+        const cnts = await prisma.linkClick.groupBy({ by: ["trackedLinkId"], where: { trackedLinkId: { in: tls.map((t) => t.id) } }, _count: { _all: true } });
+        const cm = new Map(cnts.map((x) => [x.trackedLinkId, x._count._all]));
+        for (const t of tls) if (t.milestoneIndex != null) dealClicks.set(t.milestoneIndex, cm.get(t.id) ?? 0);
+      }
+    }
+    const withLiveClicks = (mm: any) => {
+      const pm = pubMilestone(mm);
+      if (dealClicks.has(mm.index) && pm.metric) {
+        const clicks = dealClicks.get(mm.index)!;
+        pm.metric = { ...pm.metric, current: clicks, pct: pm.metric.target ? Math.min(100, Math.round((clicks / Number(pm.metric.target)) * 100)) : (pm.metric.pct ?? 0) };
+      }
+      return pm;
+    };
 
     return {
       ...pubCampaign(c),
@@ -249,12 +342,13 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       deal: c.deal
         ? { id: c.deal.id, creatorId: c.deal.creatorId, handle: c.deal.creator.handle, displayName: c.deal.creator.displayName,
             totalUsdc: s(c.deal.totalUsdc), status: c.deal.status, deadline: c.deal.deadline,
-            milestones: c.deal.milestones.map(pubMilestone) }
+            milestones: c.deal.milestones.map(withLiveClicks) }
         : null,
       participants: c._count.participations,
       participantRoster,
       pendingInvites,
       mySubmissions,
+      myTrackedLinks,
       claimedWinners: c.winners.filter((w) => w.claimed).length,
       escrowOnChain: onChain
         ? { totalAmount: onChain.totalAmount.toString(), releasedAmount: onChain.releasedAmount.toString(),
@@ -286,7 +380,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       return {
         id: b.id, name: b.name, logoUrl: b.logoUrl, bio: b.bio, category: b.category, socials: b.socials,
         walletAddress: b.walletAddress, since: b.createdAt,
-        spendUsdc: spend.toString(), campaigns: b.campaigns.filter((c) => c.status !== "DRAFT").length,
+        spendUsdc: spend.toString(), campaigns: b.campaigns.filter((c) => c.status !== "DRAFT" && c.status !== "REFUNDED").length,
         live: b.campaigns.filter((c) => c.status !== "SETTLED" && c.status !== "DRAFT" && c.status !== "REFUNDED").length,
         creators,
       };
@@ -297,8 +391,10 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     const b = await prisma.brand.findUnique({
       where: { id: req.params.id },
       include: {
+        // public profile: hide DRAFT + REFUNDED (cancelled) campaigns — those stay
+        // private to the brand in their Studio.
         campaigns: {
-          where: { status: { not: "DRAFT" } },
+          where: { status: { notIn: ["DRAFT", "REFUNDED"] } },
           include: { brand: true, tasks: true, deal: { include: { creator: { select: { handle: true, displayName: true, avatarUrl: true } } } } },
           orderBy: { createdAt: "desc" },
         },
@@ -438,7 +534,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         try {
           await sendBrandOutreachEmail({
             email: resolved.email, brandName: brand.name, creatorHandle: handle, platform: String(platform),
-            offerText: b.offerUsdc ? `Angebot: ${(Number(b.offerUsdc) / 1e6).toLocaleString()} USDC` : (b.message ?? undefined),
+            offerText: b.offerUsdc ? `Offer: ${(Number(b.offerUsdc) / 1e6).toLocaleString()} USDC` : (b.message ?? undefined),
             claimUrl,
           });
           emailed = true;
@@ -448,7 +544,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       }
 
       // brand-self-send deep links (always provided as a fallback / alternative)
-      const text = `Hi @${handle}, ${brand.name} möchte mit dir arbeiten — Angebot ansehen: ${claimUrl}`;
+      const text = `Hi @${handle}, ${brand.name} wants to work with you — see the offer: ${claimUrl}`;
       const selfSend = {
         x: `https://x.com/messages/compose?text=${encodeURIComponent(text)}`,
         mailto: resolved.email ? `mailto:${resolved.email}?subject=${encodeURIComponent(`${brand.name} × @${handle}`)}&body=${encodeURIComponent(text)}` : null,
@@ -550,21 +646,29 @@ export async function marketplaceRoutes(app: FastifyInstance) {
   app.get("/leaderboard", async () => {
     const creators = await prisma.creator.findMany({
       where: { dealsCompleted: { gt: 0 } },
-      select: { handle: true, displayName: true, avatarUrl: true, dealsCompleted: true, dealsDisputedAgainst: true, dealsNoShow: true },
+      select: { id: true, handle: true, displayName: true, avatarUrl: true, dealsCompleted: true, dealsDisputedAgainst: true, dealsNoShow: true },
       orderBy: { dealsCompleted: "desc" },
       take: 25,
     });
-    const earnings = await Promise.all(
-      creators.map(async (c) => {
-        const agg = await prisma.escrowEvent.aggregate({
-          where: { kind: "MilestoneReleasedEvent", campaign: { deal: { creator: { handle: c.handle } }, status: { in: SPENT_STATUSES } } },
-          _sum: { amountUsdc: true },
-        });
-        const done = c.dealsCompleted;
-        const bad = c.dealsDisputedAgainst + c.dealsNoShow;
-        return { ...c, earningsUsdc: s(agg._sum.amountUsdc ?? 0n), fulfilmentPct: done + bad === 0 ? 100 : Math.round((done / (done + bad)) * 100) };
-      })
-    );
+    // released earnings for ALL 25 in ONE query (was an N+1 aggregate-per-creator):
+    // pull the released events with their campaign→deal→creatorId, sum per creator in JS.
+    const ids = creators.map((c) => c.id);
+    const events = ids.length
+      ? await prisma.escrowEvent.findMany({
+          where: { kind: "MilestoneReleasedEvent", campaign: { status: { in: SPENT_STATUSES }, deal: { creatorId: { in: ids } } } },
+          select: { amountUsdc: true, campaign: { select: { deal: { select: { creatorId: true } } } } },
+        })
+      : [];
+    const sumByCreator = new Map<string, bigint>();
+    for (const e of events) {
+      const cid = e.campaign?.deal?.creatorId;
+      if (cid) sumByCreator.set(cid, (sumByCreator.get(cid) ?? 0n) + (e.amountUsdc ?? 0n));
+    }
+    const earnings = creators.map(({ id, ...c }) => {
+      const done = c.dealsCompleted;
+      const bad = c.dealsDisputedAgainst + c.dealsNoShow;
+      return { ...c, earningsUsdc: s(sumByCreator.get(id) ?? 0n), fulfilmentPct: done + bad === 0 ? 100 : Math.round((done / (done + bad)) * 100) };
+    });
     const brands = await prisma.brand.findMany({
       include: { campaigns: { select: { budgetUsdc: true, status: true } } },
     });
@@ -667,7 +771,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     let budget: bigint;
     let requiredElements: RequiredElements | null = null;
     // DEAL milestones now carry a verifiable metric gate (P1): {title, metric, threshold, amountUsdc}
-    let milestones: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] = [];
+    let milestones: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string; clickDestUrl?: string; clickLocation?: string }[] = [];
 
     if (mode === "DEAL") {
       // Deal = exactly ONE platform — verification only ever reads platforms[0] (P19)
@@ -676,22 +780,8 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       b.platforms = [platform];
 
       milestones = Array.isArray(b.milestones) ? b.milestones : [];
-      if (milestones.length < 1 || milestones.length > 10) return reply.code(400).send({ error: "1-10 milestones required" });
-      // ascending thresholds are required ONLY within the same metric — comparing
-      // a LIKES threshold to a VIEWS threshold is meaningless (CodeRabbit fix).
-      const prevByMetric: Record<string, number> = {};
-      for (const m of milestones) {
-        if (!isRawAmt(m.amountUsdc)) return reply.code(400).send({ error: "milestone amountUsdc must be a non-negative integer (raw USDC)" });
-        if (BigInt(m.amountUsdc) <= 0n) return reply.code(400).send({ error: "milestone amounts must be > 0" });
-        const metric = m.metric || "POSTED";
-        if (!isMetricValid(platform, metric)) return reply.code(400).send({ error: `metric "${metric}" is not verifiable on ${platform}` });
-        if (metric !== "POSTED") {
-          const t = Number(m.threshold ?? 0);
-          if (!(t > 0)) return reply.code(400).send({ error: `milestone "${m.title || metric}" needs a threshold > 0` });
-          if (t <= (prevByMetric[metric] ?? 0)) return reply.code(400).send({ error: `${metric} thresholds must ascend across milestones` });
-          prevByMetric[metric] = t;
-        }
-      }
+      const msErr = validateMilestones(platform, milestones, { withClicks: true });
+      if (msErr) return reply.code(400).send({ error: msErr });
       budget = milestones.reduce((acc, m) => acc + BigInt(m.amountUsdc), 0n);
       requiredElements = buildRequiredElements(platform, b.requiredElements);
     } else {
@@ -704,6 +794,16 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       for (const t of tasks) {
         if (!isTaskValid(t.platform, t.type)) return reply.code(400).send({ error: `task "${t.type}" is not verifiable on ${t.platform}` });
         const params = t.params ?? {};
+        // CLICKS task: needs a destination URL + a supported placement + a click goal.
+        // The tracked link IS the authenticity tag, so the content-tag rule is N/A here.
+        if (t.type === "LINK_CLICKS") {
+          if (!isValidHttpUrl(params.clickDestUrl)) return reply.code(400).send({ error: "CLICKS task needs a valid destination URL (http/https)" });
+          if (!(PLATFORM_CLICK_LOCATIONS[t.platform as keyof typeof PLATFORM_CLICK_LOCATIONS] ?? []).includes(String(params.clickLocation) as "POST" | "BIO")) return reply.code(400).send({ error: `CLICKS location not supported on ${t.platform}` });
+          const minMetric = positiveSafeInt(params.minMetric);
+          if (minMetric == null) return reply.code(400).send({ error: "CLICKS task needs a positive integer click goal" });
+          params.minMetric = minMetric;
+          continue;
+        }
         // post-authenticity rule (§19.1): a count-threshold task MUST carry a content tag
         if (params.minMetric && !(params.hashtag || params.cashtag || params.mention || params.account || params.link)) {
           return reply.code(400).send({ error: "metric-threshold tasks must include a content tag (hashtag/cashtag/mention)" });
@@ -732,7 +832,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         aiGuidelines: b.aiGuidelines ?? null,
         openApply: b.openApply !== false,
         milestonesDef: mode === "DEAL"
-          ? (milestones.map((m) => ({ title: m.title, amountUsdc: m.amountUsdc, deadline: m.deadline, metric: m.metric || "POSTED", threshold: m.threshold })) as any)
+          ? (milestones.map((m) => ({
+              title: m.title, amountUsdc: m.amountUsdc, deadline: m.deadline, metric: m.metric || "POSTED", threshold: m.threshold,
+              // CLICKS only: destination + placement location (used to mint the tracked link at deal-open)
+              ...(isClickMetric(m.metric || "") ? { clickDestUrl: String(m.clickDestUrl).trim(), clickLocation: String(m.clickLocation) } : {}),
+            })) as any)
           : undefined,
         requiredElements: requiredElements as any,
         questType: mode === "QUEST" ? (b.questType ?? "FCFS") : null,
@@ -829,11 +933,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         notify(a.creator.walletAddress, "MARKET_INVITE", {
           dedupeKey: `mkt-invite:${a.id}`,
           payload: {
-            subject: `${c.brand.name} möchte mit dir arbeiten — ${c.title}`,
-            badge: "EINLADUNG",
-            heading: `${c.brand.name} lädt dich zu einem Deal ein`,
-            body: `"${a.pitch ?? c.title}" — Budget ${(Number(c.budgetUsdc) / 1e6).toLocaleString()} USDC in Escrow. Du kannst die Einladung in My Deals annehmen oder ablehnen.`,
-            ctaText: "Einladung ansehen →",
+            subject: `${c.brand.name} wants to work with you — ${c.title}`,
+            badge: "INVITE",
+            heading: `${c.brand.name} is inviting you to a deal`,
+            body: `"${a.pitch ?? c.title}" — ${(Number(c.budgetUsdc) / 1e6).toLocaleString()} USDC budget in escrow. Accept or decline the invite in My Deals.`,
+            ctaText: "View invite →",
             ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
           },
         }).catch(() => null);
@@ -896,20 +1000,8 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     const prepared: { creatorId: string; handle: string; budget: bigint; milestones: any[]; message?: string }[] = [];
     for (const leg of legs) {
       const ms: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] = Array.isArray(leg.milestones) ? leg.milestones : [];
-      if (ms.length < 1 || ms.length > 10) return reply.code(400).send({ error: `leg @${leg.handle}: 1-10 milestones required` });
-      const prevByMetric: Record<string, number> = {}; // ascending per-metric only (CodeRabbit)
-      for (const m of ms) {
-        if (!isRawAmt(m.amountUsdc)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amountUsdc must be a non-negative integer` });
-        if (BigInt(m.amountUsdc) <= 0n) return reply.code(400).send({ error: `leg @${leg.handle}: milestone amounts must be > 0` });
-        const metric = m.metric || "POSTED";
-        if (!isMetricValid(platform, metric)) return reply.code(400).send({ error: `leg @${leg.handle}: metric "${metric}" not verifiable on ${platform}` });
-        if (metric !== "POSTED") {
-          const t = Number(m.threshold ?? 0);
-          if (!(t > 0)) return reply.code(400).send({ error: `leg @${leg.handle}: milestone "${m.title || metric}" needs threshold > 0` });
-          if (t <= (prevByMetric[metric] ?? 0)) return reply.code(400).send({ error: `leg @${leg.handle}: ${metric} thresholds must ascend` });
-          prevByMetric[metric] = t;
-        }
-      }
+      const legErr = validateMilestones(platform, ms, { prefix: `leg @${leg.handle}: ` });
+      if (legErr) return reply.code(400).send({ error: legErr });
       const budget = ms.reduce((acc, m) => acc + BigInt(m.amountUsdc || "0"), 0n);
       if (budget < MIN_DEAL_USDC) return reply.code(400).send({ error: `leg @${leg.handle}: minimum ${MIN_DEAL_USDC} raw USDC` });
       const cr = await prisma.creator.findUnique({ where: { handle: leg.handle } });
@@ -987,10 +1079,10 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         notify(a.creator.walletAddress, "MARKET_INVITE", {
           dedupeKey: `mkt-invite:${a.id}`,
           payload: {
-            subject: `${c.brand.name} möchte mit dir arbeiten — ${c.title}`,
-            badge: "EINLADUNG", heading: `${c.brand.name} lädt dich zu einem Deal ein`,
-            body: `"${a.pitch ?? c.title}" — Budget ${(Number(c.budgetUsdc) / 1e6).toLocaleString()} USDC in Escrow. Annehmen/ablehnen in My Deals.`,
-            ctaText: "Einladung ansehen →", ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
+            subject: `${c.brand.name} wants to work with you — ${c.title}`,
+            badge: "INVITE", heading: `${c.brand.name} is inviting you to a deal`,
+            body: `"${a.pitch ?? c.title}" — ${(Number(c.budgetUsdc) / 1e6).toLocaleString()} USDC budget in escrow. Accept/decline in My Deals.`,
+            ctaText: "View invite →", ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
           },
         }).catch(() => null);
       }
@@ -1047,11 +1139,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         notify(cr.walletAddress, "MARKET_INVITE", {
           dedupeKey: `mkt-invite:${a.id}:${Date.now()}`,
           payload: {
-            subject: `${c.brand.name} möchte mit dir arbeiten — ${c.title}`,
-            badge: "EINLADUNG",
-            heading: `${c.brand.name} lädt dich ein`,
-            body: `"${request.body.message ?? c.title}" — Kampagne mit Escrow-Funding. Annehmen oder ablehnen in My Deals.`,
-            ctaText: "Einladung ansehen →",
+            subject: `${c.brand.name} wants to work with you — ${c.title}`,
+            badge: "INVITE",
+            heading: `${c.brand.name} is inviting you`,
+            body: `"${request.body.message ?? c.title}" — escrow-funded campaign. Accept or decline in My Deals.`,
+            ctaText: "View invite →",
             ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
           },
         }).catch(() => null);
@@ -1108,7 +1200,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     const req = request as AuthenticatedRequest;
     const me = await creatorByWallet(req.wallet!);
     if (!me) return reply.code(404).send({ error: "No creator profile" });
-    const [applications, deals, wins, payouts] = await Promise.all([
+    const [applications, deals, wins, payouts, trackedLinks] = await Promise.all([
       prisma.application.findMany({ where: { creatorId: me.id }, include: { campaign: { include: { brand: true } } }, orderBy: { createdAt: "desc" } }),
       prisma.deal.findMany({ where: { creatorId: me.id }, include: { campaign: { include: { brand: true } }, milestones: { orderBy: { index: "asc" } } }, orderBy: { createdAt: "desc" } }),
       prisma.questWinner.findMany({ where: { creatorId: me.id }, include: { campaign: { include: { brand: true } } } }),
@@ -1116,7 +1208,18 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         where: { kind: { in: ["MilestoneReleasedEvent", "QuestClaimEvent"] }, campaign: { status: { in: SPENT_STATUSES }, OR: [{ deal: { creatorId: me.id } }, { winners: { some: { creatorId: me.id } } }] } },
         orderBy: { timestamp: "desc" }, take: 50, include: { campaign: { include: { brand: true } } },
       }),
+      prisma.trackedLink.findMany({ where: { creatorId: me.id } }),
     ]);
+    // CLICKS milestones: surface the creator's tracked link + live count (derived from
+    // LinkClick rows — single source of truth), keyed by campaign+index.
+    const tlByKey = new Map(trackedLinks.map((t) => [`${t.campaignId}:${t.milestoneIndex}`, t]));
+    const tlCounts = await prisma.linkClick.groupBy({ by: ["trackedLinkId"], where: { trackedLinkId: { in: trackedLinks.map((t) => t.id) } }, _count: { _all: true } });
+    const tlCountMap = new Map(tlCounts.map((x) => [x.trackedLinkId, x._count._all]));
+    const enrichMilestone = (campaignId: string) => (m: any) => {
+      const base = pubMilestone(m);
+      const tl = tlByKey.get(`${campaignId}:${m.index}`);
+      return tl ? { ...base, trackedLink: { url: `${FRONTEND_URL}/l/${tl.shortId}`, location: tl.location, clicks: tlCountMap.get(tl.id) ?? 0, destinationUrl: tl.destinationUrl } } : base;
+    };
     return {
       creator: { id: me.id, handle: me.handle, displayName: me.displayName, avatarUrl: me.avatarUrl,
         canAcceptDeals: me.canAcceptDeals, score: effectiveScore(me as any),
@@ -1132,7 +1235,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       deals: deals.map((d) => ({
         id: d.id, campaignId: d.campaignId, title: d.campaign.title, brand: d.campaign.brand.name,
         brandLogoUrl: d.campaign.brand.logoUrl, totalUsdc: s(d.totalUsdc), status: d.status,
-        milestones: d.milestones.map(pubMilestone),
+        milestones: d.milestones.map(enrichMilestone(d.campaignId)),
       })),
       questWins: wins.map((w) => ({
         campaignId: w.campaignId, title: w.campaign.title, brand: w.campaign.brand.name,
@@ -1203,11 +1306,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         notify(brand.walletAddress, "MARKET_APPLICATION", {
           dedupeKey: `mkt-app:${a.id}`,
           payload: {
-            subject: `Neue Bewerbung — ${c.title}`,
-            badge: "BEWERBUNG",
-            heading: `${me.displayName} hat sich beworben`,
-            body: `"${request.body?.pitch ?? ""}" — im Studio annehmen oder ablehnen.`,
-            ctaText: "Bewerbung ansehen →",
+            subject: `New application — ${c.title}`,
+            badge: "APPLICATION",
+            heading: `${me.displayName} applied`,
+            body: `"${request.body?.pitch ?? ""}" — accept or decline in the Studio.`,
+            ctaText: "View application →",
             ctaUrl: `${FRONTEND_URL}/marketplace/studio/${c.id}`,
           },
         }).catch(() => null);
@@ -1229,7 +1332,12 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         include: { campaign: { include: { brand: true, deal: true, applications: { include: { creator: true } } } }, creator: true },
       });
       if (!a || a.creatorId !== me.id) return reply.code(404).send({ error: "Invite not found" });
-      if (a.status !== "INVITED") return reply.code(400).send({ error: "Not a pending invite" });
+      // Idempotent: a double-accept (e.g. two quick clicks / two tabs) must NOT throw a
+      // hard error. If it's already accepted and the deal is open, just report success.
+      if (a.status !== "INVITED") {
+        if (a.status === "ACCEPTED" && a.campaign.deal) return { ok: true, status: "ACCEPTED", alreadyOpen: true };
+        return reply.code(409).send({ error: `This invite is already ${a.status.toLowerCase()} — nothing to do.` });
+      }
 
       if (request.body?.action === "decline") {
         await prisma.application.update({ where: { id: a.id }, data: { status: "DECLINED", respondedAt: new Date() } });
@@ -1261,6 +1369,17 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       update: {},
     });
     if (c.status === "FUNDED") await prisma.campaign.update({ where: { id: c.id }, data: { status: "ACTIVE" } });
+    // CLICKS quest tasks: mint a per-participant tracked link (idempotent) so the
+    // creator can place it right away; the count is read by trackSubmissions.
+    const clickTasks = await prisma.campaignTask.findMany({ where: { campaignId: c.id, type: "LINK_CLICKS" } });
+    for (const t of clickTasks) {
+      const exists = await prisma.trackedLink.findFirst({ where: { campaignId: c.id, creatorId: me.id, taskId: t.id } });
+      if (exists) continue;
+      const tp = (t.params as any) ?? {};
+      await prisma.trackedLink.create({
+        data: { shortId: randomBytes(6).toString("base64url"), campaignId: c.id, creatorId: me.id, taskId: t.id, destinationUrl: String(tp.clickDestUrl), location: String(tp.clickLocation ?? "BIO") },
+      }).catch((e) => logger.warn({ err: e?.message, taskId: t.id }, "[quest-join] click link mint failed"));
+    }
     return { ok: true };
   });
 
@@ -1279,11 +1398,18 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       // evidence also resets the fetch-attempt counter.
       if (!["PENDING", "REJECTED", "VERIFYING"].includes(m.status)) return reply.code(400).send({ error: `Milestone is ${m.status}` });
       const url = request.body?.url?.trim();
-      if (!url) return reply.code(400).send({ error: "url required" });
+      // CLICKS milestones placed in the BIO have NO post URL — placement is checked
+      // via the profile (fetchProfile). All other milestones require a post URL.
+      let bioMode = false;
+      if ((m.metric as any)?.key === "CLICKS") {
+        const tl = await prisma.trackedLink.findFirst({ where: { campaignId: m.deal.campaignId, creatorId: me.id, milestoneIndex: m.index } });
+        bioMode = tl?.location === "BIO";
+      }
+      if (!url && !bioMode) return reply.code(400).send({ error: "url required" });
 
       await prisma.dealMilestone.update({
         where: { id: m.id },
-        data: { status: "VERIFYING", evidence: { kind: "url", url, submittedAt: new Date().toISOString() } },
+        data: { status: "VERIFYING", evidence: { kind: bioMode ? "bio" : "url", url: url ?? null, submittedAt: new Date().toISOString() } },
       });
       // async deterministic verification; a crash REJECTS with reason so the
       // creator can resubmit — nothing ever lands with the admin (directive 2)
@@ -1330,9 +1456,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         where: { campaignId_creatorId: { campaignId: task.campaignId, creatorId: me.id } },
       });
       if (!joined) return reply.code(400).send({ error: "Join the quest first" });
-      // FOLLOW has no post to submit — it's verified via the creator's followings.
+      // FOLLOW has no post; a CLICKS task placed in the BIO has no post URL either
+      // (placement is verified via the profile). Other tasks require a post URL.
       const url = request.body?.url?.trim();
-      if (!url && task.type !== "FOLLOW") return reply.code(400).send({ error: "url required" });
+      const clickBio = task.type === "LINK_CLICKS" && String((task.params as any)?.clickLocation ?? "BIO") === "BIO";
+      if (!url && task.type !== "FOLLOW" && !clickBio) return reply.code(400).send({ error: "url required" });
 
       const sub = await prisma.submission.upsert({
         where: { taskId_creatorId: { taskId: task.id, creatorId: me.id } },
@@ -1548,7 +1676,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     const amounts = def.map((m) => BigInt(m.amountUsdc));
     // metric ≠ POSTED → a tracked threshold milestone (DealMilestone.metric);
     // POSTED / undefined → delivery-only (metric null), holds right after predicates.
-    const metricLabel: Record<string, string> = { LIKES: "Likes", VIEWS: "Views", COMMENTS: "Comments", SHARES: "Shares" };
+    const metricLabel: Record<string, string> = { LIKES: "Likes", VIEWS: "Views", COMMENTS: "Comments", SHARES: "Shares", CLICKS: "Clicks" };
     const milestoneMetric = (m: { metric?: string; threshold?: string }) =>
       m.metric && m.metric !== "POSTED" && Number(m.threshold ?? 0) > 0
         ? { key: m.metric, target: Number(m.threshold), label: metricLabel[m.metric] ?? m.metric, current: 0, pct: 0 }
@@ -1578,6 +1706,20 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       update: {},
     });
 
+    // CLICKS milestones: mint a unique tracked link per milestone (the creator places
+    // it in their post/bio; the redirector counts clicks → TrackedLink.clicks).
+    for (let i = 0; i < def.length; i++) {
+      const dm = def[i] as any;
+      if (!isClickMetric(dm.metric || "")) continue;
+      await prisma.trackedLink.create({
+        data: {
+          shortId: randomBytes(6).toString("base64url"),
+          campaignId: campaign.id, creatorId: creator.id, milestoneIndex: i,
+          destinationUrl: String(dm.clickDestUrl), location: String(dm.clickLocation),
+        },
+      }).catch((e) => logger.warn({ err: e?.message, campaignId: campaign.id, i }, "[deal-open] tracked link mint failed"));
+    }
+
     await prisma.application.update({ where: { id: application.id }, data: { status: "ACCEPTED", respondedAt: new Date() } });
     // lifecycle guard (§9): all other applications/invites auto-expire + notify
     const others = await prisma.application.findMany({
@@ -1594,11 +1736,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     notify(creator.walletAddress, "MARKET_DEAL_OPENED", {
       dedupeKey: `mkt-deal:${deal.id}`,
       payload: {
-        subject: `Deal eröffnet — ${campaign.title}`,
-        badge: "DEAL AKTIV",
-        heading: `Du arbeitest jetzt mit ${brandName}`,
-        body: `${(Number(total) / 1e6).toLocaleString()} USDC sind im Escrow gebunden und werden pro verifizierter Milestone freigegeben.`,
-        ctaText: "Zum Deal →",
+        subject: `Deal opened — ${campaign.title}`,
+        badge: "DEAL ACTIVE",
+        heading: `You're now working with ${brandName}`,
+        body: `${(Number(total) / 1e6).toLocaleString()} USDC are locked in escrow and release per verified milestone.`,
+        ctaText: "Go to the deal →",
         ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
       },
     }).catch(() => null);
@@ -1606,11 +1748,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       notify(o.creator.walletAddress, "MARKET_APPLICATION", {
         dedupeKey: `mkt-expired:${o.id}`,
         payload: {
-          subject: `Kampagne vergeben — ${campaign.title}`,
-          badge: "VERGEBEN",
-          heading: "Diese Kampagne wurde vergeben",
-          body: `${brandName} hat einen anderen Creator gewählt. Deine Bewerbung ist abgelaufen — im Marketplace warten weitere Kampagnen.`,
-          ctaText: "Weitere Kampagnen →",
+          subject: `Campaign filled — ${campaign.title}`,
+          badge: "FILLED",
+          heading: "This campaign was filled",
+          body: `${brandName} picked another creator. Your application has expired — more campaigns are waiting in the Marketplace.`,
+          ctaText: "Browse campaigns →",
           ctaUrl: `${FRONTEND_URL}/marketplace`,
         },
       }).catch(() => null);

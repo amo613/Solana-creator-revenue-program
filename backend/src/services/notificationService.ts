@@ -194,6 +194,31 @@ export async function notify(
   }
 }
 
+// Milestone challenge-window hold (D1) — fired BOTH on instant deterministic pass
+// (verifyDealMilestone) and on metric-threshold reach (questTrackingJob). Same
+// notification; only the heading + detail line differ → one helper, no duplicated
+// payload (DRY). Caller passes the two variable parts.
+const MKT_FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
+const MKT_HOLD_HOURS = Number(process.env.MILESTONE_RELEASE_HOLD_HOURS || "48");
+
+export function notifyMilestoneHold(opts: {
+  brandWallet: string; milestoneId: string; campaignId: string; campaignTitle: string;
+  amountUsdc: bigint; heading: string; detailLine: string;
+}): Promise<void> {
+  const amount = (Number(opts.amountUsdc) / 1e6).toLocaleString();
+  return notify(opts.brandWallet, "MARKET_MILESTONE_HOLD", {
+    dedupeKey: `mkt-hold:${opts.milestoneId}`,
+    payload: {
+      subject: `Challenge window started — ${opts.campaignTitle}`,
+      badge: "CHALLENGE WINDOW",
+      heading: opts.heading,
+      body: `${opts.detailLine} ${amount} USDC auto-releases after the ${MKT_HOLD_HOURS}h window — disputing it (in the Studio) is your only action.`,
+      ctaText: "View in Studio →",
+      ctaUrl: `${MKT_FRONTEND_URL}/marketplace/studio/${opts.campaignId}`,
+    },
+  }).catch(() => undefined);
+}
+
 /**
  * Batched fan-out to many wallets (e.g. all holders of a dividend round).
  * Chunked to ~50 in-flight at a time to respect Resend rate-limits

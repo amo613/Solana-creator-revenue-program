@@ -7,8 +7,8 @@
 //
 // Guardrail: the model is forced to a strict {match:boolean} JSON, then WE map it
 // to one of exactly TWO fixed strings — never free text:
-//   match  → "Inhalt passt."
-//   else   → "Inhalt might not be what you wanted."   (emphasis on MIGHT)
+//   match  → "Looks like a match."
+//   else   → "Might not be what you wanted."   (emphasis on MIGHT)
 //
 // Honest scope: image_url vision analyses a STILL frame (post image, or a video's
 // thumbnail/cover). It cannot watch the full video or hear audio — transcripts are
@@ -19,8 +19,8 @@ import logger from "../config/logger";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MODEL = process.env.OPENROUTER_VISION_MODEL || process.env.OPENROUTER_MODEL || "google/gemini-3.1-flash-lite";
 
-export const VISION_OK = "Inhalt passt.";
-export const VISION_MAYBE = "Inhalt might not be what you wanted.";
+export const VISION_OK = "Looks like a match.";
+export const VISION_MAYBE = "Might not be what you wanted.";
 
 export type VisionOpinion = {
   checked: boolean;       // false = no opinion could be formed (no image / no want / error)
