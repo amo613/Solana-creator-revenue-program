@@ -10,6 +10,7 @@ const SKIP_CSRF_PATHS = [
   "/api/webhooks/",
   "/api/pre-launch/",   // public subscribe endpoint — no auth, CSRF not applicable
   "/api/valuation/",    // public valuation tool — no auth, read-only
+  "/api/trading/prices", // public batch price lookup — read-only, no mutation (prices are on-chain/public); CSRF not applicable
   "/api/liquidity/",    // sync validated against blockchain — CSRF not exploitable
   "/api/notifications/unsubscribe", // RFC 8058 one-click POST from Gmail/Yahoo — no cookie/bearer
   "/api/notifications/verify-email", // browser link from confirmation email — token in path

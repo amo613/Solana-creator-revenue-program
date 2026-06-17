@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import type { CreatorSummary } from "@/lib/api";
+import type { MktStats, MktCampaign, MktBrand } from "@/lib/marketplace";
 import { formatSOL } from "@/lib/format";
 import { LandingActivityBar } from "./components/LandingComponents";
 import ValuationTool from "./components/ValuationTool";
@@ -12,6 +13,11 @@ interface PlatformStats {
   totalHolders: number;
   volumeTradedSol: number;
   activeIpos: number;
+}
+
+interface BatchPrice {
+  pricePerToken: string;
+  changePct24h: number;
 }
 
 async function safeFetch<T>(url: string, init: RequestInit, fallback: T): Promise<T> {
@@ -28,6 +34,12 @@ async function getPlatformStats(): Promise<PlatformStats> {
   const fallback = { creatorsListed: 0, totalHolders: 0, volumeTradedSol: 0, activeIpos: 0 };
   if (!API_BASE) return fallback;
   return safeFetch(`${API_BASE}/api/platform/stats`, { next: { revalidate: 300 } } as RequestInit, fallback);
+}
+
+async function getMarketplaceStats(): Promise<MktStats> {
+  const fallback: MktStats = { openCampaigns: 0, escrowLockedUsdc: "0", paidToCreatorsUsdc: "0", brands: 0 };
+  if (!API_BASE) return fallback;
+  return safeFetch(`${API_BASE}/api/marketplace/stats`, { next: { revalidate: 120 } } as RequestInit, fallback);
 }
 
 async function getLiveIpos(): Promise<CreatorSummary[]> {
@@ -50,6 +62,38 @@ async function getTopCreators(): Promise<CreatorSummary[]> {
   return data.creators ?? [];
 }
 
+// Recent public campaigns (deals + quests) for the brand-marketplace cards.
+async function getRecentDeals(): Promise<MktCampaign[]> {
+  if (!API_BASE) return [];
+  const data = await safeFetch<MktCampaign[]>(
+    `${API_BASE}/api/marketplace/campaigns?sort=newest`,
+    { next: { revalidate: 60 } } as RequestInit,
+    []
+  );
+  return Array.isArray(data) ? data : [];
+}
+
+async function getBrands(): Promise<MktBrand[]> {
+  if (!API_BASE) return [];
+  const data = await safeFetch<MktBrand[]>(
+    `${API_BASE}/api/marketplace/brands`,
+    { next: { revalidate: 120 } } as RequestInit,
+    []
+  );
+  return Array.isArray(data) ? data : [];
+}
+
+// Live price + 24h change for the Top Movers table — DB-only batch endpoint (no RPC).
+async function getPrices(mints: string[]): Promise<Record<string, BatchPrice>> {
+  if (!API_BASE || mints.length === 0) return {};
+  const data = await safeFetch<{ prices?: Record<string, BatchPrice> }>(
+    `${API_BASE}/api/trading/prices`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mints }) } as RequestInit,
+    {}
+  );
+  return data.prices ?? {};
+}
+
 interface ActivityEvent {
   type: "BUY" | "SELL" | "PRESALE_BUY" | "IPO_LAUNCHED" | "DIVIDEND_FUNDED" | "NEW_CREATOR" | "ANNOUNCEMENT";
   handle: string;
@@ -66,6 +110,29 @@ async function getRecentActivity(): Promise<ActivityEvent[]> {
     {}
   );
   return (data.events ?? []).slice(0, 6);
+}
+
+// Native-unit USD-ish formatter for USDC amounts (6 decimals) — marketplace money only.
+const fmtUsd = (raw: string | number | null | undefined): string => {
+  if (raw == null) return "$0";
+  const n = Number(raw) / 1e6;
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
+  return `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+};
+
+function dealStatus(status: string): { label: string; color: string; bg: string; border: string } {
+  switch (status) {
+    case "ACTIVE":
+    case "FUNDED":
+      return { label: status === "FUNDED" ? "Funded" : "Active", color: "var(--up)", bg: "rgba(61,220,151,0.1)", border: "rgba(61,220,151,0.25)" };
+    case "COMPLETING":
+      return { label: "Completing", color: "#fbbf24", bg: "rgba(251,191,36,0.1)", border: "rgba(251,191,36,0.25)" };
+    case "SETTLED":
+      return { label: "Settled", color: "var(--ink-3)", bg: "rgba(255,255,255,0.04)", border: "rgba(255,255,255,0.1)" };
+    default:
+      return { label: status.replace(/_/g, " ").toLowerCase(), color: "var(--ink-2)", bg: "rgba(255,255,255,0.04)", border: "rgba(255,255,255,0.1)" };
+  }
 }
 
 function CreatorAvatar({ handle, avatarUrl, size = 28 }: { handle: string; avatarUrl?: string | null; size?: number }) {
@@ -93,28 +160,42 @@ function CreatorAvatar({ handle, avatarUrl, size = 28 }: { handle: string; avata
   );
 }
 
-function Sparkline({ up, seed }: { up: boolean; seed: number }) {
-  const pts: number[] = [];
-  let v = 20 + (seed * 7) % 10;
-  for (let i = 0; i < 10; i++) {
-    v = Math.max(4, Math.min(28, v + ((seed * (i + 3)) % 7) - (up ? 2 : 4)));
-    pts.push(v);
+// Square logo for a brand (real logoUrl) or an initial fallback.
+function BrandMark({ name, logoUrl, size = 22 }: { name: string; logoUrl?: string | null; size?: number }) {
+  if (logoUrl) {
+    return (
+      <Image src={logoUrl} alt={name} width={size} height={size} unoptimized
+        className="object-cover flex-shrink-0"
+        style={{ width: size, height: size, borderRadius: 6, border: "1px solid rgba(255,255,255,0.08)" }} />
+    );
   }
-  const xs = pts.map((_, i) => (i / 9) * 72);
-  const ys = pts.map(p => 28 - p);
-  const d = xs.map((x, i) => `${i === 0 ? "M" : "L"}${x},${ys[i]}`).join(" ");
   return (
-    <svg width="72" height="28" viewBox="0 0 72 28" fill="none">
-      <path d={d + ` L${xs[xs.length-1]},28 L0,28 Z`} fill={up ? "rgba(61,220,151,0.1)" : "rgba(255,90,106,0.1)"} />
-      <path d={d} stroke={up ? "var(--up)" : "var(--down)"} strokeWidth="1.5" fill="none" />
-    </svg>
+    <div className="flex items-center justify-center flex-shrink-0 font-mono font-semibold" style={{
+      width: size, height: size, borderRadius: 6, fontSize: size * 0.42,
+      background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "var(--ink-1)",
+    }}>
+      {name.slice(0, 1).toUpperCase()}
+    </div>
   );
 }
 
 export default async function Home() {
-  const [liveIpos, stats, topCreators, recentActivity] = await Promise.all([
-    getLiveIpos(), getPlatformStats(), getTopCreators(), getRecentActivity(),
+  const [liveIpos, stats, topCreators, recentActivity, mktStats, deals, brands] = await Promise.all([
+    getLiveIpos(), getPlatformStats(), getTopCreators(), getRecentActivity(), getMarketplaceStats(), getRecentDeals(), getBrands(),
   ]);
+
+  // Top Movers: enrich the listed creators with live price + 24h change, sort by mover.
+  const moverMints = topCreators.map((c) => c.tokenMint).filter((m): m is string => !!m);
+  const prices = await getPrices(moverMints);
+  const movers = topCreators
+    .map((c) => {
+      const p = c.tokenMint ? prices[c.tokenMint] : undefined;
+      return { c, price: p?.pricePerToken ?? "0", change: p?.changePct24h ?? 0 };
+    })
+    .sort((a, b) => b.change - a.change);
+
+  const dealCards = deals.filter((d) => d.brand && Number(d.budgetUsdc) > 0).slice(0, 3);
+  const brandList = brands.filter((b) => b.name).slice(0, 12);
 
   const fmtCompact = (n: number) => {
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -144,8 +225,8 @@ export default async function Home() {
           filter: "blur(40px)", pointerEvents: "none",
         }} />
 
-        <div className="relative max-w-[1280px] mx-auto text-center px-4 sm:px-8 pt-16 sm:pt-24 pb-10 sm:pb-16">
-          {/* Live badge */}
+        <div className="relative max-w-[1280px] mx-auto text-center px-4 sm:px-8 pt-16 sm:pt-24 pb-10 sm:pb-12">
+          {/* Two-markets badge */}
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 28 }}>
             <span style={{
               display: "inline-flex", alignItems: "center", gap: 8,
@@ -155,74 +236,120 @@ export default async function Home() {
               fontFamily: "var(--font-mono)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em",
             }}>
               <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--lime)", boxShadow: "0 0 6px var(--lime)", animation: "dot-pulse 1.8s ease-in-out infinite", flexShrink: 0 }} />
-              {stats.activeIpos > 0 ? `${stats.activeIpos} Live IPOs` : "Live Creator Markets"} · 24H VOL ${fmtCompact(Math.round(stats.volumeTradedSol))} SOL
+              Two markets · one creator economy
             </span>
           </div>
 
           {/* Main headline */}
           <h1 style={{
             fontFamily: "var(--font-sans)", fontWeight: 500,
-            fontSize: "clamp(48px, 7vw, 100px)", lineHeight: 0.95,
+            fontSize: "clamp(40px, 6.4vw, 92px)", lineHeight: 0.98,
             letterSpacing: "-0.04em", margin: "0 auto", maxWidth: 1100,
             color: "var(--ink-0)",
           }}>
-            The stock market{" "}
-            <br />
-            for{" "}
-            <em style={{
-              fontFamily: "'Instrument Serif', 'Times New Roman', serif",
-              fontStyle: "italic",
-              fontWeight: 400,
-              color: "var(--lime)",
-              letterSpacing: "-0.01em",
-            }}>
+            Trade{" "}
+            <em style={{ fontFamily: "'Instrument Serif', 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400, color: "var(--lime)", letterSpacing: "-0.01em" }}>
               creators
             </em>
             .
+            <br />
+            Brands{" "}
+            <em style={{ fontFamily: "'Instrument Serif', 'Times New Roman', serif", fontStyle: "italic", fontWeight: 400, color: "var(--lime)", letterSpacing: "-0.01em" }}>
+              pay
+            </em>
+            {" "}them on-chain.
           </h1>
 
           {/* Subtext */}
           <p style={{
             color: "var(--ink-2)", fontSize: 18, lineHeight: 1.55,
-            margin: "28px auto 0", maxWidth: 620,
+            margin: "28px auto 0", maxWidth: 640,
             fontFamily: "var(--font-sans)",
           }}>
-            Buy a stake in the creators, building the internet&apos;s culture. IPO, trade, and collect dividends — all settled on Solana.
+            A stock market where you trade creator tokens — wired to a brand marketplace where those same creators get hired in escrow. Deal revenue pays dividends back to holders. One flywheel, settled on Solana.
           </p>
 
-          {/* CTAs */}
-          <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 36 }}>
-            <Link href="/ipo" className="btn btn-primary" style={{ padding: "12px 22px" }}>
-              Launch App →
+          {/* CTAs → the two markets */}
+          <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 36, flexWrap: "wrap" }}>
+            <Link href="/creators" className="btn btn-primary" style={{ padding: "12px 22px" }}>
+              Start Trading →
             </Link>
-            <Link href="/creators" className="btn btn-ghost" style={{ padding: "12px 22px" }}>
-              Browse Creators
+            <Link href="/marketplace" className="btn btn-ghost" style={{ padding: "12px 22px" }}>
+              Explore Brand Deals
             </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ── TWO MARKETS ──────────────────────────────────────────────── */}
+      <section className="max-w-[1280px] mx-auto px-4 sm:px-8 mt-2 sm:mt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-4 items-stretch">
+          <Link href="/creators" style={{ textDecoration: "none" }}>
+            <div className="panel market-card" style={{ padding: 26, height: "100%", position: "relative", overflow: "hidden" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
+                <span style={{
+                  width: 34, height: 34, borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                  background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.25)", color: "var(--lime)",
+                }}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 17l6-6 4 4 7-7" /><path d="M14 8h6v6" /></svg>
+                </span>
+                <span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em" }}>/ Market</span>
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.02em", marginBottom: 6 }}>Trade creator tokens</div>
+              <div style={{ fontSize: 13, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>24/7 on-chain AMM · live IPOs · dividends</div>
+            </div>
+          </Link>
+
+          {/* ONE LOOP connector */}
+          <div className="hidden lg:flex" style={{ flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: "0 6px" }}>
+            <span style={{
+              width: 40, height: 40, borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center",
+              background: "var(--bg-1)", border: "1px solid var(--line-2, rgba(255,255,255,0.1))", color: "var(--ink-2)",
+            }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 10l-3 3 3 3" /><path d="M4 13h11" /><path d="M17 14l3-3-3-3" /><path d="M20 11H9" /></svg>
+            </span>
+            <span style={{ fontSize: 9, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em" }}>One loop</span>
           </div>
 
-          {/* Stats strip */}
-          <div className="grid grid-cols-2 md:grid-cols-4 mt-12 md:mt-16" style={{
-            border: "1px solid rgba(255,255,255,0.06)",
-            borderRadius: 10,
-            background: "rgba(12,14,18,0.6)",
-            backdropFilter: "blur(10px)",
-          }}>
-            {[
-              { k: "Total Volume", v: `${fmtCompact(Math.round(stats.volumeTradedSol))} SOL`, sub: "All time" },
-              { k: "Active Creators", v: stats.creatorsListed.toLocaleString(), sub: "On platform" },
-              { k: "Total Holders", v: stats.totalHolders.toLocaleString(), sub: "Unique wallets" },
-              { k: "Active IPOs", v: stats.activeIpos.toLocaleString(), sub: "Live now" },
-            ].map((s, idx) => (
-              <div key={idx} className={[
-                idx % 2 === 0 ? "border-r border-white/[0.06]" : idx < 3 ? "md:border-r md:border-white/[0.06]" : "",
-                idx < 2 ? "border-b border-white/[0.06] md:border-b-0" : "",
-              ].join(" ")} style={{ padding: "20px 18px", textAlign: "left" }}>
-                <div style={{ color: "var(--ink-3)", fontSize: 10, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.k}</div>
-                <div style={{ fontFamily: "var(--font-mono)", fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 500, marginTop: 4, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{s.v}</div>
-                <div style={{ color: "var(--ink-2)", fontSize: 12, marginTop: 2 }}>{s.sub}</div>
+          <Link href="/marketplace" style={{ textDecoration: "none" }}>
+            <div className="panel market-card" style={{ padding: 26, height: "100%", position: "relative", overflow: "hidden" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
+                <span style={{
+                  width: 34, height: 34, borderRadius: 8, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                  background: "rgba(210,255,58,0.08)", border: "1px solid rgba(210,255,58,0.25)", color: "var(--lime)",
+                }}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" /><path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>
+                </span>
+                <span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em" }}>/ Marketplace</span>
               </div>
-            ))}
-          </div>
+              <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.02em", marginBottom: 6 }}>Brands hire creators</div>
+              <div style={{ fontSize: 13, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>USDC escrow · milestone-released deals</div>
+            </div>
+          </Link>
+        </div>
+
+        {/* Stats strip — all real (trading in SOL, marketplace in USDC) */}
+        <div className="grid grid-cols-2 md:grid-cols-4 mt-4" style={{
+          border: "1px solid rgba(255,255,255,0.06)",
+          borderRadius: 10,
+          background: "rgba(12,14,18,0.6)",
+          backdropFilter: "blur(10px)",
+        }}>
+          {[
+            { k: "Total Volume", v: `${fmtCompact(Math.round(stats.volumeTradedSol))} SOL`, sub: "Traded all-time" },
+            { k: "Active Creators", v: stats.creatorsListed.toLocaleString(), sub: "Listed + in IPO" },
+            { k: "Brand Deals", v: fmtUsd(mktStats.escrowLockedUsdc), sub: "In escrow now" },
+            { k: "Total Holders", v: stats.totalHolders.toLocaleString(), sub: "Unique wallets" },
+          ].map((s, idx) => (
+            <div key={idx} className={[
+              idx % 2 === 0 ? "border-r border-white/[0.06]" : idx < 3 ? "md:border-r md:border-white/[0.06]" : "",
+              idx < 2 ? "border-b border-white/[0.06] md:border-b-0" : "",
+            ].join(" ")} style={{ padding: "20px 18px", textAlign: "left" }}>
+              <div style={{ color: "var(--ink-3)", fontSize: 10, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.k}</div>
+              <div style={{ fontFamily: "var(--font-mono)", fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 500, marginTop: 4, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{s.v}</div>
+              <div style={{ color: "var(--ink-2)", fontSize: 12, marginTop: 2 }}>{s.sub}</div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -248,59 +375,63 @@ export default async function Home() {
                 View all →
               </Link>
             </div>
-            {topCreators.length > 0 ? (
+            {movers.length > 0 ? (
               <div className="overflow-x-auto">
               <table style={{ width: "100%", minWidth: 520, borderCollapse: "collapse", fontSize: 13 }}>
                 <thead>
                   <tr style={{ color: "var(--ink-3)", fontSize: 10, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
                     <th style={{ textAlign: "left", padding: "10px 20px", fontWeight: 400 }}>#</th>
                     <th style={{ textAlign: "left", padding: "10px 8px", fontWeight: 400 }}>Creator</th>
-                    <th style={{ textAlign: "right", padding: "10px 8px", fontWeight: 400 }}>IPO Price</th>
-                    <th style={{ textAlign: "right", padding: "10px 8px", fontWeight: 400 }}>Float</th>
-                    <th style={{ textAlign: "right", padding: "10px 8px", fontWeight: 400 }}>Status</th>
-                    <th style={{ textAlign: "right", padding: "10px 20px", fontWeight: 400 }}>Chart</th>
+                    <th style={{ textAlign: "right", padding: "10px 8px", fontWeight: 400 }}>Price</th>
+                    <th style={{ textAlign: "right", padding: "10px 8px", fontWeight: 400 }}>24h %</th>
+                    <th style={{ textAlign: "right", padding: "10px 20px", fontWeight: 400 }}>Mkt Cap</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {topCreators.map((c, i) => (
-                    <tr key={c.handle}
-                      style={{ borderTop: "1px solid rgba(255,255,255,0.04)", cursor: "pointer" }}
-                      className="hover:bg-[var(--bg-2)] transition-colors"
-                    >
-                      <td style={{ padding: "12px 20px", color: "var(--ink-3)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
-                        {String(i + 1).padStart(2, "0")}
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <CreatorAvatar handle={c.handle} avatarUrl={c.avatarUrl} size={28} />
-                          <div>
-                            <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 500 }}>${c.handle.toUpperCase().slice(0, 8)}</div>
-                            <div style={{ fontSize: 11, color: "var(--ink-3)" }}>{c.displayName}</div>
+                  {movers.map(({ c, price, change }, i) => {
+                    const up = change >= 0;
+                    const hasPrice = price !== "0";
+                    return (
+                      <tr key={c.handle}
+                        style={{ borderTop: "1px solid rgba(255,255,255,0.04)", cursor: "pointer" }}
+                        className="hover:bg-[var(--bg-2)] transition-colors"
+                      >
+                        <td style={{ padding: "12px 20px", color: "var(--ink-3)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
+                          {String(i + 1).padStart(2, "0")}
+                        </td>
+                        <td style={{ padding: "12px 8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <CreatorAvatar handle={c.handle} avatarUrl={c.avatarUrl} size={28} />
+                            <div>
+                              <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 500 }}>${c.handle.toUpperCase().slice(0, 8)}</div>
+                              <div style={{ fontSize: 11, color: "var(--ink-3)" }}>{c.displayName}</div>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td style={{ padding: "12px 8px", textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 500 }}>
-                        {c.ipoPricePerShareLamports ? `${formatSOL(c.ipoPricePerShareLamports)} SOL` : "—"}
-                      </td>
-                      <td style={{ padding: "12px 8px", textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--ink-1)" }}>
-                        {c.offeredPct != null ? `${c.offeredPct}%` : "—"}
-                      </td>
-                      <td style={{ padding: "12px 8px", textAlign: "right" }}>
-                        <span style={{
-                          display: "inline-block", padding: "2px 8px", borderRadius: 3,
-                          fontSize: 10, fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.04em",
-                          background: c.status === "LISTED" ? "rgba(61,220,151,0.1)" : c.status === "IPO_ACTIVE" ? "rgba(210,255,58,0.1)" : "rgba(255,255,255,0.04)",
-                          color: c.status === "LISTED" ? "var(--up)" : c.status === "IPO_ACTIVE" ? "var(--lime)" : "var(--ink-3)",
-                          border: `1px solid ${c.status === "LISTED" ? "rgba(61,220,151,0.2)" : c.status === "IPO_ACTIVE" ? "rgba(210,255,58,0.2)" : "rgba(255,255,255,0.08)"}`,
-                        }}>
-                          {c.status === "LISTED" ? "Listed" : c.status === "IPO_ACTIVE" ? "IPO" : c.status?.replace("_", " ")}
-                        </span>
-                      </td>
-                      <td style={{ padding: "8px 20px", textAlign: "right" }}>
-                        <Sparkline up={i % 3 !== 0} seed={i + 1} />
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td style={{ padding: "12px 8px", textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 500 }}>
+                          {hasPrice ? `${formatSOL(price)} SOL` : "—"}
+                        </td>
+                        <td style={{ padding: "12px 8px", textAlign: "right" }}>
+                          {hasPrice ? (
+                            <span style={{
+                              display: "inline-block", padding: "2px 8px", borderRadius: 3,
+                              fontSize: 11, fontFamily: "var(--font-mono)", fontWeight: 500,
+                              background: up ? "rgba(61,220,151,0.1)" : "rgba(255,90,106,0.1)",
+                              color: up ? "var(--up)" : "var(--down)",
+                              border: `1px solid ${up ? "rgba(61,220,151,0.2)" : "rgba(255,90,106,0.2)"}`,
+                            }}>
+                              {up ? "▲" : "▼"} {up ? "+" : ""}{change.toFixed(2)}%
+                            </span>
+                          ) : (
+                            <span style={{ color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>—</span>
+                          )}
+                        </td>
+                        <td style={{ padding: "12px 20px", textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--ink-1)" }}>
+                          {hasPrice ? `${fmtCompact(Number(price))} SOL` : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
               </div>
@@ -314,7 +445,7 @@ export default async function Home() {
             )}
           </div>
 
-          {/* Live Activity Feed */}
+          {/* Live Activity Feed (real platform events) */}
           <div className="panel hidden lg:block">
             <div style={{
               display: "flex", justifyContent: "space-between", alignItems: "center",
@@ -374,6 +505,133 @@ export default async function Home() {
         </div>
       </section>
 
+      {/* ── BRAND MARKETPLACE ────────────────────────────────────────── */}
+      {(dealCards.length > 0 || brandList.length > 0) && (
+        <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end mb-9 gap-4">
+            <div>
+              <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 12 }}>
+                / Brand Marketplace · New
+              </div>
+              <h2 style={{ fontSize: "clamp(28px, 3vw, 44px)", fontWeight: 500, letterSpacing: "-0.035em", margin: 0, maxWidth: 640, lineHeight: 1.05 }}>
+                Brands are{" "}
+                <em style={{ fontFamily: "'Instrument Serif', serif", fontStyle: "italic", fontWeight: 400, color: "var(--lime)" }}>paying creators</em>
+                {" "}on-chain.
+              </h2>
+            </div>
+            <div style={{ maxWidth: 340 }}>
+              <p style={{ color: "var(--ink-2)", fontSize: 14, lineHeight: 1.55, margin: "0 0 10px" }}>
+                Escrow-funded, milestone-released brand deals — and the revenue that funds creator dividends.
+              </p>
+              <Link href="/marketplace" style={{ fontSize: 13, color: "var(--lime)", textDecoration: "none" }} className="hover:opacity-80 transition-opacity">
+                Enter the Marketplace →
+              </Link>
+            </div>
+          </div>
+
+          {/* Brand logos (real brands) */}
+          {brandList.length > 0 && (
+            <div className="panel" style={{ padding: "18px 20px", marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em" }}>Funding creators</span>
+                {brandList.map((b) => (
+                  <Link key={b.id} href={`/marketplace/brands/${b.id}`} style={{ textDecoration: "none" }}>
+                    <span style={{
+                      display: "inline-flex", alignItems: "center", gap: 8, padding: "5px 12px 5px 6px", borderRadius: 999,
+                      background: "var(--bg-1)", border: "1px solid rgba(255,255,255,0.08)",
+                    }} className="hover:border-white/20 transition-colors">
+                      <BrandMark name={b.name} logoUrl={b.logoUrl} size={20} />
+                      <span style={{ fontSize: 13, color: "var(--ink-1)" }}>{b.name}</span>
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Recent deal cards (real campaigns) */}
+          {dealCards.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {dealCards.map((d) => {
+                const st = dealStatus(d.status);
+                return (
+                  <Link key={d.id} href={`/marketplace/campaigns/${d.id}`} style={{ textDecoration: "none" }}>
+                    <div className="panel" style={{ padding: 20, cursor: "pointer", height: "100%" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 16 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                          <BrandMark name={d.brand!.name} logoUrl={d.brand!.logoUrl} size={36} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.brand!.name}</div>
+                            <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
+                              {(d.category ?? "Brand")} · {d.mode === "QUEST" ? "Quest" : "Deal"}
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{
+                          display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0,
+                          padding: "3px 9px", borderRadius: 999, fontSize: 10, fontFamily: "var(--font-mono)",
+                          textTransform: "uppercase", letterSpacing: "0.04em",
+                          background: st.bg, color: st.color, border: `1px solid ${st.border}`,
+                        }}>
+                          <span style={{ width: 5, height: 5, borderRadius: "50%", background: st.color }} />
+                          {st.label}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: 15, fontWeight: 500, letterSpacing: "-0.01em", lineHeight: 1.3, marginBottom: 18, minHeight: 40 }}>
+                        {d.title}
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 14 }}>
+                        <span style={{ fontSize: 13, color: "var(--lime)", fontFamily: "var(--font-mono)" }}>View deal →</span>
+                        <span style={{ fontFamily: "var(--font-mono)", fontSize: 18, fontWeight: 500 }}>{fmtUsd(d.budgetUsdc)}</span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ── THE KLOUT FLYWHEEL ───────────────────────────────────────── */}
+      <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end mb-9 gap-4">
+          <div style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.12em" }}>
+            / The Klout Flywheel
+          </div>
+          <div style={{ color: "var(--ink-2)", fontSize: 14, maxWidth: 460, lineHeight: 1.55 }}>
+            Brand spend becomes creator revenue becomes{" "}
+            <span style={{ color: "var(--lime)" }}>holder dividends</span>.
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            { n: "01", t: "Brands fund escrow", d: "USDC is locked on-chain before any work starts — proof of funds, not promises.", hot: false },
+            { n: "02", t: "Creators deliver & earn", d: "Milestones release automatically as the AI + platform APIs verify each deliverable.", hot: false },
+            { n: "03", t: "Holders collect dividends", d: "Deal revenue flows into quarterly dividends — paid straight to token holders.", hot: true },
+          ].map((s) => (
+            <div key={s.n} className="panel" style={{
+              padding: 24, position: "relative", overflow: "hidden",
+              border: s.hot ? "1px solid rgba(210,255,58,0.35)" : undefined,
+            }}>
+              {s.hot && (
+                <div style={{
+                  position: "absolute", inset: 0, pointerEvents: "none",
+                  background: "radial-gradient(ellipse at 70% 0%, rgba(210,255,58,0.08), transparent 60%)",
+                }} />
+              )}
+              <div style={{ position: "relative" }}>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 13, color: "var(--ink-3)", letterSpacing: "0.06em" }}>{s.n}</span>
+                <div style={{ fontSize: 19, fontWeight: 500, margin: "14px 0 10px", letterSpacing: "-0.02em", color: s.hot ? "var(--lime)" : "var(--ink-0)" }}>{s.t}</div>
+                <div style={{ fontSize: 13, color: "var(--ink-2)", lineHeight: 1.55 }}>{s.d}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* ── HOW IT WORKS ─────────────────────────────────────────────── */}
       <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end mb-9">
@@ -425,28 +683,42 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* ── FOR CREATORS / FOR TRADERS ───────────────────────────────── */}
+      {/* ── FOR CREATORS / FOR BRANDS / FOR TRADERS ──────────────────── */}
       <section className="max-w-[1280px] mx-auto mt-16 sm:mt-24 px-4 sm:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
             {
               eyebrow: "For Creators",
               title: "Turn followers into stakeholders.",
-              body: "Raise capital from the people who love your work. No middlemen, no equity dilution in your company — only in your token.",
+              body: "Raise capital from the people who love your work — then earn brand deals on top of trading fees.",
               points: [
                 "IPO at a fixed price of your choosing",
                 "Keep 75% vested, 20% floated, 5% for liquidity",
                 "Unlock vested supply by hitting milestones",
-                "Schedule dividends quarterly, earn fees on every trade",
+                "Earn brand deals on top of trading fees",
               ],
               cta: "Apply to List",
               href: "/creator-onboarding/step-1",
               tone: "lime" as const,
             },
             {
+              eyebrow: "For Brands",
+              title: "Hire creators with escrow, not trust.",
+              body: "Fund a deal once. Milestones release automatically as deliverables verify on-chain.",
+              points: [
+                "Post a deal or invite a creator directly",
+                "USDC escrow — released per verified milestone",
+                "AI + platform APIs check every deliverable",
+                "Dispute window on every release",
+              ],
+              cta: "Post a Deal",
+              href: "/marketplace/studio",
+              tone: "ghost" as const,
+            },
+            {
               eyebrow: "For Traders",
               title: "Invest in culture before it scales.",
-              body: "Discover creators early. Ride the IPO. Compound through dividends and trading. One unified dashboard.",
+              body: "Discover creators early. Ride the IPO. Compound through dividends and trading.",
               points: [
                 "Participate in IPOs at fixed launch price",
                 "Trade 24/7 on our on-chain AMM",
@@ -458,7 +730,7 @@ export default async function Home() {
               tone: "ghost" as const,
             },
           ].map((c, i) => (
-            <div key={i} className="panel p-6 sm:p-10" style={{ position: "relative", overflow: "hidden" }}>
+            <div key={i} className="panel p-6 sm:p-8" style={{ position: "relative", overflow: "hidden" }}>
               {c.tone === "lime" && (
                 <div style={{
                   position: "absolute", top: -80, right: -80, width: 260, height: 260, borderRadius: "50%",
@@ -473,13 +745,13 @@ export default async function Home() {
                 }}>
                   / {c.eyebrow}
                 </div>
-                <div style={{ fontSize: "clamp(22px, 2.2vw, 32px)", fontWeight: 500, letterSpacing: "-0.03em", lineHeight: 1.1, marginBottom: 16, maxWidth: 400 }}>
+                <div style={{ fontSize: "clamp(20px, 2vw, 26px)", fontWeight: 500, letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 14, maxWidth: 340 }}>
                   {c.title}
                 </div>
-                <div style={{ fontSize: 14, color: "var(--ink-2)", lineHeight: 1.55, marginBottom: 28, maxWidth: 440 }}>
+                <div style={{ fontSize: 14, color: "var(--ink-2)", lineHeight: 1.55, marginBottom: 24, maxWidth: 420 }}>
                   {c.body}
                 </div>
-                <ul style={{ listStyle: "none", padding: 0, margin: "0 0 32px 0" }}>
+                <ul style={{ listStyle: "none", padding: 0, margin: "0 0 28px 0" }}>
                   {c.points.map(p => (
                     <li key={p} style={{
                       padding: "10px 0", borderTop: "1px solid rgba(255,255,255,0.06)",
@@ -521,7 +793,7 @@ export default async function Home() {
             What are you worth?
           </h2>
           <p style={{ color: "var(--ink-2)", fontSize: 15, maxWidth: 520, lineHeight: 1.55 }}>
-            Enter any YouTube channel or X account and get an instant valuation — powered by real metrics.
+            Enter any YouTube, X, or TikTok account and get an instant valuation — powered by real metrics.
           </p>
         </div>
         <ValuationTool />
@@ -633,7 +905,7 @@ export default async function Home() {
               </p>
             </div>
             <div className="flex flex-row sm:flex-col gap-2.5 sm:flex-shrink-0">
-              <Link href="/ipo" className="btn btn-primary" style={{ padding: "14px 28px", fontSize: 15 }}>
+              <Link href="/creators" className="btn btn-primary" style={{ padding: "14px 28px", fontSize: 15 }}>
                 Launch the App →
               </Link>
               <Link href="/creator-onboarding/step-1" className="btn btn-ghost" style={{ padding: "14px 28px", fontSize: 15 }}>

@@ -52,6 +52,15 @@ body {
     border-radius: 12px;
   }
 
+  /* Two-markets cards — lime frame + soft glow on hover */
+  .market-card {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .market-card:hover {
+    border-color: var(--lime);
+    box-shadow: 0 0 24px rgba(210, 255, 58, 0.12);
+  }
+
   .tradingview-grid {
     background-image: radial-gradient(circle, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
     background-size: 30px 30px;
