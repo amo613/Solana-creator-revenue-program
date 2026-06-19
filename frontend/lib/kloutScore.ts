@@ -1,6 +1,6 @@
 // Shared types + helpers for the Klout Score (mirrors backend scoreService.ts).
 
-export type ScorePlatform = "youtube" | "x" | "tiktok";
+export type ScorePlatform = "youtube" | "x" | "tiktok" | "instagram";
 
 export interface ScorePillar {
   key: string;
@@ -78,4 +78,4 @@ export function formatNumber(value: number): string {
 }
 
 export const platformLabel = (p: string): string =>
-  p === "youtube" ? "YouTube" : p === "tiktok" ? "TikTok" : "X";
+  p === "youtube" ? "YouTube" : p === "tiktok" ? "TikTok" : p === "instagram" ? "Instagram" : "X";

@@ -402,6 +402,22 @@ export async function getRevenueProofUploadUrl(
   );
 }
 
+// Handle-based connect (TikTok + Instagram, no OAuth) — scrapes public stats.
+export async function connectHandle(creatorId: string, platform: "tiktok" | "instagram", handle: string) {
+  return fetchAPI<{ connected: boolean; platform: string; subscribers: number; engagementRate: number; verified?: boolean; displayName?: string }>(
+    `/api/creators/${creatorId}/connect-handle`,
+    { method: "POST", body: JSON.stringify({ platform, handle }) }
+  );
+}
+
+// Disconnect a connected platform (clears tokens/handle + deletes its metrics).
+export async function disconnectSocial(creatorId: string, platform: "youtube" | "x" | "tiktok" | "instagram") {
+  return fetchAPI<{ disconnected: boolean; platform: string }>(
+    `/api/creators/${creatorId}/disconnect`,
+    { method: "POST", body: JSON.stringify({ platform }) }
+  );
+}
+
 // Trading
 export async function getPrice(mint: string) {
   return fetchAPI<any>(`/api/trading/${mint}/price`);

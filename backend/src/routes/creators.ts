@@ -5,7 +5,8 @@ import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { calculateValuation, ValuationResult, getCreatorValuation } from "../services/valuationService";
 import { getYouTubeAuthUrl, handleYouTubeCallback, fetchYouTubeAnalytics } from "../services/youtubeAnalyticsService";
 import { getXAuthUrl, handleXCallback, fetchXMetrics } from "../services/xApiService";
-import { getTikTokAuthUrl, handleTikTokCallback } from "../services/tiktokApiService";
+import { getTikTokAuthUrl, handleTikTokCallback, fetchTikTokPublicProfile } from "../services/tiktokApiService";
+import { fetchInstagramPublicProfile } from "../services/instagramApiService";
 import { setIpoPrice, launchIpo, launchIpoV2WithRetry, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import { getSolPriceUsd } from "../utils/solPrice";
@@ -670,6 +671,87 @@ export async function creatorRoutes(app: FastifyInstance) {
         logger.error("[TikTok Callback] Error: %s", msg);
         return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_error`);
       }
+    }
+  );
+
+  // 6b. Handle-based connect (TikTok + Instagram, no OAuth) — scrape public stats
+  // via Apify, persist metrics + handle. Ownership is admin-reviewed (Phase 1);
+  // bio-code ownership verification is Phase 2 (onboarding-solution.md).
+  app.post<{ Params: { id: string }; Body: { platform?: string; handle?: string } }>(
+    "/:id/connect-handle",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const platform = (request.body?.platform || "").toLowerCase();
+      const handle = (request.body?.handle || "").trim();
+      if (!["tiktok", "instagram"].includes(platform)) return reply.code(400).send({ error: "platform must be tiktok or instagram" });
+      if (!handle) return reply.code(400).send({ error: "handle is required" });
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your creator profile" });
+
+      if (platform === "instagram") {
+        const p = await fetchInstagramPublicProfile(handle);
+        if (!p) return reply.code(404).send({ error: "Could not fetch that Instagram profile — check the handle." });
+        await prisma.creatorMetrics.create({
+          data: {
+            creatorId: id, platform: "INSTAGRAM",
+            subscribers: BigInt(Math.round(p.followers)),
+            avgViews: BigInt(Math.round(p.avgViews)),
+            avgLikes: BigInt(Math.round(p.avgLikes)),
+            avgComments: BigInt(Math.round(p.avgComments)),
+            engagementRate: p.engagementRate, subscriberGrowthPctLastMonth: 0,
+          },
+        });
+        await prisma.creator.update({ where: { id }, data: { instagramHandle: p.handle } });
+        return { connected: true, platform: "INSTAGRAM", subscribers: p.followers, engagementRate: p.engagementRate, verified: p.verified, displayName: p.displayName };
+      }
+
+      const p = await fetchTikTokPublicProfile(handle);
+      if (!p) return reply.code(404).send({ error: "Could not fetch that TikTok profile — check the handle." });
+      await prisma.creatorMetrics.create({
+        data: {
+          creatorId: id, platform: "TIKTOK",
+          subscribers: BigInt(Math.round(p.followers)),
+          avgViews: BigInt(Math.round(p.avgViews)),
+          avgLikes: BigInt(Math.round(p.avgLikes)),
+          avgComments: BigInt(Math.round(p.avgComments)),
+          engagementRate: p.engagementRate, subscriberGrowthPctLastMonth: 0,
+          tiktokAvgPlays: BigInt(Math.round(p.avgViews)),
+        },
+      });
+      await prisma.creator.update({ where: { id }, data: { tiktokHandle: p.handle } });
+      return { connected: true, platform: "TIKTOK", subscribers: p.followers, engagementRate: p.engagementRate, verified: p.verified, displayName: p.displayName };
+    }
+  );
+
+  // 6c. Disconnect a connected platform (used by onboarding + Settings).
+  // Clears the stored connection (tokens/handle) + deletes that platform's metrics.
+  app.post<{ Params: { id: string }; Body: { platform?: string } }>(
+    "/:id/disconnect",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const platform = (request.body?.platform || "").toLowerCase();
+      const MAP: Record<string, { metric: "YOUTUBE" | "TWITTER" | "TIKTOK" | "INSTAGRAM"; fields: Record<string, null> }> = {
+        youtube:   { metric: "YOUTUBE",  fields: { youtubeChannelId: null, youtubeAccessToken: null, youtubeRefreshToken: null, youtubeTokenExpiry: null } },
+        x:         { metric: "TWITTER",  fields: { xHandle: null, xUserId: null, xAccessToken: null, xRefreshToken: null, xTokenExpiry: null } },
+        tiktok:    { metric: "TIKTOK",   fields: { tiktokHandle: null, tiktokOpenId: null, tiktokUserId: null, tiktokAccessToken: null, tiktokRefreshToken: null, tiktokTokenExpiry: null } },
+        instagram: { metric: "INSTAGRAM", fields: { instagramHandle: null, instagramUserId: null } },
+      };
+      const entry = MAP[platform];
+      if (!entry) return reply.code(400).send({ error: "platform must be youtube, x, tiktok, or instagram" });
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your creator profile" });
+
+      await prisma.creatorMetrics.deleteMany({ where: { creatorId: id, platform: entry.metric } });
+      await prisma.creator.update({ where: { id }, data: entry.fields as any });
+      return { disconnected: true, platform: entry.metric };
     }
   );
 

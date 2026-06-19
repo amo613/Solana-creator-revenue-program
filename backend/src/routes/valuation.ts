@@ -4,6 +4,7 @@ import { calculateValuation } from "../services/valuationService";
 import { computeKloutScore, type ScorePlatform } from "../services/scoreService";
 import { generateKloutVerdict, classifyCreatorCategory } from "../services/openrouterService";
 import { getCategory } from "../services/categoryConfig";
+import { fetchInstagramPublicProfile } from "../services/instagramApiService";
 import redis from "../config/redis";
 import prisma from "../config/database";
 import logger from "../config/logger";
@@ -15,7 +16,7 @@ const SCORE_CACHE_TTL = Number(process.env.SCORE_CACHE_TTL_SECONDS || 129_600);
 // ── Helpers to resolve YouTube / X handles to metrics ──────────────────────
 
 interface PublicMetrics {
-  platform: "youtube" | "x" | "tiktok";
+  platform: "youtube" | "x" | "tiktok" | "instagram";
   handle: string;
   displayName: string;
   avatarUrl: string | null;
@@ -430,6 +431,28 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
   }
 }
 
+/** Instagram via the Apify scraper (handle-based, no OAuth). */
+async function resolveInstagram(input: string): Promise<PublicMetrics | null> {
+  const p = await fetchInstagramPublicProfile(input);
+  if (!p) return null;
+  return {
+    platform: "instagram",
+    handle: p.handle,
+    displayName: p.displayName,
+    avatarUrl: p.avatarUrl,
+    subscribers: p.followers,
+    avgViews: p.avgViews,
+    avgLikes: p.avgLikes,
+    avgComments: p.avgComments,
+    engagementRate: p.engagementRate,
+    videosPerMonth: p.videosPerMonth,
+    verified: p.verified,
+    bio: p.bio,
+    recentTitles: p.recentTitles,
+    recentViewsByRecency: p.recentViewsByRecency,
+  };
+}
+
 // ── Revenue + valuation estimation (shared by /estimate and /score) ─────────
 
 interface EstimateResult {
@@ -506,7 +529,9 @@ async function resolveMetrics(platform: string, input: string): Promise<PublicMe
     ? resolveYouTube(input)
     : platform === "tiktok"
       ? resolveTikTok(input)
-      : resolveX(input);
+      : platform === "instagram"
+        ? resolveInstagram(input)
+        : resolveX(input);
 }
 
 /** Normalized cache-key fragment for a raw handle/URL input. */
@@ -533,8 +558,8 @@ export async function valuationRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "platform and input are required" });
     }
 
-    if (!["youtube", "x", "tiktok"].includes(platform)) {
-      return reply.status(400).send({ error: "platform must be youtube, x, or tiktok" });
+    if (!["youtube", "x", "tiktok", "instagram"].includes(platform)) {
+      return reply.status(400).send({ error: "platform must be youtube, x, tiktok, or instagram" });
     }
 
     const metrics = await resolveMetrics(platform, input);
@@ -574,8 +599,8 @@ export async function valuationRoutes(app: FastifyInstance) {
   app.post("/score", async (req, reply) => {
     const { platform, input } = req.body as { platform?: string; input?: string };
     if (!platform || !input) return reply.status(400).send({ error: "platform and input are required" });
-    if (!["youtube", "x", "tiktok"].includes(platform)) {
-      return reply.status(400).send({ error: "platform must be youtube, x, or tiktok" });
+    if (!["youtube", "x", "tiktok", "instagram"].includes(platform)) {
+      return reply.status(400).send({ error: "platform must be youtube, x, tiktok, or instagram" });
     }
 
     const key = `score:${platform}:${cacheHandle(input)}`;
@@ -650,7 +675,7 @@ export async function valuationRoutes(app: FastifyInstance) {
     // Marketplace discovery directory (MARKETPLACE-ESCROW.md §19.1): persist every
     // score-looked-up creator as "discoverable" (public data) — best effort.
     try {
-      const mktPlatform = platform === "youtube" ? "YOUTUBE" : platform === "x" ? "X" : "TIKTOK";
+      const mktPlatform = platform === "youtube" ? "YOUTUBE" : platform === "x" ? "X" : platform === "instagram" ? "INSTAGRAM" : "TIKTOK";
       const s: any = score as any;
       await prisma.discoveryCreator.upsert({
         where: { platform_handle: { platform: mktPlatform as any, handle: metrics.handle } },
@@ -664,7 +689,9 @@ export async function valuationRoutes(app: FastifyInstance) {
           score: typeof s?.total === "number" ? Math.round(s.total) : null,
           scoreTier: s?.tier?.name ?? null,
           scoreData: s ?? undefined,
-          valuationUsd: BigInt(Math.round(valuation.totalValuationUsd || 0)),
+          // Persist the LANDING-displayed value (incl. landingMultiplier) so brand-deals
+          // discovery shows the SAME figure as the landing valuation tool (not the raw one).
+          valuationUsd: BigInt(Math.round(valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd) || 0)),
         },
         update: {
           displayName: metrics.displayName,
@@ -674,7 +701,9 @@ export async function valuationRoutes(app: FastifyInstance) {
           score: typeof s?.total === "number" ? Math.round(s.total) : null,
           scoreTier: s?.tier?.name ?? null,
           scoreData: s ?? undefined,
-          valuationUsd: BigInt(Math.round(valuation.totalValuationUsd || 0)),
+          // Persist the LANDING-displayed value (incl. landingMultiplier) so brand-deals
+          // discovery shows the SAME figure as the landing valuation tool (not the raw one).
+          valuationUsd: BigInt(Math.round(valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd) || 0)),
           lookupCount: { increment: 1 },
           lastLookupAt: new Date(),
         },
@@ -689,7 +718,7 @@ export async function valuationRoutes(app: FastifyInstance) {
     try {
       const s: any = score as any;
       if (typeof s?.total === "number") {
-        const mktPlatform = platform === "youtube" ? "YOUTUBE" : platform === "x" ? "X" : "TIKTOK";
+        const mktPlatform = platform === "youtube" ? "YOUTUBE" : platform === "x" ? "X" : platform === "instagram" ? "INSTAGRAM" : "TIKTOK";
         const h = (metrics.handle || "").replace(/^@/, "").toLowerCase();
         const orMatch: any[] = [];
         // match ONLY the platform-specific connected handle — no generic `handle`
@@ -697,6 +726,7 @@ export async function valuationRoutes(app: FastifyInstance) {
         // writing the score to the wrong creator — CodeRabbit false-positive fix)
         if (mktPlatform === "X") orMatch.push({ xHandle: { equals: metrics.handle, mode: "insensitive" } }, { xHandle: { equals: `@${h}`, mode: "insensitive" } });
         if (mktPlatform === "TIKTOK") orMatch.push({ tiktokHandle: { equals: metrics.handle, mode: "insensitive" } }, { tiktokHandle: { equals: `@${h}`, mode: "insensitive" } });
+        if (mktPlatform === "INSTAGRAM") orMatch.push({ instagramHandle: { equals: metrics.handle, mode: "insensitive" } }, { instagramHandle: { equals: `@${h}`, mode: "insensitive" } });
         if (mktPlatform === "YOUTUBE") orMatch.push({ youtubeChannelId: metrics.handle }, { handle: { equals: h, mode: "insensitive" } });
         const creator = orMatch.length ? await prisma.creator.findFirst({ where: { OR: orMatch }, select: { id: true } }) : null;
         if (creator) {

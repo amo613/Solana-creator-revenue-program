@@ -10,7 +10,7 @@ type UploadState = "idle" | "uploading" | "done" | "error";
 interface ConnectedStats {
   subscribers: number;
   engagementRate: number;
-  platform: "YOUTUBE" | "TWITTER" | "TIKTOK";
+  platform: "YOUTUBE" | "TWITTER" | "TIKTOK" | "INSTAGRAM";
 }
 
 function formatStat(n: number): string {
@@ -42,10 +42,12 @@ function PanelHeader({ dot = "lime", title, badge }: { dot?: "lime" | "green"; t
   );
 }
 
-function PlatformCard({ name, description, connected, onConnect, icon, accentColor, accentGlow, connectedLabel, stats, comingSoon, locked }: {
+function PlatformCard({ name, description, connected, onConnect, icon, accentColor, accentGlow, connectedLabel, stats, comingSoon, handleMode, handleValue, onHandleChange, onGenerate, generating, locked }: {
   name: string; description: string; connected: boolean; onConnect: () => void;
   icon: React.ReactNode; accentColor: string; accentGlow: string;
   connectedLabel: string; stats?: ConnectedStats | null; comingSoon?: boolean;
+  // handle-mode (TikTok/Instagram): no OAuth — type a handle + Generate.
+  handleMode?: boolean; handleValue?: string; onHandleChange?: (v: string) => void; onGenerate?: () => void; generating?: boolean;
   // locked: avatar upload in flight — connecting navigates away (window.location.href)
   // and would abort the upload mid-PUT, losing the image (avatar bug fix #1)
   locked?: boolean;
@@ -86,7 +88,7 @@ function PlatformCard({ name, description, connected, onConnect, icon, accentCol
               <polyline points="1.5,6 4.5,9 10.5,3"/>
             </svg>
           </div>
-        ) : (
+        ) : handleMode ? null : (
           <button
             onClick={comingSoon || locked ? undefined : onConnect}
             disabled={comingSoon || locked}
@@ -101,6 +103,16 @@ function PlatformCard({ name, description, connected, onConnect, icon, accentCol
           </button>
         )}
       </div>
+      {!connected && handleMode && (
+        <div style={{ padding: "0 16px 14px", display: "flex", gap: 8 }}>
+          <input value={handleValue ?? ""} onChange={(e) => onHandleChange?.(e.target.value)} placeholder="@handle" disabled={generating}
+            style={{ flex: 1, background: "var(--bg-3)", border: "1px solid var(--line-2)", borderRadius: 8, padding: "9px 12px", fontSize: 13, color: "var(--ink-0)", outline: "none", fontFamily: "var(--font-mono)" }} />
+          <button onClick={onGenerate} disabled={generating || !(handleValue ?? "").trim()}
+            style={{ flexShrink: 0, padding: "9px 16px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: generating ? "wait" : "pointer", opacity: generating || !(handleValue ?? "").trim() ? 0.5 : 1, background: `${accentColor}18`, border: `1px solid ${accentColor}30`, color: accentColor }}>
+            {generating ? "Generating…" : "Generate"}
+          </button>
+        </div>
+      )}
       {connected && stats && (
         <div style={{ padding: "0 16px 14px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <div style={{ background: "rgba(61,220,151,0.05)", border: "1px solid rgba(61,220,151,0.12)", borderRadius: 8, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
@@ -132,7 +144,12 @@ function Step2Content() {
   const [youtubeConnected, setYoutubeConnected] = useState(false);
   const [xConnected, setXConnected] = useState(false);
   const [tiktokConnected, setTiktokConnected] = useState(false);
+  const [igConnected, setIgConnected] = useState(false);
   const [connectedStats, setConnectedStats] = useState<ConnectedStats | null>(null);
+  const [tiktokHandle, setTiktokHandle] = useState("");
+  const [igHandle, setIgHandle] = useState("");
+  const [genPlatform, setGenPlatform] = useState<"tiktok" | "instagram" | null>(null);
+  const [genError, setGenError] = useState("");
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const [uploadError, setUploadError] = useState("");
@@ -160,6 +177,7 @@ function Step2Content() {
         setYoutubeConnected(platforms.includes("YOUTUBE"));
         setXConnected(platforms.includes("TWITTER"));
         setTiktokConnected(platforms.includes("TIKTOK") || !!creator.tiktokOpenId);
+        setIgConnected(platforms.includes("INSTAGRAM"));
         const ytMetrics = (creator.metrics ?? []).find((m: any) => m.platform === "YOUTUBE");
         setYtRevenueCents(ytMetrics?.estimatedRevenueUsd != null ? Math.round(Number(ytMetrics.estimatedRevenueUsd) * 100) : 0);
         if (creator.declaredMonthlyRevenueCents) {
@@ -241,10 +259,21 @@ function Step2Content() {
   const uploading = uploadState === "uploading";
   function handleConnectYouTube() { if (uploading || !onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-youtube${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
   function handleConnectX() { if (uploading || !onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-x${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
-  function handleConnectTikTok() { if (uploading || !onboarding?.creatorId) return; const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null; window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${onboarding.creatorId}/connect-tiktok${t ? `?token=${encodeURIComponent(t)}` : ""}`; }
+  async function handleGenerate(platform: "tiktok" | "instagram") {
+    if (uploading || !onboarding?.creatorId) return;
+    const handle = (platform === "tiktok" ? tiktokHandle : igHandle).trim();
+    if (!handle) return;
+    setGenPlatform(platform); setGenError("");
+    try {
+      const r = await api.connectHandle(onboarding.creatorId, platform, handle);
+      if (platform === "tiktok") setTiktokConnected(true); else setIgConnected(true);
+      setConnectedStats({ subscribers: r.subscribers, engagementRate: r.engagementRate, platform: platform === "tiktok" ? "TIKTOK" : "INSTAGRAM" });
+    } catch (e: any) { setGenError(e.message || "Could not fetch that profile — check the handle."); }
+    finally { setGenPlatform(null); }
+  }
   function handleNext() { if (uploading) return; router.push("/creator-onboarding/step-3"); }
 
-  const atLeastOneConnected = youtubeConnected || xConnected || tiktokConnected;
+  const atLeastOneConnected = youtubeConnected || xConnected || tiktokConnected || igConnected;
   const ytRevenueUsd = ytRevenueCents !== null ? ytRevenueCents / 100 : null;
   const extraRevenueNum = parseFloat(extraRevenue) || 0;
   const totalRevenueUsd = (ytRevenueUsd ?? 0) + extraRevenueNum;
@@ -360,17 +389,27 @@ function Step2Content() {
                 accentColor="#E7E9EA" accentGlow="rgba(231,233,234,0.1)" connectedLabel="X / Twitter connected — metrics synced"
                 stats={xConnected && connectedStats?.platform === "TWITTER" ? connectedStats : null}
               />
-              <PlatformCard name="TikTok" description="Followers, video views & engagement" connected={tiktokConnected} onConnect={handleConnectTikTok} locked={uploading}
+              <PlatformCard name="TikTok" description="Enter your @handle — we pull public stats" connected={tiktokConnected} onConnect={() => {}} locked={uploading}
                 icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V9.15a8.19 8.19 0 004.79 1.54V7.24a4.85 4.85 0 01-1.02-.55z"/></svg>}
-                accentColor="#FF0050" accentGlow="rgba(255,0,80,0.15)" connectedLabel="TikTok connected — metrics synced"
+                accentColor="#FF0050" accentGlow="rgba(255,0,80,0.15)" connectedLabel="TikTok linked — stats imported"
                 stats={tiktokConnected && connectedStats?.platform === "TIKTOK" ? connectedStats : null}
+                handleMode handleValue={tiktokHandle} onHandleChange={setTiktokHandle} onGenerate={() => handleGenerate("tiktok")} generating={genPlatform === "tiktok"}
+              />
+              <PlatformCard name="Instagram" description="Enter your @handle — we pull public stats" connected={igConnected} onConnect={() => {}} locked={uploading}
+                icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="2" width="20" height="20" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg>}
+                accentColor="#E1306C" accentGlow="rgba(225,48,108,0.15)" connectedLabel="Instagram linked — stats imported"
+                stats={igConnected && connectedStats?.platform === "INSTAGRAM" ? connectedStats : null}
+                handleMode handleValue={igHandle} onHandleChange={setIgHandle} onGenerate={() => handleGenerate("instagram")} generating={genPlatform === "instagram"}
               />
               {uploading && (
                 <p style={{ fontSize: 11, color: "var(--lime)", textAlign: "center", margin: 0 }}>
                   Profile picture is still uploading — connecting unlocks in a moment…
                 </p>
               )}
-              <p style={{ fontSize: 10, color: "var(--ink-3)", textAlign: "center" }}>Read-only access via official APIs · We never post on your behalf</p>
+              {genError && <p style={{ fontSize: 11, color: "var(--down)", textAlign: "center", margin: 0 }}>{genError}</p>}
+              <p style={{ fontSize: 10, color: "var(--ink-3)", textAlign: "center", lineHeight: 1.6, margin: 0 }}>
+                <strong style={{ color: "var(--ink-2)" }}>Why connect?</strong> We read <strong style={{ color: "var(--ink-2)" }}>public profile data only</strong> to confirm you own the account and show your verified stats + Klout Score on your own profile. YouTube &amp; X use official OAuth; TikTok &amp; Instagram use your public handle. <strong style={{ color: "var(--ink-2)" }}>We never post, message, or change anything.</strong>
+              </p>
             </div>
           </div>
 

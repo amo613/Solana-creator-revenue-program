@@ -59,6 +59,7 @@ model Creator {
   twitchUserId                String?
   tiktokUserId                String?
   instagramUserId             String?
+  instagramHandle             String?
   declaredMonthlyRevenueCents BigInt?
   revenueVerifiedAt           DateTime?
   revenueVerifiedByAdmin      String?

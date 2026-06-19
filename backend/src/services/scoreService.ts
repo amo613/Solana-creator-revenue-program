@@ -12,7 +12,7 @@
 // listed_count) are used when available and gracefully skipped when not.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type ScorePlatform = "youtube" | "x" | "tiktok";
+export type ScorePlatform = "youtube" | "x" | "tiktok" | "instagram";
 
 export interface ScoreInput {
   platform: ScorePlatform;
@@ -69,6 +69,7 @@ const EXCELLENT_ER: Record<ScorePlatform, number> = {
   youtube: 0.08,
   tiktok: 0.12,
   x: 0.04,
+  instagram: 0.05, // provisional — tune with the algo rework (KNOWN-ISSUES.md)
 };
 
 // Divisor for the avgViews/followers reach-efficiency signal (momentum + influence).
@@ -77,6 +78,7 @@ const REACH_EFF_DIV: Record<ScorePlatform, number> = {
   youtube: 0.35,
   tiktok: 1.5,
   x: 0.3,
+  instagram: 0.04, // IG reach = reel-views ∪ likes vs followers (like-rate scale, no FYP) — provisional
 };
 
 const TIERS: { name: string; color: string; min: number }[] = [

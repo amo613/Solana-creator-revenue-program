@@ -89,6 +89,86 @@ async function fetchApifyVideoStats(handle: string): Promise<ApifyVideoStats | n
   }
 }
 
+// ── Public profile via Apify (handle-based, no OAuth) ──────────────────────────
+// Same scraper as fetchApifyVideoStats, but also reads authorMeta (followers,
+// verified, bio) — everything the TikTok OAuth user.info gives us, plus verified.
+export interface TikTokPublicProfile {
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  followers: number;
+  verified: boolean;
+  bio: string | undefined;
+  avgViews: number;
+  avgLikes: number;
+  avgComments: number;
+  engagementRate: number;
+}
+
+export async function fetchTikTokPublicProfile(rawHandle: string): Promise<TikTokPublicProfile | null> {
+  const apifyToken = process.env.APIFY_API_TOKEN;
+  if (!apifyToken) return null;
+  const handle = rawHandle.trim()
+    .replace(/^@/, "")
+    .replace(/.*tiktok\.com\/@?/, "")
+    .replace(/\/.*/, "")
+    .trim();
+  if (!handle) return null;
+
+  try {
+    const runRes = await axios.post(
+      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
+      {
+        profiles: [`https://www.tiktok.com/@${handle}`],
+        resultsType: "posts",
+        maxPostsPerProfile: 15,
+        shouldDownloadVideos: false,
+        shouldDownloadCovers: false,
+        shouldDownloadSubtitles: false,
+        shouldDownloadSlideshowImages: false,
+        shouldDownloadAvatars: false,
+      },
+      { timeout: 70_000 }
+    );
+    const datasetId = runRes.data?.data?.defaultDatasetId;
+    if (!datasetId) return null;
+    const itemsRes = await axios.get(
+      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=15`
+    );
+    const posts: any[] = itemsRes.data ?? [];
+    if (posts.length === 0) return null;
+    const m = posts[0].authorMeta;
+    if (!m) return null;
+
+    const followers: number = m.fans ?? 0;
+    let totalViews = 0, totalLikes = 0, totalComments = 0;
+    for (const p of posts) {
+      totalViews += p.playCount ?? 0;
+      totalLikes += p.diggCount ?? 0;
+      totalComments += p.commentCount ?? 0;
+    }
+    const avgViews = Math.round(totalViews / posts.length);
+    const avgLikes = Math.round(totalLikes / posts.length);
+    const avgComments = Math.round(totalComments / posts.length);
+    let engagementRate = avgViews > 0
+      ? (avgLikes + avgComments) / avgViews
+      : followers > 0 ? 0.05 : 0;
+
+    return {
+      handle: m.name ?? handle,
+      displayName: m.nickName ?? handle,
+      avatarUrl: m.avatar ?? null,
+      followers,
+      verified: typeof m.verified === "boolean" ? m.verified : false,
+      bio: m.signature || undefined,
+      avgViews, avgLikes, avgComments, engagementRate,
+    };
+  } catch (err: any) {
+    logger.warn({ handle, err: err?.message }, "[TikTok/Apify] public profile fetch failed");
+    return null;
+  }
+}
+
 // ── OAuth Flow ────────────────────────────────────────────────────────────────
 
 export async function getTikTokAuthUrl(creatorId: string): Promise<string> {

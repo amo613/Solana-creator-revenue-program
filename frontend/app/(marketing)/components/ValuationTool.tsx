@@ -108,6 +108,9 @@ export default function ValuationTool() {
               ), "rgba(239,68,68,0.12)", "#f87171", "rgba(239,68,68,0.3)")}
               {platformBtn("x", "X / Twitter", <span style={{ fontSize: 15, fontWeight: 900 }}>𝕏</span>, "rgba(255,255,255,0.08)", "var(--ink-0)", "rgba(255,255,255,0.18)")}
               {platformBtn("tiktok", "TikTok", <span style={{ fontSize: 15 }}>♪</span>, "rgba(255,0,80,0.1)", "#ff4d7d", "rgba(255,0,80,0.28)")}
+              {platformBtn("instagram", "Instagram", (
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="2" width="20" height="20" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg>
+              ), "rgba(225,48,108,0.12)", "#e1306c", "rgba(225,48,108,0.32)")}
             </div>
 
             <div style={{ display: "flex", gap: 8 }}>
@@ -115,7 +118,7 @@ export default function ValuationTool() {
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder={platform === "youtube" ? "Paste YouTube URL or @handle..." : platform === "tiktok" ? "Enter TikTok handle (e.g. @charlidamelio)..." : "Enter X handle (e.g. @elonmusk)..."}
+                placeholder={platform === "youtube" ? "Paste YouTube URL or @handle..." : platform === "tiktok" ? "Enter TikTok handle (e.g. @charlidamelio)..." : platform === "instagram" ? "Enter Instagram handle (e.g. @nikolaisavic)..." : "Enter X handle (e.g. @elonmusk)..."}
                 style={{ flex: 1, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, padding: "12px 16px", fontSize: 13, color: "var(--ink-0)", outline: "none", transition: "border-color 0.15s", fontFamily: "var(--font-sans)" }}
                 onFocus={(e) => { e.target.style.borderColor = "rgba(210,255,58,0.4)"; }}
                 onBlur={(e) => { e.target.style.borderColor = "rgba(255,255,255,0.08)"; }}

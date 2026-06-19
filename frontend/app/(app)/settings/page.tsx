@@ -88,7 +88,7 @@ export default function SettingsPage() {
   const { connected } = useWallet();
   const { authenticated, login, loading: authLoading } = useAuth();
   const { contact, loading, error, updateEmail, updatePref, refetch } = useNotificationSettings();
-  const { data: creatorMe } = useCreatorMe();
+  const { data: creatorMe, refetch: refetchCreator } = useCreatorMe();
 
   return (
     <div style={{ background: "var(--bg-0)", minHeight: "100vh" }}>
@@ -140,6 +140,7 @@ export default function SettingsPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <EmailSection contact={contact} updateEmail={updateEmail} refetch={refetch} />
             <TelegramSection contact={contact} refetch={refetch} />
+            {creatorMe?.id && <ConnectedAccountsSection creator={creatorMe} refetch={refetchCreator} />}
             <PreferencesSection
               contact={contact}
               updatePref={updatePref}
@@ -148,6 +149,102 @@ export default function SettingsPage() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Connected Accounts ───────────────────────────────────────────────────────
+// X + YouTube via OAuth (re-startable here); TikTok + Instagram via public handle.
+// Disconnect clears the stored connection + that platform's metrics.
+const PLATFORM_META = [
+  { key: "youtube", label: "YouTube", metric: "YOUTUBE", mode: "oauth", color: "#FF0000",
+    icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M23.495 6.205a3.007 3.007 0 0 0-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 0 0 .527 6.205a31.247 31.247 0 0 0-.522 5.805 31.247 31.247 0 0 0 .522 5.783 3.007 3.007 0 0 0 2.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 0 0 2.088-2.088 31.247 31.247 0 0 0 .5-5.783 31.247 31.247 0 0 0-.5-5.805zM9.609 15.601V8.408l6.264 3.602z" /></svg> },
+  { key: "x", label: "X / Twitter", metric: "TWITTER", mode: "oauth", color: "#E7E9EA",
+    icon: <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.748l7.73-8.835L1.254 2.25H8.08l4.253 5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg> },
+  { key: "tiktok", label: "TikTok", metric: "TIKTOK", mode: "handle", color: "#FF0050",
+    icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V9.15a8.19 8.19 0 004.79 1.54V7.24a4.85 4.85 0 01-1.02-.55z" /></svg> },
+  { key: "instagram", label: "Instagram", metric: "INSTAGRAM", mode: "handle", color: "#E1306C",
+    icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="2" width="20" height="20" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg> },
+] as const;
+
+function ConnectedAccountsSection({ creator, refetch }: { creator: api.Creator; refetch: () => void }) {
+  const c = creator as any;
+  const platforms: string[] = (c?.metrics ?? []).map((m: any) => m.platform);
+  const handleFor: Record<string, string | null> = {
+    youtube: c?.youtubeChannelId ?? null, x: c?.xHandle ?? null,
+    tiktok: c?.tiktokHandle ?? null, instagram: c?.instagramHandle ?? null,
+  };
+  return (
+    <SectionShell title="Connected Accounts" subtitle="The platforms behind your Klout Score. Connect, reconnect, or disconnect any time.">
+      <div>
+        {PLATFORM_META.map((p) => (
+          <AccountRow key={p.key} meta={p} creatorId={c.id} refetch={refetch}
+            connected={platforms.includes(p.metric) || !!handleFor[p.key]}
+            handle={handleFor[p.key]} />
+        ))}
+      </div>
+    </SectionShell>
+  );
+}
+
+function AccountRow({ meta, creatorId, connected, handle, refetch }: {
+  meta: typeof PLATFORM_META[number]; creatorId: string; connected: boolean; handle: string | null; refetch: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState("");
+  const [err, setErr] = useState("");
+
+  async function doDisconnect() {
+    setBusy(true); setErr("");
+    try { await api.disconnectSocial(creatorId, meta.key); refetch(); }
+    catch (e: any) { setErr(e.message || "Failed to disconnect."); } finally { setBusy(false); }
+  }
+  async function doConnectHandle() {
+    if (!input.trim()) return;
+    setBusy(true); setErr("");
+    try { await api.connectHandle(creatorId, meta.key as "tiktok" | "instagram", input.trim()); setInput(""); refetch(); }
+    catch (e: any) { setErr(e.message || "Could not fetch that profile — check the handle."); } finally { setBusy(false); }
+  }
+  function doConnectOauth() {
+    const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null;
+    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${creatorId}/connect-${meta.key}${t ? `?token=${encodeURIComponent(t)}` : ""}`;
+  }
+
+  return (
+    <div style={{ padding: "14px 20px", borderTop: "1px solid var(--line-1)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ width: 34, height: 34, borderRadius: 8, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-2)", border: "1px solid var(--line-2)", color: connected ? "var(--up)" : meta.color }}>
+          {meta.icon}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-0)" }}>{meta.label}</div>
+          <div style={{ fontSize: 11, color: connected ? "var(--up)" : "var(--ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {connected ? (handle ? `Connected · ${handle}` : "Connected") : "Not connected"}
+          </div>
+        </div>
+        {connected ? (
+          <button onClick={doDisconnect} disabled={busy}
+            style={{ flexShrink: 0, padding: "7px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: busy ? "wait" : "pointer", background: "rgba(255,90,106,0.08)", border: "1px solid rgba(255,90,106,0.25)", color: "var(--down)", opacity: busy ? 0.5 : 1 }}>
+            {busy ? "…" : "Disconnect"}
+          </button>
+        ) : meta.mode === "oauth" ? (
+          <button onClick={doConnectOauth}
+            style={{ flexShrink: 0, padding: "7px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer", background: `${meta.color}18`, border: `1px solid ${meta.color}30`, color: meta.color }}>
+            Connect
+          </button>
+        ) : null}
+      </div>
+      {!connected && meta.mode === "handle" && (
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={`@handle`} disabled={busy}
+            style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-2)", borderRadius: 8, padding: "9px 12px", fontSize: 13, color: "var(--ink-0)", outline: "none", fontFamily: "var(--font-mono)" }} />
+          <button onClick={doConnectHandle} disabled={busy || !input.trim()}
+            style={{ flexShrink: 0, padding: "9px 16px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: busy ? "wait" : "pointer", opacity: busy || !input.trim() ? 0.5 : 1, background: `${meta.color}18`, border: `1px solid ${meta.color}30`, color: meta.color }}>
+            {busy ? "Generating…" : "Connect"}
+          </button>
+        </div>
+      )}
+      {err && <p style={{ fontSize: 11, color: "var(--down)", margin: "8px 0 0" }}>{err}</p>}
     </div>
   );
 }
