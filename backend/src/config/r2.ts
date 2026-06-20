@@ -5,6 +5,8 @@ import {
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import axios from "axios";
+import crypto from "crypto";
 
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID || "";
 const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID || "";
@@ -40,6 +42,31 @@ export async function uploadToR2(
   }
 
   return `https://${R2_BUCKET_NAME}.${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${key}`;
+}
+
+/**
+ * Download a remote image and re-host it on R2, returning the permanent public URL.
+ * Used for scraped social avatars (Instagram/TikTok CDN URLs are signed, short-lived
+ * and hotlink-protected — they break in the browser). Returns null on any failure so
+ * the caller can fall back to the original URL.
+ */
+export async function mirrorImageToR2(url: string, keyHint: string): Promise<string | null> {
+  if (!url || !R2_ACCESS_KEY_ID) return null;
+  try {
+    const res = await axios.get<ArrayBuffer>(url, {
+      responseType: "arraybuffer",
+      timeout: 15_000,
+      maxContentLength: 8 * 1024 * 1024,
+    });
+    const ct = String(res.headers["content-type"] || "image/jpeg");
+    if (!ct.startsWith("image/")) return null;
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    const hash = crypto.createHash("md5").update(url).digest("hex").slice(0, 10);
+    const safe = keyHint.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 40);
+    return await uploadToR2(`mirrored/${safe}-${hash}.${ext}`, Buffer.from(res.data), ct);
+  } catch {
+    return null;
+  }
 }
 
 export async function getPresignedDownloadUrl(

@@ -461,6 +461,30 @@ interface EstimateResult {
   valuation: ReturnType<typeof calculateValuation>;
 }
 
+// Marginal per-1,000-follower sponsorship rate for IG/X, summed across bands
+// (tax-bracket style → strictly increasing, no cliff). IG/X are sponsorship-only
+// (no platform ad-share), so this IS their revenue engine.
+function sponsorshipRatePerPost(followers: number): number {
+  const bands: [number, number][] = [
+    [100_000, 30],      // 0–100k    → $30 / 1k
+    [1_000_000, 18],    // 100k–1M   → $18 / 1k
+    [10_000_000, 10],   // 1M–10M    → $10 / 1k
+    [Infinity, 5],      // 10M+      → $5 / 1k
+  ];
+  let rate = 0, prev = 0;
+  for (const [cap, perK] of bands) {
+    if (followers <= prev) break;
+    rate += ((Math.min(followers, cap) - prev) / 1000) * perK;
+    prev = cap;
+  }
+  return rate;
+}
+
+// Engagement premium: high-ER accounts command higher rates (up to +50%).
+function engagementBoost(engagementRate: number): number {
+  return 1 + Math.min(Math.max(engagementRate, 0) * 8, 0.5);
+}
+
 function computeRevenueAndValuation(metrics: PublicMetrics): EstimateResult {
   let adRevenueMonthly = 0;
   let sponsorshipRevenueMonthly = 0;
@@ -487,10 +511,12 @@ function computeRevenueAndValuation(metrics: PublicMetrics): EstimateResult {
     const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
     sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 400_000);
   } else {
+    // IG / X — sponsorship-only. Marginal per-1k tiers (no cliff, no hard cap),
+    // boosted by engagement.
     const followers = metrics.subscribers;
     const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
-    const ratePerPost = (followers / 10_000) * 15;
-    sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 500_000);
+    const ratePerPost = sponsorshipRatePerPost(followers) * engagementBoost(metrics.engagementRate);
+    sponsorshipRevenueMonthly = sponsoredPostsPerMonth * ratePerPost;
   }
 
   const estimatedMonthlyRevenueUsd = adRevenueMonthly + sponsorshipRevenueMonthly;
@@ -662,7 +688,9 @@ export async function valuationRoutes(app: FastifyInstance) {
         // Display only — intentionally inflated, same as /estimate.
         totalValuationUsd: valuation.totalValuationUsd * landingMultiplier(valuation.totalValuationUsd),
         pricePerShareUsd: valuation.pricePerShareUsd,
-        estimatedMonthlyRevenueUsd: estimatedMonthlyRevenueUsd * landingMultiplier(estimatedMonthlyRevenueUsd),
+        // Category-adjusted (finance ≠ comedy) + inflated for display — the same
+        // number the score uses, so the shown $ reflects the niche.
+        estimatedMonthlyRevenueUsd: adjustedMonthlyRevenueUsd * landingMultiplier(adjustedMonthlyRevenueUsd),
       },
       score,
       generatedAt: new Date().toISOString(),

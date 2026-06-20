@@ -9,6 +9,7 @@ import { getTikTokAuthUrl, handleTikTokCallback, fetchTikTokPublicProfile } from
 import { fetchInstagramPublicProfile } from "../services/instagramApiService";
 import { setIpoPrice, launchIpo, launchIpoV2WithRetry, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
+import redis from "../config/redis";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
@@ -19,6 +20,23 @@ import axios from "axios";
 const REV_VERIFIED_MIN_USDC = 5n * 1_000_000n;   // $5 USDC
 const REV_ELITE_MIN_TOTAL = 7n * 1_000_000n;   // $7 USDC total
 const REV_ELITE_MIN_ROUNDS = 2;
+
+// OAuth return-path: the connect-* start stashes a `returnTo` path (per creatorId)
+// so the callback can send the user back to wherever they started (onboarding step-2,
+// Settings, …) instead of hardcoding step-2. Same-origin paths only (open-redirect guard).
+function safeReturnPath(rt: unknown): string | null {
+  return typeof rt === "string" && rt.startsWith("/") && !rt.startsWith("//") ? rt : null;
+}
+async function oauthReturnBase(creatorId: string | undefined): Promise<string> {
+  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
+  let path = "/creator-onboarding/step-2";
+  if (creatorId) {
+    const rt = await redis.get(`oauth_return:${creatorId}`).catch(() => null);
+    redis.del(`oauth_return:${creatorId}`).catch(() => {});
+    path = safeReturnPath(rt) ?? path;
+  }
+  return `${frontendUrl}${path}`;
+}
 
 export async function creatorRoutes(app: FastifyInstance) {
   app.get<{
@@ -505,6 +523,9 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: "Not your creator profile" });
       }
 
+      const rt = safeReturnPath((request.query as any)?.returnTo);
+      if (rt) await redis.setex(`oauth_return:${id}`, 600, rt).catch(() => {});
+
       const url = getYouTubeAuthUrl(id);
       return reply.redirect(url);
     }
@@ -517,24 +538,21 @@ export async function creatorRoutes(app: FastifyInstance) {
     "/youtube/callback",
     async (request, reply) => {
       const { code, state: creatorId, error } = request.query;
+      const base = await oauthReturnBase(creatorId);
 
       if (error || !code || !creatorId) {
-        return reply.code(400).send({ error: "OAuth failed or rejected" });
+        return reply.redirect(`${base}?status=error`);
       }
 
       try {
         await handleYouTubeCallback(code, creatorId);
         // Ziehe direkt nach OAuth initial die Daten und speichere Metriken ab:
         await fetchYouTubeAnalytics(creatorId);
-
-        // Nach Erfolg an ein Frontend Success-Fenster oder Page weiterleiten
-        // Im V1 geben wir einfach JSON zurück, idealerweise redirectet man zur Frontend-Seite
-        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=success`);
+        return reply.redirect(`${base}?status=success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.error("[YouTube Callback] Error: %s", msg);
-        return reply.code(500).send({ error: "Failed to authenticate YouTube" });
+        return reply.redirect(`${base}?status=error`);
       }
     }
   );
@@ -552,6 +570,9 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: "Not your creator profile" });
       }
 
+      const rt = safeReturnPath((request.query as any)?.returnTo);
+      if (rt) await redis.setex(`oauth_return:${id}`, 600, rt).catch(() => {});
+
       const url = await getXAuthUrl(id);
       return reply.redirect(url);
     }
@@ -565,9 +586,9 @@ export async function creatorRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const { code, state: creatorId, error } = request.query;
 
+      const base = await oauthReturnBase(creatorId);
       if (error || !code || !creatorId) {
-        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_error`);
+        return reply.redirect(`${base}?status=x_error`);
       }
 
       try {
@@ -594,13 +615,11 @@ export async function creatorRoutes(app: FastifyInstance) {
           });
         }
 
-        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_success`);
+        return reply.redirect(`${base}?status=x_success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.error("[X Callback] Error: %s", msg);
-        const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=x_error`);
+        return reply.redirect(`${base}?status=x_error`);
       }
     }
   );
@@ -618,6 +637,9 @@ export async function creatorRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: "Not your creator profile" });
       }
 
+      const rt = safeReturnPath((request.query as any)?.returnTo);
+      if (rt) await redis.setex(`oauth_return:${id}`, 600, rt).catch(() => {});
+
       const url = await getTikTokAuthUrl(id);
       return reply.redirect(url);
     }
@@ -630,10 +652,10 @@ export async function creatorRoutes(app: FastifyInstance) {
     "/tiktok/callback",
     async (request, reply) => {
       const { code, state: creatorId, error } = request.query;
-      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+      const base = await oauthReturnBase(creatorId);
 
       if (error || !code || !creatorId) {
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_error`);
+        return reply.redirect(`${base}?status=tiktok_error`);
       }
 
       try {
@@ -665,11 +687,11 @@ export async function creatorRoutes(app: FastifyInstance) {
           },
         });
 
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_success`);
+        return reply.redirect(`${base}?status=tiktok_success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.error("[TikTok Callback] Error: %s", msg);
-        return reply.redirect(`${frontendUrl}/creator-onboarding/step-2?status=tiktok_error`);
+        return reply.redirect(`${base}?status=tiktok_error`);
       }
     }
   );
@@ -705,7 +727,7 @@ export async function creatorRoutes(app: FastifyInstance) {
             engagementRate: p.engagementRate, subscriberGrowthPctLastMonth: 0,
           },
         });
-        await prisma.creator.update({ where: { id }, data: { instagramHandle: p.handle } });
+        await prisma.creator.update({ where: { id }, data: { instagramHandle: p.handle, ...(!creator.avatarUrl && p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}) } });
         return { connected: true, platform: "INSTAGRAM", subscribers: p.followers, engagementRate: p.engagementRate, verified: p.verified, displayName: p.displayName };
       }
 
@@ -722,7 +744,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           tiktokAvgPlays: BigInt(Math.round(p.avgViews)),
         },
       });
-      await prisma.creator.update({ where: { id }, data: { tiktokHandle: p.handle } });
+      await prisma.creator.update({ where: { id }, data: { tiktokHandle: p.handle, ...(!creator.avatarUrl && p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}) } });
       return { connected: true, platform: "TIKTOK", subscribers: p.followers, engagementRate: p.engagementRate, verified: p.verified, displayName: p.displayName };
     }
   );

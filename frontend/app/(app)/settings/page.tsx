@@ -207,7 +207,10 @@ function AccountRow({ meta, creatorId, connected, handle, refetch }: {
   }
   function doConnectOauth() {
     const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null;
-    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${creatorId}/connect-${meta.key}${t ? `?token=${encodeURIComponent(t)}` : ""}`;
+    const qs = new URLSearchParams();
+    if (t) qs.set("token", t);
+    qs.set("returnTo", "/settings"); // come back here, not onboarding step-2
+    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/api/creators/${creatorId}/connect-${meta.key}?${qs.toString()}`;
   }
 
   return (

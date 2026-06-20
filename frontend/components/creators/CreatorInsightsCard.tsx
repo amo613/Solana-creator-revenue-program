@@ -154,6 +154,22 @@ export default function CreatorInsightsCard({ creator }: CreatorInsightsCardProp
           ]}
         />
       ))}
+
+      {deduped.filter(m => m.platform === "INSTAGRAM").map((m, i) => (
+        <PlatformSection
+          key={`ig-${i}`}
+          title={(creator as { instagramHandle?: string | null }).instagramHandle ? `Instagram / @${(creator as { instagramHandle?: string | null }).instagramHandle}` : "Instagram"}
+          badge="Public Data"
+          color="#E1306C"
+          rows={[
+            { label: "Followers",    value: formatNumber(m.subscribers ?? 0) },
+            { label: "Engagement",   value: `${((m.engagementRate ?? 0) * 100).toFixed(2)}%` },
+            { label: "Avg Likes",    value: formatNumber(m.avgLikes ?? 0) },
+            { label: "Avg Comments", value: formatNumber(m.avgComments ?? 0) },
+            ...(Number(m.avgViews ?? 0) > 0 ? [{ label: "Avg Reach", value: formatNumber(m.avgViews ?? 0) }] : []),
+          ]}
+        />
+      ))}
     </div>
   );
 }

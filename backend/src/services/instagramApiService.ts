@@ -8,6 +8,7 @@
 
 import axios from "axios";
 import logger from "../config/logger";
+import { mirrorImageToR2 } from "../config/r2";
 
 export interface InstagramPublicProfile {
   handle: string;
@@ -113,10 +114,14 @@ export async function fetchInstagramPublicProfile(rawHandle: string): Promise<In
       if (spanDays > 0) videosPerMonth = Math.round(Math.max(1, Math.min((timestamps.length / spanDays) * 30, 90)));
     }
 
+    // IG CDN avatar URLs are signed/short-lived/hotlink-protected → re-host on R2.
+    const origAvatar = p.profilePicUrlHD || p.profilePicUrl || null;
+    const avatarUrl = origAvatar ? ((await mirrorImageToR2(origAvatar, `ig-${p.username}`)) ?? origAvatar) : null;
+
     return {
       handle: p.username,
       displayName: p.fullName || p.username,
-      avatarUrl: p.profilePicUrlHD || p.profilePicUrl || null,
+      avatarUrl,
       followers,
       posts: p.postsCount ?? 0,
       verified: !!p.verified,

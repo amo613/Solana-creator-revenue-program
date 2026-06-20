@@ -145,7 +145,7 @@ function Step2Content() {
   const [xConnected, setXConnected] = useState(false);
   const [tiktokConnected, setTiktokConnected] = useState(false);
   const [igConnected, setIgConnected] = useState(false);
-  const [connectedStats, setConnectedStats] = useState<ConnectedStats | null>(null);
+  const [statsByPlatform, setStatsByPlatform] = useState<Record<string, ConnectedStats>>({});
   const [tiktokHandle, setTiktokHandle] = useState("");
   const [igHandle, setIgHandle] = useState("");
   const [genPlatform, setGenPlatform] = useState<"tiktok" | "instagram" | null>(null);
@@ -190,11 +190,15 @@ function Step2Content() {
         if (creator.revenueProofUrls?.length) {
           setProofFiles((creator.revenueProofUrls as string[]).map((url: string) => ({ name: url.split("/").pop() || "file", publicUrl: url })));
         }
-        const flashPlatform = status === "x_success" ? "TWITTER" : status === "tiktok_success" ? "TIKTOK" : status === "success" ? "YOUTUBE" : null;
-        if (flashPlatform) {
-          const latest = (creator.metrics ?? []).find((m: any) => m.platform === flashPlatform);
-          if (latest) setConnectedStats({ subscribers: Number(latest.subscribers), engagementRate: latest.engagementRate, platform: flashPlatform as any });
+        // Stats for EVERY connected platform — so they stay visible on reload, not
+        // only on the OAuth-success flash (latest metric per platform).
+        const sbp: Record<string, ConnectedStats> = {};
+        for (const m of ((creator.metrics ?? []) as any[])) {
+          if (m.platform && !sbp[m.platform]) {
+            sbp[m.platform] = { subscribers: Number(m.subscribers), engagementRate: m.engagementRate, platform: m.platform };
+          }
         }
+        setStatsByPlatform(sbp);
       }).catch(() => {
         if (status === "success") setYoutubeConnected(true);
         if (status === "x_success") setXConnected(true);
@@ -266,8 +270,9 @@ function Step2Content() {
     setGenPlatform(platform); setGenError("");
     try {
       const r = await api.connectHandle(onboarding.creatorId, platform, handle);
+      const plat = platform === "tiktok" ? "TIKTOK" : "INSTAGRAM";
       if (platform === "tiktok") setTiktokConnected(true); else setIgConnected(true);
-      setConnectedStats({ subscribers: r.subscribers, engagementRate: r.engagementRate, platform: platform === "tiktok" ? "TIKTOK" : "INSTAGRAM" });
+      setStatsByPlatform((prev) => ({ ...prev, [plat]: { subscribers: r.subscribers, engagementRate: r.engagementRate, platform: plat as any } }));
     } catch (e: any) { setGenError(e.message || "Could not fetch that profile — check the handle."); }
     finally { setGenPlatform(null); }
   }
@@ -382,23 +387,23 @@ function Step2Content() {
               <PlatformCard name="YouTube" description="Subscribers, views, revenue & CPM" connected={youtubeConnected} onConnect={handleConnectYouTube} locked={uploading}
                 icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M23.495 6.205a3.007 3.007 0 0 0-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 0 0 .527 6.205a31.247 31.247 0 0 0-.522 5.805 31.247 31.247 0 0 0 .522 5.783 3.007 3.007 0 0 0 2.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 0 0 2.088-2.088 31.247 31.247 0 0 0 .5-5.783 31.247 31.247 0 0 0-.5-5.805zM9.609 15.601V8.408l6.264 3.602z"/></svg>}
                 accentColor="#FF0000" accentGlow="rgba(255,0,0,0.2)" connectedLabel="YouTube connected — analytics synced"
-                stats={youtubeConnected && connectedStats?.platform === "YOUTUBE" ? connectedStats : null}
+                stats={statsByPlatform["YOUTUBE"] ?? null}
               />
               <PlatformCard name="X / Twitter" description="Followers, engagement & tweet reach" connected={xConnected} onConnect={handleConnectX} locked={uploading}
                 icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.748l7.73-8.835L1.254 2.25H8.08l4.253 5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>}
                 accentColor="#E7E9EA" accentGlow="rgba(231,233,234,0.1)" connectedLabel="X / Twitter connected — metrics synced"
-                stats={xConnected && connectedStats?.platform === "TWITTER" ? connectedStats : null}
+                stats={statsByPlatform["TWITTER"] ?? null}
               />
               <PlatformCard name="TikTok" description="Enter your @handle — we pull public stats" connected={tiktokConnected} onConnect={() => {}} locked={uploading}
                 icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V9.15a8.19 8.19 0 004.79 1.54V7.24a4.85 4.85 0 01-1.02-.55z"/></svg>}
                 accentColor="#FF0050" accentGlow="rgba(255,0,80,0.15)" connectedLabel="TikTok linked — stats imported"
-                stats={tiktokConnected && connectedStats?.platform === "TIKTOK" ? connectedStats : null}
+                stats={statsByPlatform["TIKTOK"] ?? null}
                 handleMode handleValue={tiktokHandle} onHandleChange={setTiktokHandle} onGenerate={() => handleGenerate("tiktok")} generating={genPlatform === "tiktok"}
               />
               <PlatformCard name="Instagram" description="Enter your @handle — we pull public stats" connected={igConnected} onConnect={() => {}} locked={uploading}
                 icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="2" width="20" height="20" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg>}
                 accentColor="#E1306C" accentGlow="rgba(225,48,108,0.15)" connectedLabel="Instagram linked — stats imported"
-                stats={igConnected && connectedStats?.platform === "INSTAGRAM" ? connectedStats : null}
+                stats={statsByPlatform["INSTAGRAM"] ?? null}
                 handleMode handleValue={igHandle} onHandleChange={setIgHandle} onGenerate={() => handleGenerate("instagram")} generating={genPlatform === "instagram"}
               />
               {uploading && (

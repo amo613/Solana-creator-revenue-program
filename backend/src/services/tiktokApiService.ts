@@ -4,6 +4,7 @@ import prisma from "../config/database";
 import redis from "../config/redis";
 import { encryptSafe, decryptSafe } from "../utils/crypto";
 import logger from "../config/logger";
+import { mirrorImageToR2 } from "../config/r2";
 import type { SocialMetrics } from "./socialApiService";
 
 const TIKTOK_API_BASE = "https://open.tiktokapis.com";
@@ -154,10 +155,14 @@ export async function fetchTikTokPublicProfile(rawHandle: string): Promise<TikTo
       ? (avgLikes + avgComments) / avgViews
       : followers > 0 ? 0.05 : 0;
 
+    // TikTok CDN avatar URLs are hotlink-protected/short-lived → re-host on R2.
+    const origAvatar: string | null = m.avatar ?? null;
+    const avatarUrl = origAvatar ? ((await mirrorImageToR2(origAvatar, `tt-${m.name ?? handle}`)) ?? origAvatar) : null;
+
     return {
       handle: m.name ?? handle,
       displayName: m.nickName ?? handle,
-      avatarUrl: m.avatar ?? null,
+      avatarUrl,
       followers,
       verified: typeof m.verified === "boolean" ? m.verified : false,
       bio: m.signature || undefined,
