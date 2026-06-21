@@ -402,9 +402,17 @@ export async function getRevenueProofUploadUrl(
   );
 }
 
-// Handle-based connect (TikTok + Instagram, no OAuth) — scrapes public stats.
+// Handle-based connect — STEP 1: issue a one-time bio-verification code (no scrape).
+export async function requestHandleCode(creatorId: string, platform: "tiktok" | "instagram", handle: string) {
+  return fetchAPI<{ code: string }>(
+    `/api/creators/${creatorId}/handle-code`,
+    { method: "POST", body: JSON.stringify({ platform, handle }) }
+  );
+}
+
+// Handle-based connect — STEP 2: verify the code is in the bio + import stats (1 scrape).
 export async function connectHandle(creatorId: string, platform: "tiktok" | "instagram", handle: string) {
-  return fetchAPI<{ connected: boolean; platform: string; subscribers: number; engagementRate: number; verified?: boolean; displayName?: string }>(
+  return fetchAPI<{ connected: boolean; verified?: boolean; platform: string; subscribers: number; engagementRate: number; displayName?: string }>(
     `/api/creators/${creatorId}/connect-handle`,
     { method: "POST", body: JSON.stringify({ platform, handle }) }
   );

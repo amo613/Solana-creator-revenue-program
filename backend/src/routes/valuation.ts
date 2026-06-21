@@ -512,10 +512,11 @@ function computeRevenueAndValuation(metrics: PublicMetrics): EstimateResult {
     sponsorshipRevenueMonthly = sponsoredPostsPerMonth * Math.min(ratePerPost, 400_000);
   } else {
     // IG / X — sponsorship-only. Marginal per-1k tiers (no cliff, no hard cap),
-    // boosted by engagement.
+    // boosted by engagement. X sponsorship pays ~half of Instagram, so X gets 0.5×.
     const followers = metrics.subscribers;
     const sponsoredPostsPerMonth = followers > 10_000_000 ? 4 : followers > 1_000_000 ? 3 : 2;
-    const ratePerPost = sponsorshipRatePerPost(followers) * engagementBoost(metrics.engagementRate);
+    const platformRate = metrics.platform === "x" ? 0.5 : 1.0;
+    const ratePerPost = sponsorshipRatePerPost(followers) * engagementBoost(metrics.engagementRate) * platformRate;
     sponsorshipRevenueMonthly = sponsoredPostsPerMonth * ratePerPost;
   }
 

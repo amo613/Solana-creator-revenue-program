@@ -10,6 +10,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useAuth, useNotificationSettings, useCreatorMe } from "@/lib/hooks";
 import type { NotificationEvent, NotifChannel } from "@/lib/api";
 import * as api from "@/lib/api";
+import HandleConnect from "@/components/HandleConnect";
 
 // ── Event metadata ───────────────────────────────────────────────────────────
 // Grouping + labels mirror backend §4.6. Default-prefs ALSO mirrored — the
@@ -191,19 +192,12 @@ function AccountRow({ meta, creatorId, connected, handle, refetch }: {
   meta: typeof PLATFORM_META[number]; creatorId: string; connected: boolean; handle: string | null; refetch: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [input, setInput] = useState("");
   const [err, setErr] = useState("");
 
   async function doDisconnect() {
     setBusy(true); setErr("");
     try { await api.disconnectSocial(creatorId, meta.key); refetch(); }
     catch (e: any) { setErr(e.message || "Failed to disconnect."); } finally { setBusy(false); }
-  }
-  async function doConnectHandle() {
-    if (!input.trim()) return;
-    setBusy(true); setErr("");
-    try { await api.connectHandle(creatorId, meta.key as "tiktok" | "instagram", input.trim()); setInput(""); refetch(); }
-    catch (e: any) { setErr(e.message || "Could not fetch that profile — check the handle."); } finally { setBusy(false); }
   }
   function doConnectOauth() {
     const t = typeof window !== "undefined" ? localStorage.getItem("jwt_token") : null;
@@ -238,14 +232,7 @@ function AccountRow({ meta, creatorId, connected, handle, refetch }: {
         ) : null}
       </div>
       {!connected && meta.mode === "handle" && (
-        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={`@handle`} disabled={busy}
-            style={{ flex: 1, background: "var(--bg-2)", border: "1px solid var(--line-2)", borderRadius: 8, padding: "9px 12px", fontSize: 13, color: "var(--ink-0)", outline: "none", fontFamily: "var(--font-mono)" }} />
-          <button onClick={doConnectHandle} disabled={busy || !input.trim()}
-            style={{ flexShrink: 0, padding: "9px 16px", borderRadius: 8, fontSize: 12, fontWeight: 800, cursor: busy ? "wait" : "pointer", opacity: busy || !input.trim() ? 0.5 : 1, background: `${meta.color}18`, border: `1px solid ${meta.color}30`, color: meta.color }}>
-            {busy ? "Generating…" : "Connect"}
-          </button>
-        </div>
+        <HandleConnect creatorId={creatorId} platform={meta.key as "tiktok" | "instagram"} accentColor={meta.color} onConnected={() => refetch()} outerStyle={{ paddingTop: 10 }} />
       )}
       {err && <p style={{ fontSize: 11, color: "var(--down)", margin: "8px 0 0" }}>{err}</p>}
     </div>

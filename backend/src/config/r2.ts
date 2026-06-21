@@ -6,7 +6,6 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import axios from "axios";
-import crypto from "crypto";
 
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID || "";
 const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID || "";
@@ -61,9 +60,12 @@ export async function mirrorImageToR2(url: string, keyHint: string): Promise<str
     const ct = String(res.headers["content-type"] || "image/jpeg");
     if (!ct.startsWith("image/")) return null;
     const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
-    const hash = crypto.createHash("md5").update(url).digest("hex").slice(0, 10);
-    const safe = keyHint.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 40);
-    return await uploadToR2(`mirrored/${safe}-${hash}.${ext}`, Buffer.from(res.data), ct);
+    // Deterministic per-handle key (keyHint = e.g. "ig-<handle>") → a re-scrape OVERWRITES
+    // the same object instead of piling up one file per lookup, so storage stays bounded to
+    // the number of unique handles. (Add an R2 lifecycle rule on the "mirrored/" prefix for
+    // full cleanup of handles that never list.)
+    const safe = keyHint.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 60);
+    return await uploadToR2(`mirrored/${safe}.${ext}`, Buffer.from(res.data), ct);
   } catch {
     return null;
   }

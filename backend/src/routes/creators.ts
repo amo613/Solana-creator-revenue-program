@@ -10,6 +10,7 @@ import { fetchInstagramPublicProfile } from "../services/instagramApiService";
 import { setIpoPrice, launchIpo, launchIpoV2WithRetry, createCreatorToken, initializeVesting, getPoolStateEarnings } from "../services/solanaService";
 import { getPresignedUploadUrl } from "../config/r2";
 import redis from "../config/redis";
+import { randomBytes } from "crypto";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
@@ -36,6 +37,35 @@ async function oauthReturnBase(creatorId: string | undefined): Promise<string> {
     path = safeReturnPath(rt) ?? path;
   }
   return `${frontendUrl}${path}`;
+}
+
+// Shared finish-step for a verified handle connect (IG + TikTok): write the metric,
+// store the handle (+ avatar if none), clear the bio-verify keys, return the response.
+async function importVerifiedHandle(
+  id: string,
+  mktPlatform: "INSTAGRAM" | "TIKTOK",
+  p: { handle: string; followers: number; avgViews: number; avgLikes: number; avgComments: number; engagementRate: number; avatarUrl: string | null; displayName: string },
+  hadAvatar: boolean,
+) {
+  await prisma.creatorMetrics.create({
+    data: {
+      creatorId: id, platform: mktPlatform,
+      subscribers: BigInt(Math.round(p.followers)),
+      avgViews: BigInt(Math.round(p.avgViews)),
+      avgLikes: BigInt(Math.round(p.avgLikes)),
+      avgComments: BigInt(Math.round(p.avgComments)),
+      engagementRate: p.engagementRate, subscriberGrowthPctLastMonth: 0,
+      ...(mktPlatform === "TIKTOK" ? { tiktokAvgPlays: BigInt(Math.round(p.avgViews)) } : {}),
+    },
+  });
+  const avatarPatch = !hadAvatar && p.avatarUrl ? { avatarUrl: p.avatarUrl } : {};
+  await prisma.creator.update({
+    where: { id },
+    data: mktPlatform === "INSTAGRAM" ? { instagramHandle: p.handle, ...avatarPatch } : { tiktokHandle: p.handle, ...avatarPatch },
+  });
+  const rp = mktPlatform === "INSTAGRAM" ? "instagram" : "tiktok";
+  await redis.del(`bioverify:${id}:${rp}`, `bioverify_att:${id}:${rp}`).catch(() => {});
+  return { connected: true, verified: true, platform: mktPlatform, subscribers: p.followers, engagementRate: p.engagementRate, displayName: p.displayName };
 }
 
 export async function creatorRoutes(app: FastifyInstance) {
@@ -696,17 +726,17 @@ export async function creatorRoutes(app: FastifyInstance) {
     }
   );
 
-  // 6b. Handle-based connect (TikTok + Instagram, no OAuth) — scrape public stats
-  // via Apify, persist metrics + handle. Ownership is admin-reviewed (Phase 1);
-  // bio-code ownership verification is Phase 2 (onboarding-solution.md).
+  // 6b-i. Handle-based connect, STEP 1 — issue a one-time bio-verification code.
+  // No scrape here. The code is stashed in Redis (30 min). The creator puts it in
+  // their bio, then STEP 2 (connect-handle) scrapes ONCE to verify ownership + import.
   app.post<{ Params: { id: string }; Body: { platform?: string; handle?: string } }>(
-    "/:id/connect-handle",
+    "/:id/handle-code",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
       const { id } = request.params;
       const platform = (request.body?.platform || "").toLowerCase();
-      const handle = (request.body?.handle || "").trim();
+      const handle = (request.body?.handle || "").trim().replace(/^@/, "");
       if (!["tiktok", "instagram"].includes(platform)) return reply.code(400).send({ error: "platform must be tiktok or instagram" });
       if (!handle) return reply.code(400).send({ error: "handle is required" });
 
@@ -714,38 +744,52 @@ export async function creatorRoutes(app: FastifyInstance) {
       if (!creator) return reply.code(404).send({ error: "Creator not found" });
       if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your creator profile" });
 
+      const code = `klout-${randomBytes(3).toString("hex")}`;
+      // 30-min TTL; the attempts counter is NOT reset here, so re-issuing a code can't
+      // bypass the verify rate-limit (5 scrapes / 30 min — see connect-handle).
+      await redis.setex(`bioverify:${id}:${platform}`, 1800, JSON.stringify({ code, handle }));
+      return { code };
+    }
+  );
+
+  // 6b-ii. Handle-based connect, STEP 2 — verify the code is in the creator's bio,
+  // then import stats (ONE scrape does both). Rate-limited to 5 verify scrapes / 30 min.
+  app.post<{ Params: { id: string }; Body: { platform?: string; handle?: string } }>(
+    "/:id/connect-handle",
+    { preHandler: [requireWalletAuth] },
+    async (request, reply) => {
+      const req = request as AuthenticatedRequest;
+      const { id } = request.params;
+      const platform = (request.body?.platform || "").toLowerCase();
+      if (!["tiktok", "instagram"].includes(platform)) return reply.code(400).send({ error: "platform must be tiktok or instagram" });
+
+      const creator = await prisma.creator.findUnique({ where: { id } });
+      if (!creator) return reply.code(404).send({ error: "Creator not found" });
+      if (creator.walletAddress !== req.wallet) return reply.code(403).send({ error: "Not your creator profile" });
+
+      const stored = await redis.get(`bioverify:${id}:${platform}`);
+      if (!stored) return reply.code(400).send({ error: "Generate a verification code first — it may have expired. Start over." });
+      let codeData: { code: string; handle: string };
+      try { codeData = JSON.parse(stored); } catch { return reply.code(400).send({ error: "Verification code invalid — please start over." }); }
+
+      const attempts = await redis.incr(`bioverify_att:${id}:${platform}`);
+      if (attempts === 1) await redis.expire(`bioverify_att:${id}:${platform}`, 1800).catch(() => {});
+      if (attempts > 5) return reply.code(429).send({ error: "Too many attempts. Please wait for a new code (up to 30 minutes)." });
+
+      const handle = codeData.handle;
+      const hasCode = (bio: string | undefined) => (bio || "").toLowerCase().includes(codeData.code.toLowerCase());
+
       if (platform === "instagram") {
         const p = await fetchInstagramPublicProfile(handle);
         if (!p) return reply.code(404).send({ error: "Could not fetch that Instagram profile — check the handle." });
-        await prisma.creatorMetrics.create({
-          data: {
-            creatorId: id, platform: "INSTAGRAM",
-            subscribers: BigInt(Math.round(p.followers)),
-            avgViews: BigInt(Math.round(p.avgViews)),
-            avgLikes: BigInt(Math.round(p.avgLikes)),
-            avgComments: BigInt(Math.round(p.avgComments)),
-            engagementRate: p.engagementRate, subscriberGrowthPctLastMonth: 0,
-          },
-        });
-        await prisma.creator.update({ where: { id }, data: { instagramHandle: p.handle, ...(!creator.avatarUrl && p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}) } });
-        return { connected: true, platform: "INSTAGRAM", subscribers: p.followers, engagementRate: p.engagementRate, verified: p.verified, displayName: p.displayName };
+        if (!hasCode(p.bio)) return reply.code(400).send({ error: "We couldn't find the code in your Instagram bio yet. Make sure it's saved, give it a few seconds, and try again." });
+        return importVerifiedHandle(id, "INSTAGRAM", p, !!creator.avatarUrl);
       }
 
       const p = await fetchTikTokPublicProfile(handle);
       if (!p) return reply.code(404).send({ error: "Could not fetch that TikTok profile — check the handle." });
-      await prisma.creatorMetrics.create({
-        data: {
-          creatorId: id, platform: "TIKTOK",
-          subscribers: BigInt(Math.round(p.followers)),
-          avgViews: BigInt(Math.round(p.avgViews)),
-          avgLikes: BigInt(Math.round(p.avgLikes)),
-          avgComments: BigInt(Math.round(p.avgComments)),
-          engagementRate: p.engagementRate, subscriberGrowthPctLastMonth: 0,
-          tiktokAvgPlays: BigInt(Math.round(p.avgViews)),
-        },
-      });
-      await prisma.creator.update({ where: { id }, data: { tiktokHandle: p.handle, ...(!creator.avatarUrl && p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}) } });
-      return { connected: true, platform: "TIKTOK", subscribers: p.followers, engagementRate: p.engagementRate, verified: p.verified, displayName: p.displayName };
+      if (!hasCode(p.bio)) return reply.code(400).send({ error: "We couldn't find the code in your TikTok bio yet. Make sure it's saved, give it a few seconds, and try again." });
+      return importVerifiedHandle(id, "TIKTOK", p, !!creator.avatarUrl);
     }
   );
 
