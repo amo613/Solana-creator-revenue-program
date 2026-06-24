@@ -15,6 +15,7 @@ import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
 import { notify, attachNotificationEmail } from "../services/notificationService";
+import { recomputeCreatorKloutScore } from "./valuation";
 import axios from "axios";
 
 // TODO: Change the values before mainnet launch
@@ -65,6 +66,9 @@ async function importVerifiedHandle(
   });
   const rp = mktPlatform === "INSTAGRAM" ? "instagram" : "tiktok";
   await redis.del(`bioverify:${id}:${rp}`, `bioverify_att:${id}:${rp}`).catch(() => {});
+  // Recompute the COMBINED Klout score across all connected platforms + merge discovery
+  // profiles into this creator (fire-and-forget — doesn't block the connect response).
+  recomputeCreatorKloutScore(id).catch(() => {});
   return { connected: true, verified: true, platform: mktPlatform, subscribers: p.followers, engagementRate: p.engagementRate, displayName: p.displayName };
 }
 
@@ -578,6 +582,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         await handleYouTubeCallback(code, creatorId);
         // Ziehe direkt nach OAuth initial die Daten und speichere Metriken ab:
         await fetchYouTubeAnalytics(creatorId);
+        recomputeCreatorKloutScore(creatorId).catch(() => {}); // combined score + discovery merge
         return reply.redirect(`${base}?status=success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -645,6 +650,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           });
         }
 
+        recomputeCreatorKloutScore(creatorId).catch(() => {}); // combined score + discovery merge
         return reply.redirect(`${base}?status=x_success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -717,6 +723,7 @@ export async function creatorRoutes(app: FastifyInstance) {
           },
         });
 
+        recomputeCreatorKloutScore(creatorId).catch(() => {}); // combined score + discovery merge
         return reply.redirect(`${base}?status=tiktok_success`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -817,6 +824,9 @@ export async function creatorRoutes(app: FastifyInstance) {
 
       await prisma.creatorMetrics.deleteMany({ where: { creatorId: id, platform: entry.metric } });
       await prisma.creator.update({ where: { id }, data: entry.fields as any });
+      // Recompute the COMBINED score from the REMAINING connected platforms (clears it
+      // if none are left). Fire-and-forget.
+      recomputeCreatorKloutScore(id).catch(() => {});
       return { disconnected: true, platform: entry.metric };
     }
   );
@@ -970,6 +980,9 @@ export async function creatorRoutes(app: FastifyInstance) {
         },
       });
 
+      // Step-4 "Send to review": all connected platforms' scores converge into ONE
+      // combined Klout score + the discovery profiles merge into this one creator.
+      recomputeCreatorKloutScore(id).catch(() => {});
       return updated;
     }
   );

@@ -485,7 +485,7 @@ function engagementBoost(engagementRate: number): number {
   return 1 + Math.min(Math.max(engagementRate, 0) * 8, 0.5);
 }
 
-function computeRevenueAndValuation(metrics: PublicMetrics): EstimateResult {
+export function computeRevenueAndValuation(metrics: PublicMetrics): EstimateResult {
   let adRevenueMonthly = 0;
   let sponsorshipRevenueMonthly = 0;
 
@@ -568,6 +568,170 @@ function cacheHandle(input: string): string {
     .replace(/https?:\/\//, "")
     .replace(/[^\w.\-/]/g, "")
     .slice(0, 80);
+}
+
+// ── Combined creator Klout score (all connected platforms) + discovery merge ──
+// Used by the connect / disconnect / onboarding-submit flows (creators.ts) and by a
+// landing /score lookup of a registered handle. Aggregates the creator's connected
+// platforms into ONE score (Option a: reach + revenue summed, engagement follower-
+// weighted, benchmark from the largest-follower platform) and merges any public
+// discovery profiles into the creator. Best-effort / fire-and-forget.
+
+type MktPlatform = "YOUTUBE" | "X" | "TIKTOK" | "INSTAGRAM";
+const normHandle = (h: string) => (h || "").trim().replace(/^@/, "").toLowerCase();
+
+/** Claim every unclaimed DiscoveryCreator row for this (platform, handle) onto the
+ *  creator and convert its pending brand-invites into INVITED applications — so a
+ *  person who connects a handle stops showing as a separate "discoverable" card.
+ *  Idempotent, case-insensitive, best-effort. */
+export async function linkDiscoveryToCreator(creatorId: string, platform: MktPlatform, handle: string): Promise<void> {
+  const h = normHandle(handle);
+  if (!h) return;
+  try {
+    const rows = await prisma.discoveryCreator.findMany({
+      where: { platform: platform as any, handle: { equals: h, mode: "insensitive" }, claimedByCreatorId: null },
+    });
+    for (const disc of rows) {
+      await prisma.discoveryCreator.update({ where: { id: disc.id }, data: { claimedByCreatorId: creatorId } });
+      const pending = await prisma.pendingInvite.findMany({ where: { discoveryId: disc.id, status: { in: ["PENDING", "EMAILED"] } } });
+      for (const p of pending) {
+        if (p.campaignId) {
+          await prisma.application.create({
+            data: { campaignId: p.campaignId, creatorId, initiatedBy: "BRAND", pitch: p.message, proposedRateUsdc: p.offerUsdc, status: "INVITED" },
+          }).catch(() => null);
+        }
+        await prisma.pendingInvite.update({ where: { id: p.id }, data: { status: "CLAIMED" } }).catch(() => null);
+      }
+    }
+  } catch (err) {
+    logger.warn({ err, creatorId }, "[kloutScore] linkDiscoveryToCreator failed (best-effort)");
+  }
+}
+
+// resolveMetrics with a short Redis cache, so connecting platforms one-by-one during
+// onboarding (each fires a recompute) doesn't re-scrape the same handle every time.
+async function resolveMetricsCached(platform: ScorePlatform, input: string): Promise<PublicMetrics | null> {
+  const key = `pm:${platform}:${normHandle(input).slice(0, 80)}`;
+  try { const cached = await redis.get(key); if (cached) return JSON.parse(cached) as PublicMetrics; } catch { /* best-effort */ }
+  const m = await resolveMetrics(platform, input).catch(() => null);
+  if (m) { try { await redis.set(key, JSON.stringify(m), "EX", 3600); } catch { /* best-effort */ } }
+  return m;
+}
+
+/** Recompute the creator's COMBINED Klout score from ALL connected platforms and write
+ *  it onto the Creator row (+ merge their discovery profiles). Never throws. */
+export async function recomputeCreatorKloutScore(creatorId: string): Promise<void> {
+  try {
+    const c = await prisma.creator.findUnique({
+      where: { id: creatorId },
+      select: { id: true, youtubeChannelId: true, xHandle: true, tiktokHandle: true, instagramHandle: true, declaredMonthlyRevenueCents: true },
+    });
+    if (!c) return;
+
+    const conns: { platform: ScorePlatform; mkt: MktPlatform; input: string }[] = [];
+    if (c.youtubeChannelId) conns.push({ platform: "youtube", mkt: "YOUTUBE", input: c.youtubeChannelId });
+    if (c.xHandle) conns.push({ platform: "x", mkt: "X", input: c.xHandle });
+    if (c.tiktokHandle) conns.push({ platform: "tiktok", mkt: "TIKTOK", input: c.tiktokHandle });
+    if (c.instagramHandle) conns.push({ platform: "instagram", mkt: "INSTAGRAM", input: c.instagramHandle });
+
+    // Merge: claim existing discovery profiles for every connected handle (no scrape needed).
+    for (const conn of conns) await linkDiscoveryToCreator(creatorId, conn.mkt, conn.input);
+
+    if (conns.length === 0) {
+      // last platform disconnected → clear the score so a stale number isn't shown
+      await prisma.creator.update({
+        where: { id: creatorId },
+        data: { kloutScore: null, kloutScoreTier: null, kloutScoreComputedAt: null },
+      }).catch(() => {});
+      return;
+    }
+
+    // Per-platform metrics: PREFER the creator's OWN stored data. For OAuth platforms
+    // (YouTube/X) that stored row IS the authoritative data fetched at connect (and refreshed
+    // by metricsJob) → NO public re-fetch, NO reconnect needed (the creator is already
+    // connected; we just read what's in the DB). A public scrape is used ONLY as a fallback
+    // when nothing is stored for that platform. (User decision: use what's already there.)
+    type Part = { m: PublicMetrics; estRevenueMonthly: number };
+    const parts: Part[] = [];
+    for (const conn of conns) {
+      const metricsPlatform = conn.platform === "x" ? "TWITTER" : conn.mkt; // CreatorMetrics enum (X → TWITTER)
+      const stored = await prisma.creatorMetrics
+        .findFirst({ where: { creatorId, platform: metricsPlatform as any }, orderBy: { snapshotAt: "desc" } })
+        .catch(() => null);
+
+      if (stored) {
+        const m: PublicMetrics = {
+          platform: conn.platform,
+          handle: conn.input,
+          displayName: "",
+          avatarUrl: null,
+          subscribers: Number(stored.subscribers || 0),
+          avgViews: Number(stored.avgViews || 0),
+          avgLikes: Number(stored.avgLikes || 0),
+          avgComments: Number(stored.avgComments || 0),
+          engagementRate: stored.engagementRate || 0,
+          videosPerMonth: 0, // posting cadence isn't stored → consistency stays conservative
+          verified: typeof stored.xVerified === "boolean" ? stored.xVerified : undefined,
+          listedCount: stored.xListedCount != null ? Number(stored.xListedCount) : undefined,
+        };
+        // YouTube stores a real (OAuth) revenue figure (90-day aggregate → /3 = monthly,
+        // same convention as getCreatorValuation). X/others store no revenue → 0.
+        const estRevenueMonthly = conn.platform === "youtube" ? Number(stored.estimatedRevenueUsd || 0) / 3 : 0;
+        parts.push({ m, estRevenueMonthly });
+        continue;
+      }
+
+      // Fallback only — nothing stored for this platform → public scrape.
+      // (YouTube's raw "UC…" channel id needs the /channel/ form to resolve.)
+      const resolveInput = conn.platform === "youtube" ? `/channel/${conn.input}` : conn.input;
+      const pub = await resolveMetricsCached(conn.platform, resolveInput);
+      if (pub) parts.push({ m: pub, estRevenueMonthly: computeRevenueAndValuation(pub).estimatedMonthlyRevenueUsd });
+    }
+    if (parts.length === 0) return; // no data anywhere → leave the existing score untouched
+
+    const resolved = parts.map((p) => p.m);
+    // ── Aggregate (Option a) — main platform (most followers) supplies the benchmark
+    // + the per-post "shape" fields; reach + revenue are summed; engagement is
+    // follower-weighted; platformCount drives the multi-platform influence boost.
+    const main = resolved.reduce((a, b) => (b.subscribers > a.subscribers ? b : a));
+    const totalSubs = resolved.reduce((s, m) => s + (m.subscribers || 0), 0);
+    const totalViews = resolved.reduce((s, m) => s + (m.avgViews || 0), 0);
+    const wEng = totalSubs > 0
+      ? resolved.reduce((s, m) => s + (m.engagementRate || 0) * (m.subscribers || 0), 0) / totalSubs
+      : resolved.reduce((s, m) => s + (m.engagementRate || 0), 0) / resolved.length;
+    const summedRevenue = parts.reduce((s, p) => s + p.estRevenueMonthly, 0);
+    const declared = c.declaredMonthlyRevenueCents != null ? Number(c.declaredMonthlyRevenueCents) / 100 : null;
+    const anyVerified = resolved.some((m) => m.verified === true);
+    const anyKnownVerified = resolved.some((m) => typeof m.verified === "boolean");
+
+    const score = computeKloutScore({
+      platform: main.platform,
+      subscribers: totalSubs,
+      avgViews: totalViews,
+      engagementRate: wEng,
+      videosPerMonth: main.videosPerMonth,
+      estMonthlyRevenueUsd: declared != null ? declared : summedRevenue, // honest revenue (declared wins)
+      verified: anyVerified ? true : anyKnownVerified ? false : undefined,
+      accountAgeDays: main.accountAgeDays,
+      listedCount: main.listedCount,
+      platformCount: resolved.length,
+      recentViewsByRecency: main.recentViewsByRecency,
+      lifetimeAvgViews: main.lifetimeAvgViews,
+    });
+
+    await prisma.creator.update({
+      where: { id: creatorId },
+      data: {
+        kloutScore: Math.round(score.total),
+        kloutScoreTier: score.tier.name,
+        kloutScorePillars: score.pillars as any,
+        kloutScoreComputedAt: new Date(),
+      },
+    });
+    logger.info({ creatorId, platforms: resolved.map((m) => m.platform), total: score.total }, "[kloutScore] recomputed combined creator score");
+  } catch (err) {
+    logger.warn({ err, creatorId }, "[kloutScore] recompute failed (best-effort)");
+  }
 }
 
 // ── Routes ──────────────────────────────────────────────────────────────────
@@ -759,15 +923,9 @@ export async function valuationRoutes(app: FastifyInstance) {
         if (mktPlatform === "YOUTUBE") orMatch.push({ youtubeChannelId: metrics.handle }, { handle: { equals: h, mode: "insensitive" } });
         const creator = orMatch.length ? await prisma.creator.findFirst({ where: { OR: orMatch }, select: { id: true } }) : null;
         if (creator) {
-          await prisma.creator.update({
-            where: { id: creator.id },
-            data: {
-              kloutScore: Math.round(s.total),
-              kloutScoreTier: s?.tier?.name ?? null,
-              kloutScorePillars: (s?.pillars ?? undefined) as any,
-              kloutScoreComputedAt: new Date(),
-            },
-          });
+          // recompute the creator's COMBINED score across ALL their connected platforms
+          // (replaces the old single-platform last-writer-wins write). Best-effort.
+          recomputeCreatorKloutScore(creator.id).catch(() => {});
           // a registered creator owns this discovery profile → hide it from the directory
           await prisma.discoveryCreator.updateMany({
             where: { platform: mktPlatform as any, handle: metrics.handle, claimedByCreatorId: null },
