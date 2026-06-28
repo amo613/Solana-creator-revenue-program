@@ -291,9 +291,12 @@ export default function DividendsPage({
 
   // Filter rounds for tab. DEFAULTED rounds are funded in wSOL and claimable like FUNDED ones.
   const isClaimableStatus = (s: string) => s === "FUNDED" || s === "DEFAULTED";
+  // §5b: the claim window closes once claimEndAt passes (backend rejects late claims, dividends.ts:414).
+  // The DB status is never flipped to CLAIM_EXPIRED, so we derive expiry from claimEndAt to keep the UI honest.
+  const isExpired = (r: any) => !!r.claimEndAt && new Date(r.claimEndAt).getTime() <= Date.now();
   const filteredRounds = rounds.filter((r: any) => {
-    if (filterTab === "claimable") return isClaimableStatus(r.status) && !proofData[r.id]?.claimed;
-    if (filterTab === "claimed") return r.status === "CLAIM_EXPIRED" || proofData[r.id]?.claimed === true;
+    if (filterTab === "claimable") return isClaimableStatus(r.status) && !isExpired(r) && !proofData[r.id]?.claimed;
+    if (filterTab === "claimed") return r.status === "CLAIM_EXPIRED" || isExpired(r) || proofData[r.id]?.claimed === true;
     return true;
   });
 
@@ -489,12 +492,12 @@ export default function DividendsPage({
               }
             >
               {t.label}
-              {t.id === "claimable" && rounds.filter((r: any) => isClaimableStatus(r.status)).length > 0 && (
+              {t.id === "claimable" && rounds.filter((r: any) => isClaimableStatus(r.status) && !isExpired(r)).length > 0 && (
                 <span
                   className="ml-1.5 px-1 py-0.5 rounded text-[8px]"
                   style={{ background: filterTab === t.id ? "rgba(7,8,10,0.3)" : "rgba(210,255,58,0.15)", color: filterTab === t.id ? "#07080a" : "var(--lime)" }}
                 >
-                  {rounds.filter((r: any) => isClaimableStatus(r.status)).length}
+                  {rounds.filter((r: any) => isClaimableStatus(r.status) && !isExpired(r)).length}
                 </span>
               )}
             </button>
@@ -599,6 +602,9 @@ export default function DividendsPage({
                 {/* Investor claim section */}
                 {publicKey && !isCreator && isClaimableStatus(round.status) && (
                   <div className="px-5 py-3.5 border-t" style={{ borderColor: "var(--line-1)", background: "rgba(210,255,58,0.02)" }}>
+                    {round.status === "DEFAULTED" && (
+                      <p className="text-[11px] mb-2" style={{ color: "#fbbf24" }}>The creator didn&apos;t fund USDC this month — your dividend is paid in SOL instead of USDC.</p>
+                    )}
                     {!proofData[round.id] ? (
                       <button
                         onClick={() => loadProof(round.id)}
@@ -628,12 +634,12 @@ export default function DividendsPage({
                           </span>
                         ) : (
                           <button
-                            disabled={claiming === round.id}
+                            disabled={claiming === round.id || isExpired(round)}
                             onClick={() => handleClaim(round)}
                             className="px-4 py-2 rounded-lg text-xs font-bold transition-all disabled:opacity-40"
                             style={{ background: "var(--lime)", color: "#07080a" }}
                           >
-                            {claiming === round.id ? "Claiming…" : round.currency === "SOL" ? "Claim SOL" : "Claim USDC"}
+                            {isExpired(round) ? "Claim window closed" : claiming === round.id ? "Claiming…" : round.currency === "SOL" ? "Claim SOL" : "Claim USDC"}
                           </button>
                         )}
                       </div>

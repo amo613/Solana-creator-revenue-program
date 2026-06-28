@@ -54,48 +54,70 @@ export default function OnboardingStep4() {
   if (success) {
     return (
       <div style={{ background: "var(--bg-0)", minHeight: "100vh" }}>
-        <div style={{ maxWidth: 560, margin: "0 auto", padding: "40px 24px 80px" }}>
-          <div className="panel rounded-2xl" style={{ overflow: "hidden", borderColor: "rgba(61,220,151,0.2)" }}>
-            <div style={{ height: 2, background: "linear-gradient(90deg, var(--up), rgba(61,220,151,0.3), transparent)" }} />
-            <div style={{ padding: "48px 32px", textAlign: "center" }}>
-              {/* Glow circle */}
-              <div style={{ position: "relative", margin: "0 auto 24px", width: 80, height: 80 }}>
-                <div className="animate-ping" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: "rgba(61,220,151,0.15)" }} />
-                <div style={{ width: 80, height: 80, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(61,220,151,0.08)", border: "1px solid rgba(61,220,151,0.3)", boxShadow: "0 0 32px rgba(61,220,151,0.15)" }}>
-                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
-                    <path d="M5 13l4 4L19 7" stroke="var(--up)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        <div style={{ maxWidth: 520, margin: "0 auto", padding: "52px 20px 88px" }}>
+          <div className="panel rounded-2xl" style={{ overflow: "hidden", borderColor: "rgba(61,220,151,0.22)", boxShadow: "0 24px 64px -24px rgba(0,0,0,0.6)" }}>
+            <div style={{ height: 3, background: "linear-gradient(90deg, var(--up), rgba(61,220,151,0.35), transparent)" }} />
+            <div style={{ padding: "44px 32px 34px", textAlign: "center" }}>
+              {/* Glow check */}
+              <div style={{ position: "relative", margin: "0 auto 20px", width: 74, height: 74 }}>
+                <div className="animate-ping" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: "rgba(61,220,151,0.14)" }} />
+                <div style={{ position: "relative", width: 74, height: 74, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(61,220,151,0.08)", border: "1px solid rgba(61,220,151,0.32)", boxShadow: "0 0 36px rgba(61,220,151,0.18)" }}>
+                  <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 13l4 4L19 7" stroke="var(--up)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
               </div>
 
-              <h2 style={{ fontSize: 24, fontWeight: 800, color: "var(--up)", margin: "0 0 8px" }}>Registration Submitted!</h2>
-              <p style={{ fontSize: 14, color: "var(--ink-2)", marginBottom: 32, maxWidth: 380, marginLeft: "auto", marginRight: "auto", lineHeight: 1.6 }}>
-                Your creator profile is under review. Our admin team will verify your revenue proof and set your IPO price — usually within 24–48 hours.
+              {/* Status pill */}
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "5px 11px", borderRadius: 999, background: "rgba(61,220,151,0.07)", border: "1px solid rgba(61,220,151,0.2)", marginBottom: 16 }}>
+                <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--up)", boxShadow: "0 0 8px var(--up)" }} />
+                <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.13em", textTransform: "uppercase", color: "var(--up)", fontFamily: "var(--font-mono)" }}>Under review · ~24–48h</span>
+              </div>
+
+              <h2 style={{ fontSize: 25, fontWeight: 800, color: "var(--ink-0)", margin: "0 0 10px", letterSpacing: "-0.01em" }}>You&apos;re in review 🎉</h2>
+              <p style={{ fontSize: 14, color: "var(--ink-2)", margin: "0 auto 26px", maxWidth: 400, lineHeight: 1.6 }}>
+                Your creator profile is submitted. Our team verifies your revenue proof and sets your IPO price — usually within 24–48 hours.
               </p>
 
               {/* What happens next */}
-              <div style={{ background: "rgba(61,220,151,0.04)", border: "1px solid rgba(61,220,151,0.1)", borderRadius: 12, padding: "16px", marginBottom: 24, textAlign: "left" }}>
-                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.12em", color: "rgba(61,220,151,0.5)", fontFamily: "var(--font-mono)", marginBottom: 12 }}>What happens next</div>
+              <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid var(--line-2)", borderRadius: 14, padding: "18px", marginBottom: 14, textAlign: "left" }}>
+                <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.14em", color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginBottom: 15 }}>What happens next</div>
                 {[
-                  "Admin team verifies your revenue proof",
-                  "Valuation algorithm calculates your IPO price",
+                  "Our team verifies your revenue proof",
+                  "Our valuation model sets your IPO price",
                   "Your IPO goes live for investors",
-                  "Token launches on Raydium after IPO ends",
+                  "Trading goes live on Klout's built-in AMM after your IPO",
                 ].map((step, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: i < 3 ? 10 : 0 }}>
-                    <div style={{ width: 18, height: 18, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1, background: "rgba(61,220,151,0.1)", border: "1px solid rgba(61,220,151,0.25)", fontSize: 9, fontWeight: 800, color: "var(--up)", fontFamily: "var(--font-mono)" }}>
+                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: i < 3 ? 14 : 0 }}>
+                    <div style={{ width: 20, height: 20, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, background: "rgba(61,220,151,0.1)", border: "1px solid rgba(61,220,151,0.28)", fontSize: 10, fontWeight: 800, color: "var(--up)", fontFamily: "var(--font-mono)" }}>
                       {i + 1}
                     </div>
-                    <span style={{ fontSize: 13, color: "var(--ink-2)" }}>{step}</span>
+                    <span style={{ fontSize: 13, color: "var(--ink-1)", lineHeight: 1.5 }}>{step}</span>
                   </div>
                 ))}
               </div>
 
+              {/* You don't have to wait — brand deals are live now */}
+              <div style={{ display: "flex", gap: 12, alignItems: "flex-start", textAlign: "left", background: "linear-gradient(180deg, rgba(212,255,77,0.06), rgba(212,255,77,0.015))", border: "1px solid rgba(212,255,77,0.22)", borderRadius: 14, padding: "14px 16px", marginBottom: 22 }}>
+                <span style={{ fontSize: 17, lineHeight: 1.25 }}>💼</span>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-0)", marginBottom: 3 }}>You don&apos;t have to wait for your IPO.</div>
+                  <div style={{ fontSize: 12.5, color: "var(--ink-2)", lineHeight: 1.5 }}>You can already accept brand deals and apply to campaigns on the Marketplace — start earning today.</div>
+                </div>
+              </div>
+
+              {/* CTAs */}
+              <button
+                onClick={() => router.push("/marketplace")}
+                style={{ width: "100%", padding: "14px", borderRadius: 11, fontWeight: 800, fontSize: 14, border: "none", cursor: "pointer", background: "var(--up)", color: "#07080a", marginBottom: 10 }}
+              >
+                Explore the Marketplace →
+              </button>
               <button
                 onClick={() => router.push("/creators")}
-                style={{ width: "100%", padding: "14px", borderRadius: 10, fontWeight: 800, fontSize: 14, border: "none", cursor: "pointer", background: "var(--up)", color: "#07080a" }}
+                style={{ width: "100%", padding: "13px", borderRadius: 11, fontWeight: 700, fontSize: 13.5, cursor: "pointer", background: "transparent", color: "var(--ink-2)", border: "1px solid var(--line-2)" }}
               >
-                View All Creators →
+                View all creators →
               </button>
             </div>
           </div>

@@ -20,6 +20,13 @@ const nextConfig = {
         hostname: "*.r2.dev",
         pathname: "/**",
       },
+      // Live R2 public domain (R2_PUBLIC_URL = https://cdn.klout.online, backend/.env) —
+      // avatars + IG/TikTok mirrors are served here; *.r2.dev does NOT match this apex.
+      {
+        protocol: "https",
+        hostname: "cdn.klout.online",
+        pathname: "/**",
+      },
     ],
   },
   webpack: (config) => {

@@ -10,6 +10,7 @@ import {
   fmtUsdc, MktMe,
 } from "@/lib/marketplace";
 import { MPanel, MStatus, Bar, Addr, Icon, VerdictView, ReleaseHold } from "@/components/marketplace/ui";
+import { useAvatarUpload } from "@/lib/hooks";
 
 export default function MyDealsPage() {
   const [me, setMe] = React.useState<MktMe | null>(null);
@@ -18,6 +19,18 @@ export default function MyDealsPage() {
     getMktMe().then(setMe).catch((e) => setErr(e.message));
   }, []);
   React.useEffect(reload, [reload]);
+
+  // §7b: auto-refresh while any milestone is being verified (verifier runs async; job cadence ~5s).
+  // Self-clearing — the interval stops as soon as nothing is pending, and on unmount (no leak).
+  const hasPendingVerify = !!me?.deals?.some((d) => d.milestones?.some((m) => ["VERIFYING", "TRACKING"].includes(m.status)));
+  React.useEffect(() => {
+    if (!hasPendingVerify) return;
+    const id = setInterval(reload, 5000);
+    return () => clearInterval(id);
+  }, [hasPendingVerify, reload]);
+
+  // §6a/§13: change the creator's profile photo from the marketplace home (same uploadAvatar fn as creator/page).
+  const avatar = useAvatarUpload(() => { reload(); });
 
   if (err) {
     return (
@@ -38,8 +51,16 @@ export default function MyDealsPage() {
       <section style={{ borderBottom: "1px solid var(--line-1)" }}>
         <div style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 32px 22px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <div className="avatar" style={{ width: 56, height: 56, fontSize: 26 }}>
-              {me.creator.avatarUrl ? <img src={me.creator.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : me.creator.displayName[0]}
+            <div
+              className="avatar"
+              onClick={avatar.open}
+              title={avatar.state === "uploading" ? "Uploading…" : "Change profile photo"}
+              style={{ width: 56, height: 56, fontSize: 26, cursor: avatar.state === "uploading" ? "wait" : "pointer", position: "relative", overflow: "hidden" }}
+            >
+              {(avatar.preview || me.creator.avatarUrl)
+                ? <img src={avatar.preview || me.creator.avatarUrl || ""} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                : me.creator.displayName[0]}
+              <input ref={avatar.inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={avatar.onFileChange} style={{ display: "none" }} />
             </div>
             <div>
               <h1 style={{ fontSize: 30, fontWeight: 500, letterSpacing: "-0.03em", margin: 0 }}>{me.creator.displayName}</h1>

@@ -27,6 +27,18 @@ export default function CampaignPage() {
   }, [id]);
   React.useEffect(reload, [reload]);
 
+  // §7b: auto-refresh while a submission/milestone is being verified (async verifier, ~5s job cadence).
+  // Self-clearing — the interval stops once nothing is pending and on unmount (no leak).
+  const hasPendingVerify = !!(
+    c?.mySubmissions?.some((s) => s.status === "VERIFYING") ||
+    c?.deal?.milestones?.some((m) => ["VERIFYING", "TRACKING"].includes(m.status))
+  );
+  React.useEffect(() => {
+    if (!hasPendingVerify) return;
+    const intId = setInterval(reload, 5000);
+    return () => clearInterval(intId);
+  }, [hasPendingVerify, reload]);
+
   if (err) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{err}</div>;
   if (!c) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>loading…</div>;
 

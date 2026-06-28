@@ -7,7 +7,7 @@ import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { useCreator, useTradingStats, useCountdown } from "@/lib/hooks";
-import { useAuth } from "@/lib/hooks";
+import { usePrivy } from "@privy-io/react-auth";
 import { formatSOL, formatNumber, shortenAddress } from "@/lib/format";
 import StatusBadge from "@/components/StatusBadge";
 import { solscanTxUrl } from "@/lib/explorer";
@@ -58,7 +58,7 @@ export default function IpoParticipationPage({
   const wallet = useWallet();
   const { connected } = wallet;
   const { connection } = useConnection();
-  const { authenticated, login, loading: authLoading } = useAuth();
+  const { login: privyLogin } = usePrivy();
   const [amount, setAmount] = useState("");
   const [buying, setBuying] = useState(false);
   const [txError, setTxError] = useState<string | null>(null);
@@ -404,9 +404,18 @@ export default function IpoParticipationPage({
                   </p>
                 </div>
                 {!connected ? (
-                  <p className="text-xs font-semibold" style={{ color: "var(--ink-3)" }}>
-                    Connect your wallet to claim your refund.
-                  </p>
+                  <div>
+                    <p className="text-xs font-semibold mb-2" style={{ color: "var(--ink-3)" }}>
+                      Connect your wallet to claim your refund.
+                    </p>
+                    <button
+                      onClick={() => privyLogin()}
+                      className="px-4 py-2 rounded-lg text-xs font-bold transition-all"
+                      style={{ background: "var(--lime)", color: "#07080a" }}
+                    >
+                      Connect Wallet
+                    </button>
+                  </div>
                 ) : refundBalance <= 0 ? (
                   <p className="text-xs font-semibold" style={{ color: "var(--ink-3)" }}>
                     No refundable shares found for this wallet.
@@ -459,7 +468,14 @@ export default function IpoParticipationPage({
                 >
                   <span className="material-symbols-outlined text-xl" style={{ color: "var(--lime)" }}>account_balance_wallet</span>
                 </div>
-                <p className="text-sm" style={{ color: "var(--ink-2)" }}>Connect your wallet to participate</p>
+                <p className="text-sm mb-3" style={{ color: "var(--ink-2)" }}>Connect your wallet to participate</p>
+                <button
+                  onClick={() => privyLogin()}
+                  className="px-5 py-2.5 rounded-lg text-sm font-bold transition-all"
+                  style={{ background: "var(--lime)", color: "#07080a" }}
+                >
+                  Connect Wallet
+                </button>
               </div>
             ) : remainingShares === 0 ? (
               <div className="text-center py-10">

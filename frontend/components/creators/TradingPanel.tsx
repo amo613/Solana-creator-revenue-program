@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { usePrivy } from "@privy-io/react-auth";
 import { formatShares } from "@/lib/format";
 import { solscanTxUrl } from "@/lib/explorer";
 import type { Creator } from "@/lib/api";
@@ -137,6 +138,7 @@ export default function TradingPanel({
   price, solUsdPrice,
 }: TradingPanelProps) {
   const wallet = useWallet();
+  const { login: privyLogin } = usePrivy();
   const [side, setSide] = useState<"buy" | "sell">("buy");
 
   const isBuy = side === "buy";
@@ -278,12 +280,18 @@ export default function TradingPanel({
 
         {/* Not connected */}
         {!wallet.connected && (
-          <p
-            className="text-center text-[12px] py-6 font-mono"
-            style={{ color: "var(--ink-3)" }}
-          >
-            Connect wallet to trade
-          </p>
+          <div className="py-4 text-center">
+            <p className="text-[12px] mb-3 font-mono" style={{ color: "var(--ink-3)" }}>
+              Connect your wallet to trade
+            </p>
+            <button
+              onClick={() => privyLogin()}
+              className="w-full py-[14px] rounded font-semibold text-[14px] uppercase tracking-[0.05em] transition-all"
+              style={{ background: "var(--lime)", color: "var(--bg-0)" }}
+            >
+              Connect Wallet
+            </button>
+          </div>
         )}
 
         {/* ── IPO ── */}

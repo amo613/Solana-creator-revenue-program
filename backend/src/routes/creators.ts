@@ -781,7 +781,7 @@ export async function creatorRoutes(app: FastifyInstance) {
 
       const attempts = await redis.incr(`bioverify_att:${id}:${platform}`);
       if (attempts === 1) await redis.expire(`bioverify_att:${id}:${platform}`, 1800).catch(() => {});
-      if (attempts > 5) return reply.code(429).send({ error: "Too many attempts. Please wait for a new code (up to 30 minutes)." });
+      if (attempts > 5) return reply.code(429).send({ error: "Too many verification attempts. Please wait about 30 minutes before trying again — requesting a new code does not reset this limit." });
 
       const handle = codeData.handle;
       const hasCode = (bio: string | undefined) => (bio || "").toLowerCase().includes(codeData.code.toLowerCase());

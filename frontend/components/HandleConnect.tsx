@@ -4,7 +4,7 @@
 // Settings. Step 1: enter handle → "Connect" issues a one-time bio code (no scrape).
 // Step 2: creator pastes the code into their bio → "Verify" scrapes ONCE, confirms
 // the code is in the bio (ownership), and imports the stats. onConnected fires on success.
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import * as api from "@/lib/api";
 
 export default function HandleConnect({ creatorId, platform, accentColor, onConnected, outerStyle }: {
@@ -21,6 +21,10 @@ export default function HandleConnect({ creatorId, platform, accentColor, onConn
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const platformLabel = platform === "tiktok" ? "TikTok" : "Instagram";
+  // Hold the post-verify timer so we can cancel it on unmount (avoid calling onConnected
+  // — which sets parent state / navigates — after this component is gone).
+  const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (doneTimer.current) clearTimeout(doneTimer.current); }, []);
 
   async function requestCode() {
     if (!handle.trim() || busy) return;
@@ -37,7 +41,7 @@ export default function HandleConnect({ creatorId, platform, accentColor, onConn
       const r = await api.connectHandle(creatorId, platform, handle.trim());
       // show the "you can remove the code now" confirmation briefly, then flip the card.
       setDone(true);
-      setTimeout(() => onConnected({ subscribers: r.subscribers, engagementRate: r.engagementRate }), 1800);
+      doneTimer.current = setTimeout(() => onConnected({ subscribers: r.subscribers, engagementRate: r.engagementRate }), 1800);
     } catch (e: any) { setError(e.message || "Verification failed."); setBusy(false); }
   }
 

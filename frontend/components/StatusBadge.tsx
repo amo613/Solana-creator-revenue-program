@@ -14,6 +14,7 @@ const STATUS_MAP: Record<string, { label: string; className: string }> = {
   VERIFIED: { label: "Verified", className: "badge-blue" },
   FUNDED: { label: "Claimable", className: "badge-green" },
   CLAIM_EXPIRED: { label: "Expired", className: "badge-red" },
+  DEFAULTED: { label: "Paid in SOL", className: "badge-yellow" },
 };
 
 export default function StatusBadge({ status }: { status: string }) {

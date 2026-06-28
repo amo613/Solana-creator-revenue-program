@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { createHash } from "crypto";
 import axios from "axios";
 
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID || "";
@@ -64,7 +65,12 @@ export async function mirrorImageToR2(url: string, keyHint: string): Promise<str
     // the same object instead of piling up one file per lookup, so storage stays bounded to
     // the number of unique handles. (Add an R2 lifecycle rule on the "mirrored/" prefix for
     // full cleanup of handles that never list.)
-    const safe = keyHint.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 60);
+    let safe = keyHint.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 60);
+    // Guard: a non-Latin / emoji-only handle can sanitize down to just the prefix (or "")
+    // → distinct creators would collide on one object. Append a stable hash of the raw hint.
+    if (safe.replace(/[-_.]/g, "").length < 3) {
+      safe = `${safe || "img"}-${createHash("sha1").update(keyHint).digest("hex").slice(0, 12)}`;
+    }
     return await uploadToR2(`mirrored/${safe}.${ext}`, Buffer.from(res.data), ct);
   } catch {
     return null;

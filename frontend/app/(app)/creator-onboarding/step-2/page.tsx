@@ -166,8 +166,8 @@ function Step2Content() {
         const platforms = (creator.metrics ?? []).map((m: any) => m.platform);
         setYoutubeConnected(platforms.includes("YOUTUBE"));
         setXConnected(platforms.includes("TWITTER"));
-        setTiktokConnected(platforms.includes("TIKTOK") || !!creator.tiktokOpenId);
-        setIgConnected(platforms.includes("INSTAGRAM"));
+        setTiktokConnected(platforms.includes("TIKTOK") || !!creator.tiktokHandle);
+        setIgConnected(platforms.includes("INSTAGRAM") || !!creator.instagramHandle);
         const ytMetrics = (creator.metrics ?? []).find((m: any) => m.platform === "YOUTUBE");
         setYtRevenueCents(ytMetrics?.estimatedRevenueUsd != null ? Math.round(Number(ytMetrics.estimatedRevenueUsd) * 100) : 0);
         if (creator.declaredMonthlyRevenueCents) {

@@ -135,6 +135,7 @@ export interface Creator extends CreatorSummary {
   xHandle?: string | null;
   tiktokOpenId?: string | null;
   tiktokHandle?: string | null;
+  instagramHandle?: string | null;
   declaredMonthlyRevenueCents?: string | null;
   revenueProofUrls?: string[];
   ipoEndAt?: string | null;

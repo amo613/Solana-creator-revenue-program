@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp, useSolPrice } from "@/lib/hooks";
+import { useAuth, useCreatorMe, useAnnouncements, useMilestones, useCreatorEarnings, useCountUp, useSolPrice, useAvatarUpload } from "@/lib/hooks";
 import StatusBadge from "@/components/StatusBadge";
 import TrustBadges from "@/components/TrustBadges";
 import * as api from "@/lib/api";
@@ -71,6 +71,7 @@ export default function CreatorDashboardPage() {
   const { connected } = useWallet();
   const { authenticated, login, loading: authLoading } = useAuth();
   const { data: creator, loading: creatorLoading, error: creatorError, refetch } = useCreatorMe();
+  const avatar = useAvatarUpload(() => { refetch(); });
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [retentionTier, setRetentionTier] = useState<"none" | "high">("none");
@@ -261,22 +262,33 @@ export default function CreatorDashboardPage() {
         <div className="absolute inset-0 pointer-events-none"
           style={{ background: "radial-gradient(ellipse at top left, rgba(210,255,58,0.05) 0%, transparent 60%)" }} />
         <div className="relative z-10 flex items-center gap-4 mb-5">
-          <div className="w-14 h-14 rounded-full p-[2px] flex-shrink-0"
-            style={{ background: "linear-gradient(135deg, rgba(210,255,58,0.4), #d2ff3a)" }}>
-            <div className="w-full h-full rounded-full flex items-center justify-center text-xl font-black text-white" style={{ background: "var(--bg-1)" }}>
-              {creator.avatarUrl ? (
-                <Image
-                  src={creator.avatarUrl}
+          <button
+            type="button"
+            onClick={avatar.open}
+            title={avatar.state === "uploading" ? "Uploading…" : "Change profile photo"}
+            className="w-14 h-14 rounded-full p-[2px] flex-shrink-0 relative group"
+            style={{ background: "linear-gradient(135deg, rgba(210,255,58,0.4), #d2ff3a)", cursor: avatar.state === "uploading" ? "wait" : "pointer", border: "none" }}
+          >
+            <div className="w-full h-full rounded-full flex items-center justify-center text-xl font-black text-white overflow-hidden" style={{ background: "var(--bg-1)" }}>
+              {(avatar.preview || creator.avatarUrl) ? (
+                // eslint-disable-next-line @next/next/no-img-element -- supports the live data-URL preview + sidesteps next/image host config
+                <img
+                  src={avatar.preview || creator.avatarUrl || ""}
                   alt={creator.displayName}
-                  width={56} height={56}
                   className="w-full h-full rounded-full object-cover"
-                  unoptimized
                 />
               ) : (
                 (creator.handle ?? "?")[0]?.toUpperCase()
               )}
             </div>
-          </div>
+            <span
+              className="absolute inset-0 rounded-full flex items-center justify-center text-[9px] font-bold text-white opacity-0 group-hover:opacity-100 transition-opacity"
+              style={{ background: "rgba(0,0,0,0.55)" }}
+            >
+              {avatar.state === "uploading" ? "…" : "Change"}
+            </span>
+            <input ref={avatar.inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={avatar.onFileChange} style={{ display: "none" }} />
+          </button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-0.5">
               <span className="font-bold text-white text-base">{creator.displayName}</span>

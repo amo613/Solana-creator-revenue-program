@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
+import { usePrivy } from "@privy-io/react-auth";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { shortenAddress } from "@/lib/format";
 import { getCreatorsByMints, getBadges, getPublicProfile, getMyReferral, type CreatorByMint, type PublicProfileTrade, type ReferralDashboard } from "@/lib/api";
@@ -207,6 +208,7 @@ function UpdatedAgo({ since }: { since: number | null }) {
 
 export default function PortfolioPage() {
   const { publicKey, connected } = useWallet();
+  const { login: privyLogin } = usePrivy();
   const { connection } = useConnection();
   const [holdings, setHoldings] = useState<TokenHolding[]>([]);
   const [loading, setLoading] = useState(false);
@@ -413,6 +415,13 @@ export default function PortfolioPage() {
           </div>
           <h1 className="text-2xl font-black text-white mb-2">My Portfolio</h1>
           <p className="text-sm mb-6" style={{ color: "var(--ink-2)" }}>Connect your wallet to view your holdings &amp; badges</p>
+          <button
+            onClick={() => privyLogin()}
+            className="px-6 py-3 rounded-xl text-sm font-bold transition-all"
+            style={{ background: "var(--lime)", color: "#07080a" }}
+          >
+            Connect Wallet
+          </button>
         </div>
       </div>
     );

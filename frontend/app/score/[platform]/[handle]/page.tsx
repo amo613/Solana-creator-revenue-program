@@ -11,8 +11,8 @@ interface Props {
   params: Promise<{ platform: string; handle: string }>;
 }
 
-function normPlatform(p: string): "youtube" | "x" | "tiktok" {
-  return p === "x" ? "x" : p === "tiktok" ? "tiktok" : "youtube";
+function normPlatform(p: string): "youtube" | "x" | "tiktok" | "instagram" {
+  return p === "x" ? "x" : p === "tiktok" ? "tiktok" : p === "instagram" ? "instagram" : "youtube";
 }
 
 // Wrapped in React cache(): generateMetadata and the page component both need the

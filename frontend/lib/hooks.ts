@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, type ChangeEvent } from "react";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import * as api from "./api";
@@ -1404,4 +1404,35 @@ export function useNotificationSettings() {
   }, []);
 
   return { contact, loading, error, refetch, updateEmail, updatePref };
+}
+
+// Shared click-to-change creator avatar (used by creator/page identity card AND
+// marketplace/my-deals — "Beide haben die gleiche Funktion"). Mirrors the brand
+// useLogoUpload pattern; api.uploadAvatar both uploads to R2 and persists avatarUrl.
+export function useAvatarUpload(onUploaded?: (url: string) => void) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [state, setState] = useState<"idle" | "uploading" | "done" | "error">("idle");
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function onFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { setError("JPG, PNG or WebP only."); setState("error"); return; }
+    if (file.size > 10 * 1024 * 1024) { setError("Image must be under 10 MB."); setState("error"); return; }
+    setError(""); setState("uploading");
+    const reader = new FileReader();
+    reader.onload = (ev) => setPreview(ev.target?.result as string);
+    reader.readAsDataURL(file);
+    try {
+      const { avatarUrl } = await api.uploadAvatar(file);
+      setState("done");
+      onUploaded?.(avatarUrl);
+    } catch (ex: any) {
+      setPreview(null); setState("error"); setError(ex?.message || "Upload failed.");
+    }
+  }
+
+  return { preview, state, error, inputRef, onFileChange, open: () => state !== "uploading" && inputRef.current?.click() };
 }

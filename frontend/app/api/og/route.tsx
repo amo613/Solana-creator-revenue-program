@@ -246,7 +246,7 @@ export async function GET(req: NextRequest) {
           }}
         >
           <span style={{ fontSize: 16, color: "rgba(255,255,255,0.25)" }}>
-            Check your creator value → klout.com
+            Check your creator value → klout.online
           </span>
           <span style={{ fontSize: 14, color: "rgba(255,255,255,0.15)", fontFamily: "monospace" }}>
             The stock market for creators · Built on Solana
