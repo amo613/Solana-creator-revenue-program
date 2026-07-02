@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useCreatorMe } from "@/lib/hooks";
+import { useAgencyMe } from "@/lib/useAgencyMe";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 
@@ -29,6 +30,7 @@ export default function BottomNav() {
     const router = useRouter();
     const { publicKey } = useWallet();
     const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
+    const { data: agencyMe, loading: agencyLoading } = useAgencyMe();
     const [moreOpen, setMoreOpen] = useState(false);
 
     // Marketplace pages get the marketplace tabs; everything else the exchange tabs.
@@ -58,6 +60,10 @@ export default function BottomNav() {
             // Marketplace overflow: the desktop MARKET_LINKS not in the primary 4 + switch back.
             base.push({ href: "/marketplace/brands", label: "Brands", icon: "storefront" });
             base.push({ href: "/marketplace/leaderboard", label: "Leaderboard", icon: "emoji_events" });
+            // L5: Agency tab visible ONLY when logged in as an agency.
+            if (!agencyLoading && agencyMe) {
+                base.push({ href: "/marketplace/agency", label: "Agency", icon: "supervisor_account" });
+            }
             base.push({ href: "/creators", label: "Exchange", icon: "swap_horiz" });
         } else {
             base.push({ href: "/bundles", label: "Bundles", icon: "inventory_2" });
@@ -79,7 +85,7 @@ export default function BottomNav() {
         }
 
         return base;
-    }, [inMarketplace, publicKey, creatorMe, creatorLoading, handleContinueOnboarding]);
+    }, [inMarketplace, publicKey, creatorMe, creatorLoading, agencyMe, agencyLoading, handleContinueOnboarding]);
 
     const isMoreActive = moreLinks.some(
         (l) => l.href && (pathname === l.href || pathname?.startsWith(l.href + "/"))

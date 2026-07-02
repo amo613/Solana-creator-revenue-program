@@ -4,7 +4,7 @@ use anchor_spl::token::{self, Token, TokenAccount, Transfer};
 use crate::constants::*;
 use crate::errors::EscrowError;
 use crate::events::DisputeResolvedEvent;
-use crate::state::{Campaign, Deal, EscrowConfig, MilestoneRelease};
+use crate::state::{Campaign, Deal, DealAgency, EscrowConfig, MilestoneRelease};
 
 #[derive(Accounts)]
 #[instruction(milestone_index: u8)]
@@ -75,6 +75,16 @@ pub struct ResolveDispute<'info> {
     )]
     pub brand_usdc: Box<Account<'info, TokenAccount>>,
 
+    /// CHECK: canonical agency-sidecar PDA ["deal_agency", deal]. REQUIRED so a caller can't
+    /// omit an existing sidecar to skip the commission on the creator share. May be
+    /// uninitialized (legacy deal) — handler treats uninitialized as "no agency".
+    #[account(seeds = [DEAL_AGENCY_SEED, deal.key().as_ref()], bump)]
+    pub deal_agency: UncheckedAccount<'info>,
+
+    /// OPTIONAL agency USDC destination — required iff the sidecar is initialized.
+    #[account(mut)]
+    pub agency_usdc: Option<Box<Account<'info, TokenAccount>>>,
+
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
@@ -103,6 +113,31 @@ pub fn handler(
         .checked_sub(to_creator)
         .ok_or(EscrowError::MathOverflow)?;
 
+    // Agency cut comes out of the CREATOR share only (the brand leg is untouched). The sidecar
+    // PDA is REQUIRED, so the caller can't omit an existing sidecar to skip the cut: an
+    // INITIALIZED sidecar ⇒ mandatory split of to_creator; uninitialized ⇒ legacy.
+    let deal_key = ctx.accounts.deal.key();
+    let agency_cut: u64 = {
+        let acc = &ctx.accounts.deal_agency;
+        let initialized = acc.owner == &crate::ID && !acc.data_is_empty();
+        if initialized {
+            let data = acc.try_borrow_data()?;
+            let sidecar = DealAgency::try_deserialize(&mut &data[..])?;
+            require!(sidecar.deal == deal_key, EscrowError::Unauthorized);
+            let agency_usdc = ctx.accounts.agency_usdc.as_ref().ok_or(EscrowError::OwnerMismatch)?;
+            require!(agency_usdc.owner == sidecar.agency, EscrowError::OwnerMismatch);
+            require!(agency_usdc.mint == ctx.accounts.escrow_config.usdc_mint, EscrowError::MintMismatch);
+            require!((sidecar.commission_bps as u64) <= BPS_DENOMINATOR, EscrowError::InvalidSplit);
+            (to_creator as u128)
+                .checked_mul(sidecar.commission_bps as u128).ok_or(EscrowError::MathOverflow)?
+                .checked_div(BPS_DENOMINATOR as u128).ok_or(EscrowError::MathOverflow)? as u64
+        } else {
+            require!(ctx.accounts.agency_usdc.is_none(), EscrowError::OwnerMismatch);
+            0
+        }
+    };
+    let creator_net = to_creator.checked_sub(agency_cut).ok_or(EscrowError::MathOverflow)?;
+
     let campaign = &ctx.accounts.campaign;
     let brand_key = campaign.brand;
     let index_bytes = campaign.index.to_le_bytes();
@@ -113,7 +148,21 @@ pub fn handler(
         &[campaign.bump],
     ];
 
-    if to_creator > 0 {
+    if agency_cut > 0 {
+        token::transfer(
+            CpiContext::new(
+                ctx.accounts.token_program.to_account_info(),
+                Transfer {
+                    from: ctx.accounts.campaign_vault.to_account_info(),
+                    to: ctx.accounts.agency_usdc.as_ref().unwrap().to_account_info(),
+                    authority: ctx.accounts.campaign.to_account_info(),
+                },
+            )
+            .with_signer(&[seeds]),
+            agency_cut,
+        )?;
+    }
+    if creator_net > 0 {
         token::transfer(
             CpiContext::new(
                 ctx.accounts.token_program.to_account_info(),
@@ -124,7 +173,7 @@ pub fn handler(
                 },
             )
             .with_signer(&[seeds]),
-            to_creator,
+            creator_net,
         )?;
     }
     if to_brand > 0 {

@@ -20,12 +20,16 @@ export default function CampaignPage() {
   const [events, setEvents] = React.useState<MktEscrowEvent[]>([]);
   const [err, setErr] = React.useState<string | null>(null);
 
-  const reload = React.useCallback(() => {
+  const reload = React.useCallback(async () => {
     if (!id) return;
-    getMktCampaign(id).then(setC).catch((e) => setErr(e.message));
-    getMktCampaignEvents(id).then(setEvents).catch(() => {});
+    try {
+      const [camp] = await Promise.all([getMktCampaign(id), getMktCampaignEvents(id).then(setEvents).catch(() => {})]);
+      setC(camp); setErr(null); // clear any stale poll error on success
+    } catch (e: any) {
+      setErr(e.message);
+    }
   }, [id]);
-  React.useEffect(reload, [reload]);
+  React.useEffect(() => { reload(); }, [reload]);
 
   // §7b: auto-refresh while a submission/milestone is being verified (async verifier, ~5s job cadence).
   // Self-clearing — the interval stops once nothing is pending and on unmount (no leak).
@@ -35,11 +39,16 @@ export default function CampaignPage() {
   );
   React.useEffect(() => {
     if (!hasPendingVerify) return;
-    const intId = setInterval(reload, 5000);
-    return () => clearInterval(intId);
+    let active = true;
+    let t: ReturnType<typeof setTimeout>;
+    const tick = async () => { await reload(); if (active) t = setTimeout(tick, 5000); }; // no overlap: schedule next only after this finishes
+    t = setTimeout(tick, 5000);
+    return () => { active = false; clearTimeout(t); };
   }, [hasPendingVerify, reload]);
 
-  if (err) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{err}</div>;
+  // Only blank the whole page on error during the INITIAL load — a transient poll failure
+  // after data is shown must not flip a populated page into the error state.
+  if (err && !c) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{err}</div>;
   if (!c) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>loading…</div>;
 
   const isQuest = c.mode === "QUEST";

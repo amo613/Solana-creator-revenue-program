@@ -120,6 +120,11 @@ export async function indexEscrowTransaction(signature: string): Promise<number>
             data: { status: "CLAIMED" },
           });
         }
+        // Phase C double-leaf: the claimant may instead be an AGENCY claiming its aggregated cut.
+        await prisma.questAgencyClaim.updateMany({
+          where: { campaignId: campaign.id, agencyWallet: claimant, claimed: false },
+          data: { claimed: true, claimTx: signature },
+        }).catch((err) => logger.error({ err, campaignId: campaign.id, claimant, signature }, "[EscrowIndexer] agency quest-claim sync failed"));
       }
     }
 

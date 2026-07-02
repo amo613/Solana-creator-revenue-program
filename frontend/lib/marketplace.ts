@@ -162,7 +162,7 @@ export const getMktMyBrand = () => fetchAPI<MktBrand & { campaigns: MktCampaign[
 const post = <T,>(path: string, body?: unknown) =>
   fetchAPI<T>(path, { method: "POST", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 
-export const upsertMktBrand = (b: { name: string; logoUrl?: string; bio?: string; category?: string; socials?: Record<string, string> }) =>
+export const upsertMktBrand = (b: { name: string; logoUrl?: string; bio?: string; category?: string; socials?: Record<string, string>; notificationEmail?: string }) =>
   post<MktBrand>("/api/marketplace/brands", b);
 
 // Brand logo: presigned direct-to-R2 upload (mirrors the creators' avatar flow).

@@ -80,3 +80,11 @@ pub struct PausedSetEvent {
     pub paused: bool,
     pub timestamp: i64,
 }
+
+#[event]
+pub struct DealAgencySetEvent {
+    pub deal: Pubkey,
+    pub agency: Pubkey,
+    pub commission_bps: u16,
+    pub timestamp: i64,
+}

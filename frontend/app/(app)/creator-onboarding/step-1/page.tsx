@@ -101,8 +101,11 @@ export default function OnboardingStep1() {
     if (!agreedToTerms) { setError("Please accept the Terms of Service and Privacy Policy to continue"); return; }
     setSaving(true); setError("");
     try {
-      const creator = await api.initCreator({ handle, displayName, category, notificationEmail });
-      localStorage.setItem("onboarding", JSON.stringify({ handle, displayName, creatorId: creator.id }));
+      // Carry an agency invite-link token (set by /agency/invite/[token]) through init (§F1.5).
+      let agencyInviteToken: string | undefined;
+      try { agencyInviteToken = JSON.parse(localStorage.getItem("onboarding") || "{}")?.agencyInviteToken || undefined; } catch { /* ignore */ }
+      const creator = await api.initCreator({ handle, displayName, category, notificationEmail, agencyInviteToken });
+      localStorage.setItem("onboarding", JSON.stringify({ handle, displayName, creatorId: creator.id, ...(agencyInviteToken ? { agencyInviteToken } : {}) }));
       router.push("/creator-onboarding/step-2");
     } catch (err: any) {
       setError(err.message || String(err));

@@ -8,6 +8,7 @@ import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { usePrivy } from "@privy-io/react-auth";
 import {
   getMktMyBrand, upsertMktBrand, uploadBrandLogo, createMktCampaign, fundInit, fundConfirm,
   createMktBundle, bundleFundInit, bundleFundConfirm,
@@ -66,12 +67,21 @@ function useLogoUpload(onUploaded?: (url: string) => void) {
 }
 
 function BrandOnboard({ onCreated }: { onCreated: () => void }) {
+  const { user: privyUser } = usePrivy();
   const [name, setName] = React.useState("");
   const [category, setCategory] = React.useState("");
   const [bio, setBio] = React.useState("");
+  const [notificationEmail, setNotificationEmail] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
   const logo = useLogoUpload();
+  // Email autofill — mirror of the creator/agency onboarding (Privy email or Google email).
+  const prefilled = React.useRef(false);
+  React.useEffect(() => {
+    if (prefilled.current) return;
+    const e = privyUser?.email?.address ?? privyUser?.google?.email ?? null;
+    if (e && !notificationEmail) { setNotificationEmail(e); prefilled.current = true; }
+  }, [privyUser, notificationEmail]);
   return (
     <div style={{ maxWidth: 520, margin: "60px auto", padding: "0 32px" }}>
       <MPanel title="Create Your Brand Profile">
@@ -101,12 +111,14 @@ function BrandOnboard({ onCreated }: { onCreated: () => void }) {
             style={{ width: "100%", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "10px 12px", color: "var(--ink-0)", fontSize: 13.5, outline: "none" }} />
           <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={3} placeholder="Short bio shown on your brand profile…"
             style={{ width: "100%", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "10px 12px", color: "var(--ink-0)", fontSize: 13.5, outline: "none", resize: "vertical" }} />
+          <input type="email" value={notificationEmail} onChange={(e) => setNotificationEmail(e.target.value)} placeholder="Notification email (deals, cooperation requests)"
+            style={{ width: "100%", background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 6, padding: "10px 12px", color: "var(--ink-0)", fontSize: 13.5, outline: "none" }} />
           {/* submit locked while the logo upload is in flight — leaving mid-upload
               would lose the image (creator-onboarding avatar bug, §20.6) */}
           <button disabled={busy || !name.trim() || logo.state === "uploading"} className="btn btn-primary" style={{ justifyContent: "center" }}
             onClick={async () => {
               setBusy(true);
-              try { await upsertMktBrand({ name: name.trim(), category: category.trim() || undefined, bio: bio.trim() || undefined, logoUrl: logo.logoUrl ?? undefined }); onCreated(); }
+              try { await upsertMktBrand({ name: name.trim(), category: category.trim() || undefined, bio: bio.trim() || undefined, logoUrl: logo.logoUrl ?? undefined, notificationEmail: notificationEmail.trim() || undefined }); onCreated(); }
               catch (e: any) { setErr(e.message); } finally { setBusy(false); }
             }}>{busy ? "Creating…" : logo.state === "uploading" ? "Logo uploading…" : "Create brand profile"}</button>
           {err && <div style={{ fontSize: 11.5, color: "var(--down)", fontFamily: "var(--font-mono)" }}>{err}</div>}

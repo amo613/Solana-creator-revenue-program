@@ -6,6 +6,7 @@ pub const DEAL_SEED: &[u8] = b"deal";
 pub const MILESTONE_RELEASE_SEED: &[u8] = b"ms_rel";
 pub const QUEST_SEED: &[u8] = b"quest";
 pub const QUEST_CLAIM_SEED: &[u8] = b"quest_claim";
+pub const DEAL_AGENCY_SEED: &[u8] = b"deal_agency";
 
 // ── Business constants (MARKETPLACE-ESCROW.md) ──────────────────────────────
 /// Maximum milestones per deal. Fixed array on the Deal account (no realloc).

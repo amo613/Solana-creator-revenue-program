@@ -6,6 +6,7 @@ import React from "react";
 import Link from "next/link";
 import { getMktCampaigns, getMktStats, fmtUsdc, MktCampaign, MktStats } from "@/lib/marketplace";
 import { CampaignCard, Segmented, Icon } from "@/components/marketplace/ui";
+import { useAgencyMe } from "@/lib/useAgencyMe";
 
 export default function MarketPage() {
   const [mode, setMode] = React.useState<"All" | "DEAL" | "QUEST">("All");
@@ -14,6 +15,7 @@ export default function MarketPage() {
   const [campaigns, setCampaigns] = React.useState<MktCampaign[]>([]);
   const [stats, setStats] = React.useState<MktStats | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const { data: agencyMe, loading: agencyLoading } = useAgencyMe();   // hide the agency CTA for already-registered agencies
 
   React.useEffect(() => {
     Promise.all([getMktCampaigns({ sort }), getMktStats()])
@@ -45,6 +47,14 @@ export default function MarketPage() {
             <Link href="/marketplace/my-deals" className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }}><Icon.handshake /> Find work as a creator</Link>
             <Link href="/marketplace/studio" className="btn btn-ghost" style={{ padding: "11px 18px", fontSize: 14 }}><Icon.plus /> Launch a campaign as a brand</Link>
           </div>
+
+          {/* Agency entry — dezente Zeile, nur für Nicht-Agenturen (registrierte Agenturen nutzen den role-gated Agency-Tab). */}
+          {!agencyLoading && !agencyMe && (
+            <div style={{ marginTop: 14, fontSize: 13, color: "var(--ink-3)" }}>
+              Are you an agency?{" "}
+              <Link href="/agency-onboarding" style={{ color: "var(--lime)", fontWeight: 600 }}>Register here →</Link>
+            </div>
+          )}
 
           {/* stats strip */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, max-content)", gap: 0, marginTop: 26, background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: 8, width: "fit-content", overflowX: "auto", maxWidth: "100%" }}>

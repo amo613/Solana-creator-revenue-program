@@ -934,6 +934,46 @@
           "writable": true
         },
         {
+          "name": "deal_agency",
+          "docs": [
+            "caller can NEVER omit an existing sidecar to skip the commission. May be uninitialized",
+            "(a legacy deal with no agency) — the handler treats an uninitialized account as \"no",
+            "agency\" and an INITIALIZED one as a mandatory split."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108,
+                  95,
+                  97,
+                  103,
+                  101,
+                  110,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "deal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "agency_usdc",
+          "docs": [
+            "OPTIONAL agency USDC destination — required iff the sidecar is initialized (checked in handler)."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         },
@@ -1086,6 +1126,45 @@
           "writable": true
         },
         {
+          "name": "deal_agency",
+          "docs": [
+            "omit an existing sidecar to skip the commission on the creator share. May be",
+            "uninitialized (legacy deal) — handler treats uninitialized as \"no agency\"."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108,
+                  95,
+                  97,
+                  103,
+                  101,
+                  110,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "deal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "agency_usdc",
+          "docs": [
+            "OPTIONAL agency USDC destination — required iff the sidecar is initialized."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         },
@@ -1101,6 +1180,122 @@
         },
         {
           "name": "split_bps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "set_deal_agency",
+      "docs": [
+        "Pins the agency + commission for an already-opened Deal (sidecar PDA).",
+        "Admin-signed, one-shot, immutable — only for represented creators."
+      ],
+      "discriminator": [
+        152,
+        121,
+        115,
+        139,
+        139,
+        108,
+        144,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "escrow_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "deal",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "deal.campaign",
+                "account": "Deal"
+              },
+              {
+                "kind": "account",
+                "path": "deal.creator",
+                "account": "Deal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "agency"
+        },
+        {
+          "name": "deal_agency",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  97,
+                  108,
+                  95,
+                  97,
+                  103,
+                  101,
+                  110,
+                  99,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "deal"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "commission_bps",
           "type": "u16"
         }
       ]
@@ -1338,6 +1533,19 @@
       ]
     },
     {
+      "name": "DealAgency",
+      "discriminator": [
+        71,
+        53,
+        253,
+        97,
+        149,
+        227,
+        52,
+        157
+      ]
+    },
+    {
       "name": "EscrowConfig",
       "discriminator": [
         138,
@@ -1402,6 +1610,19 @@
         39,
         50,
         153
+      ]
+    },
+    {
+      "name": "DealAgencySetEvent",
+      "discriminator": [
+        1,
+        255,
+        198,
+        42,
+        212,
+        214,
+        138,
+        33
       ]
     },
     {
@@ -1644,6 +1865,11 @@
       "code": 6026,
       "name": "MintMismatch",
       "msg": "Mint mismatch — only the configured USDC mint is accepted"
+    },
+    {
+      "code": 6027,
+      "name": "PayoutsAlreadyStarted",
+      "msg": "Cannot pin an agency after a milestone has already been paid out"
     }
   ],
   "types": [
@@ -1836,6 +2062,60 @@
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DealAgency",
+      "docs": [
+        "Agency commission sidecar. PDA [\"deal_agency\", deal]. OPTIONAL per deal:",
+        "created by set_deal_agency ONLY when the creator is represented by an agency.",
+        "Immutable after creation (no setter). Kept OFF the Deal account on purpose so",
+        "the Deal layout is byte-identical → existing open deals need ZERO migration."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "deal",
+            "type": "pubkey"
+          },
+          {
+            "name": "agency",
+            "type": "pubkey"
+          },
+          {
+            "name": "commission_bps",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DealAgencySetEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "deal",
+            "type": "pubkey"
+          },
+          {
+            "name": "agency",
+            "type": "pubkey"
+          },
+          {
+            "name": "commission_bps",
+            "type": "u16"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
           }
         ]
       }

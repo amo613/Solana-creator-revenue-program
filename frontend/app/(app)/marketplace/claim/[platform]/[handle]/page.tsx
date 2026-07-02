@@ -39,7 +39,7 @@ export default function ClaimPage() {
             {err && <div style={{ fontSize: 12.5, color: "var(--down)", marginBottom: 14, padding: "9px 12px", background: "var(--down-soft)", borderRadius: 7 }}>{err}</div>}
             <div style={{ display: "flex", gap: 9 }}>
               <button onClick={claim} disabled={busy} className="btn btn-primary" style={{ padding: "11px 18px", fontSize: 14 }}>{busy ? "Checking…" : "Claim profile"}</button>
-              <button onClick={() => router.push("/profile")} className="btn" style={{ padding: "11px 18px", fontSize: 14 }}>Connect account</button>
+              <button onClick={() => router.push("/settings")} className="btn" style={{ padding: "11px 18px", fontSize: 14 }}>Connect account</button>
             </div>
           </>
         ) : (

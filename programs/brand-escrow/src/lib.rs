@@ -19,6 +19,7 @@ pub use instructions::release_milestone::*;
 pub use instructions::resolve_dispute::*;
 pub use instructions::set_paused::*;
 pub use instructions::set_quest_winners::*;
+pub use instructions::set_deal_agency::*;
 
 /// brand-escrow — Brand ↔ Creator campaign marketplace escrow (MARKETPLACE-ESCROW.md).
 ///
@@ -52,6 +53,12 @@ pub mod brand_escrow {
     /// Binds ONE creator + the milestone split to a Deal campaign (1:1 enforced).
     pub fn open_deal(ctx: Context<OpenDeal>, milestone_amounts: Vec<u64>) -> Result<()> {
         instructions::open_deal::handler(ctx, milestone_amounts)
+    }
+
+    /// Pins the agency + commission for an already-opened Deal (sidecar PDA).
+    /// Admin-signed, one-shot, immutable — only for represented creators.
+    pub fn set_deal_agency(ctx: Context<SetDealAgency>, commission_bps: u16) -> Result<()> {
+        instructions::set_deal_agency::handler(ctx, commission_bps)
     }
 
     /// Pays out one milestone (amount read from on-chain state) to the deal's

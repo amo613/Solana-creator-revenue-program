@@ -1419,11 +1419,13 @@ export function useAvatarUpload(onUploaded?: (url: string) => void) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { setError("JPG, PNG or WebP only."); setState("error"); return; }
-    if (file.size > 10 * 1024 * 1024) { setError("Image must be under 10 MB."); setState("error"); return; }
+    // Clear any stale preview from a prior selection on a FAILED selection (review fix).
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { setPreview(null); setError("JPG, PNG or WebP only."); setState("error"); return; }
+    if (file.size > 10 * 1024 * 1024) { setPreview(null); setError("Image must be under 10 MB."); setState("error"); return; }
     setError(""); setState("uploading");
     const reader = new FileReader();
     reader.onload = (ev) => setPreview(ev.target?.result as string);
+    reader.onerror = () => setPreview(null);
     reader.readAsDataURL(file);
     try {
       const { avatarUrl } = await api.uploadAvatar(file);

@@ -15,6 +15,7 @@ import { startBadgeJob } from "./jobs/badgeJob";
 import { startVestingRetryJob } from "./jobs/vestingRetryJob";
 import { startDividendDefaultJob } from "./jobs/dividendDefaultJob";
 import { startBundleRefreshJob } from "./jobs/bundleRefreshJob";
+import { startAgencyInviteJob } from "./jobs/agencyInviteJob";
 import { startSolPriceWs } from "./utils/solPrice";
 import "./jobs/metricsJob";
 import "./jobs/snapshotJob";
@@ -88,6 +89,7 @@ async function main() {
       startPreLaunchJob();
       startBadgeJob();
       startBundleRefreshJob();
+      startAgencyInviteJob();
       startVestingRetryJob().catch((err) => {
         app.log.error("Failed to start vesting retry job:", err);
       });

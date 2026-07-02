@@ -8,6 +8,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { usePrivy } from "@privy-io/react-auth";
 import { useAuth, useCreatorMe, usePortfolioValue } from "@/lib/hooks";
+import { useAgencyMe } from "@/lib/useAgencyMe";
 import SearchField from "@/components/SearchField";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
@@ -31,6 +32,7 @@ export default function TopNav() {
   const { ready: privyReady, authenticated: privyAuthed, login: privyLogin, logout: privyLogout } = usePrivy();
   const { logout: backendLogout } = useAuth();
   const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
+  const { data: agencyMe, loading: agencyLoading } = useAgencyMe();
   const { totalSol } = usePortfolioValue();
   const [balance, setBalance] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -99,8 +101,12 @@ export default function TopNav() {
     const w = publicKey?.toBase58();
     return w && ADMIN_WALLET && w === ADMIN_WALLET ? [{ href: "/admin", label: "Admin" }] : [];
   })();
+  // L5: the Agency tab is visible ONLY when logged in as an agency.
+  const agencyLink: NavItem[] = (!agencyLoading && agencyMe)
+    ? [{ href: "/marketplace/agency", label: "Agency" }]
+    : [];
   const allLinks: NavItem[] = inMarketplace
-    ? [...MARKET_LINKS, ...adminLink]   // ⇄ back-to-Exchange is the dedicated switch button
+    ? [...MARKET_LINKS, ...agencyLink, ...adminLink]   // ⇄ back-to-Exchange is the dedicated switch button
     : [...NAV_LINKS, ...extraLinks];
 
   function isActive(href?: string) {

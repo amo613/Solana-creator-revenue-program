@@ -492,12 +492,12 @@ export default function DividendsPage({
               }
             >
               {t.label}
-              {t.id === "claimable" && rounds.filter((r: any) => isClaimableStatus(r.status) && !isExpired(r)).length > 0 && (
+              {t.id === "claimable" && rounds.filter((r: any) => isClaimableStatus(r.status) && !isExpired(r) && !proofData[r.id]?.claimed).length > 0 && (
                 <span
                   className="ml-1.5 px-1 py-0.5 rounded text-[8px]"
                   style={{ background: filterTab === t.id ? "rgba(7,8,10,0.3)" : "rgba(210,255,58,0.15)", color: filterTab === t.id ? "#07080a" : "var(--lime)" }}
                 >
-                  {rounds.filter((r: any) => isClaimableStatus(r.status) && !isExpired(r)).length}
+                  {rounds.filter((r: any) => isClaimableStatus(r.status) && !isExpired(r) && !proofData[r.id]?.claimed).length}
                 </span>
               )}
             </button>

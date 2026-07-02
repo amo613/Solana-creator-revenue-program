@@ -215,6 +215,7 @@ export async function initCreator(data: {
   displayName: string;
   category?: string;
   notificationEmail?: string;
+  agencyInviteToken?: string;
 }) {
   return fetchAPI<Creator>("/api/creators/init", {
     method: "POST",

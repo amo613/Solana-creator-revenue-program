@@ -82,4 +82,7 @@ pub enum EscrowError {
 
     #[msg("Mint mismatch — only the configured USDC mint is accepted")]
     MintMismatch,
+
+    #[msg("Cannot pin an agency after a milestone has already been paid out")]
+    PayoutsAlreadyStarted,
 }

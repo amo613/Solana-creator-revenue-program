@@ -85,6 +85,15 @@ export function milestoneReleasePda(deal: PublicKey, index: number): PublicKey {
   return pda;
 }
 
+// Agency commission sidecar PDA ["deal_agency", deal] (AGENCY.md D-6a).
+export function dealAgencyPda(deal: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("deal_agency"), deal.toBuffer()],
+    BRAND_ESCROW_PROGRAM_ID
+  );
+  return pda;
+}
+
 export function questPda(campaign: PublicKey): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("quest"), campaign.toBuffer()],
@@ -248,6 +257,59 @@ export async function openDealOnChain(params: {
 }
 
 /**
+ * set_deal_agency — pins the agency + commission for an already-opened deal (AGENCY.md
+ * D-6b). Admin-signed, one-shot. Idempotent: existing sidecar PDA → alreadyDone. Call
+ * AFTER a successful openDealOnChain when the creator has an ACTIVE agency link.
+ */
+export async function setDealAgencyOnChain(params: {
+  campaignPda: string; creatorWallet: string; agencyWallet: string; commissionBps: number;
+}): Promise<EscrowSendResult> {
+  const admin = getAdminKeypair();
+  const program = getBrandEscrowProgram(getProvider());
+  const campaign = new PublicKey(params.campaignPda);
+  const creator = new PublicKey(params.creatorWallet);
+  const deal = dealPda(campaign, creator);
+  const sidecar = dealAgencyPda(deal);
+  if (await accountExists(sidecar)) {
+    // Verify the EXISTING sidecar actually matches what we'd pin (review fix): the PDA is
+    // one-shot/immutable, so a mismatch means a prior call wrote different terms — surface it
+    // loudly rather than silently reporting alreadyDone with the wrong agency/commission.
+    try {
+      const sc: any = await (program as any).account.dealAgency.fetch(sidecar);
+      const onAgency = new PublicKey(sc.agency).toBase58();
+      const onBps = Number(sc.commissionBps);
+      if (onAgency !== params.agencyWallet || onBps !== params.commissionBps) {
+        logger.error(
+          { deal: deal.toBase58(), onChain: { agency: onAgency, bps: onBps }, requested: { agency: params.agencyWallet, bps: params.commissionBps } },
+          "[Escrow] set_deal_agency sidecar MISMATCH — existing on-chain terms differ from requested"
+        );
+      }
+    } catch (e: any) {
+      logger.warn({ err: e?.message, deal: deal.toBase58() }, "[Escrow] could not read existing deal_agency sidecar");
+    }
+    return { sig: null, alreadyDone: true };
+  }
+  const ix: TransactionInstruction = await (program as any).methods
+    .setDealAgency(params.commissionBps)
+    .accountsPartial({
+      admin: admin.publicKey,
+      escrowConfig: escrowConfigPda(),
+      deal,
+      agency: new PublicKey(params.agencyWallet),
+      dealAgency: sidecar,
+      systemProgram: SystemProgram.programId,
+    })
+    .instruction();
+  const sig = await sendAndConfirmPolling(
+    connection,
+    new Transaction().add(ix),
+    [admin],
+    `escrow set_deal_agency ${deal.toBase58().slice(0, 8)}`
+  );
+  return { sig, alreadyDone: false };
+}
+
+/**
  * release_milestone — admin-signed; amount comes from on-chain deal state.
  * Packs an idempotent creator-ATA create into the same tx (program inits no ATAs).
  * Idempotent: existing milestone_release receipt PDA → alreadyDone (covers both
@@ -272,12 +334,20 @@ export async function releaseMilestoneOnChain(params: {
   }
 
   const creatorUsdc = usdcAta(creator);
-  const ataIx = createAssociatedTokenAccountIdempotentInstruction(
-    admin.publicKey,
-    creatorUsdc,
-    creator,
-    getUsdcMint()
-  );
+  const ataIxs: TransactionInstruction[] = [
+    createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, creatorUsdc, creator, getUsdcMint()),
+  ];
+  // Sidecar PDA is now a REQUIRED account (on-chain hardening): ALWAYS pass it so the program
+  // checks it and a caller can't bypass the commission by omitting it. agency_usdc is passed
+  // only when the sidecar is initialized; uninitialized PDA ⇒ program runs the legacy path.
+  const sidecar = dealAgencyPda(deal);
+  let agencyUsdc: PublicKey | null = null;
+  if (await accountExists(sidecar)) {
+    const sc: any = await (program as any).account.dealAgency.fetch(sidecar);
+    const agency = new PublicKey(sc.agency);
+    agencyUsdc = usdcAta(agency);
+    ataIxs.push(createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, agencyUsdc, agency, getUsdcMint()));
+  }
   const ix: TransactionInstruction = await (program as any).methods
     .releaseMilestone(params.milestoneIndex)
     .accountsPartial({
@@ -288,6 +358,8 @@ export async function releaseMilestoneOnChain(params: {
       milestoneRelease: receipt,
       campaignVault: campaignVaultAta(campaign),
       creatorUsdc,
+      dealAgency: sidecar, // ALWAYS the canonical PDA; agency_usdc null ⇒ legacy path
+      agencyUsdc,
       tokenProgram: TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     })
@@ -295,7 +367,7 @@ export async function releaseMilestoneOnChain(params: {
 
   const sig = await sendAndConfirmPolling(
     connection,
-    new Transaction().add(ataIx, ix),
+    new Transaction().add(...ataIxs, ix),
     [admin],
     `escrow release_milestone[${params.milestoneIndex}] ${campaign.toBase58().slice(0, 8)}`
   );
@@ -424,6 +496,20 @@ export async function resolveDisputeOnChain(params: {
   const creatorUsdc = usdcAta(creator);
   const brandUsdc = usdcAta(brand);
   const mint = getUsdcMint();
+  const ataIxs: TransactionInstruction[] = [
+    createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, creatorUsdc, creator, mint),
+    createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, brandUsdc, brand, mint),
+  ];
+  // Sidecar PDA is REQUIRED (on-chain hardening): ALWAYS pass it so an existing sidecar can't
+  // be omitted to skip the cut on the creator share. agency_usdc only when initialized.
+  const sidecar = dealAgencyPda(deal);
+  let agencyUsdc: PublicKey | null = null;
+  if (await accountExists(sidecar)) {
+    const sc: any = await (program as any).account.dealAgency.fetch(sidecar);
+    const agency = new PublicKey(sc.agency);
+    agencyUsdc = usdcAta(agency);
+    ataIxs.push(createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, agencyUsdc, agency, mint));
+  }
   const ix: TransactionInstruction = await (program as any).methods
     .resolveDispute(params.milestoneIndex, params.splitBps)
     .accountsPartial({
@@ -435,6 +521,8 @@ export async function resolveDisputeOnChain(params: {
       campaignVault: campaignVaultAta(campaign),
       creatorUsdc,
       brandUsdc,
+      dealAgency: sidecar, // ALWAYS the canonical PDA; agency_usdc null ⇒ legacy path
+      agencyUsdc,
       tokenProgram: TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     })
@@ -442,11 +530,7 @@ export async function resolveDisputeOnChain(params: {
 
   const sig = await sendAndConfirmPolling(
     connection,
-    new Transaction().add(
-      createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, creatorUsdc, creator, mint),
-      createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, brandUsdc, brand, mint),
-      ix
-    ),
+    new Transaction().add(...ataIxs, ix),
     [admin],
     `escrow resolve_dispute[${params.milestoneIndex}] ${campaign.toBase58().slice(0, 8)}`
   );

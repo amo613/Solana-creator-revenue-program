@@ -13,6 +13,7 @@ import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { sendVerifyMail, NotificationEvent } from "../services/resendMailerService";
 import { attachNotificationEmail } from "../services/notificationService";
 import { extractContactFromIdentityToken } from "../services/privyService";
+import { convertPendingAgencyInvitesForEmail } from "./agencies";
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
 const BACKEND_PUBLIC_URL =
@@ -43,6 +44,18 @@ const EVENT_VALUES = [
   "MARKET_MILESTONE_RELEASED",
   "MARKET_QUEST_CLAIMABLE",
   "MARKET_DISPUTE",
+  // Agency (roster manager) + Cooperation (AGENCY.md §E0)
+  "AGENCY_INVITE",
+  "AGENCY_INVITE_RECEIVED",
+  "AGENCY_INVITE_REMINDER",
+  "AGENCY_LINK_ACCEPTED",
+  "AGENCY_LINK_REVOKED",
+  "AGENCY_DEAL_OPENED",
+  "AGENCY_COMMISSION_ACCRUED",
+  "AGENCY_PAYOUT",
+  "COOPERATION_REQUEST",
+  "COOPERATION_ACCEPTED",
+  "COOPERATION_DECLINED",
 ] as const satisfies readonly NotificationEvent[];
 
 const CHANNEL_VALUES = ["email", "telegram", "inapp"] as const;
@@ -204,6 +217,13 @@ export async function notificationRoutes(app: FastifyInstance) {
         where: { id: contact.id },
         data: { emailVerified: true, emailVerifyToken: null },
       });
+      // Email now proven to belong to this wallet → convert any email-only agency invites for
+      // this address into PENDING roster links (fire-and-forget; never blocks the redirect).
+      if (contact.email) {
+        convertPendingAgencyInvitesForEmail(contact.walletAddress, contact.email).catch((err) =>
+          logger.warn({ err, wallet: contact.walletAddress }, "[Notifications] agency-invite conversion failed")
+        );
+      }
       return reply.redirect(`${FRONTEND_URL}/?email_verified=1`);
     }
   );

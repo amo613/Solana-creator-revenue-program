@@ -303,6 +303,42 @@ export async function sendBrandOutreachEmail(opts: {
     });
 }
 
+// Agency bulk-roster outreach (AGENCY.md §5.5.5). Sent to an off-platform creator
+// email the agency supplied. MUST carry the "not on their roster? unsubscribe + report"
+// line — the agency attested the roster, but the creator gets the final say.
+export async function sendAgencyOutreachEmail(opts: {
+    email: string;
+    agencyName: string;
+    commissionBps: number;
+    message?: string;
+    signupUrl: string;
+    reportUrl: string;
+}): Promise<void> {
+    const a = ACCENT_LIME;
+    const pct = (opts.commissionBps / 100).toFixed(opts.commissionBps % 100 === 0 ? 0 : 2);
+    const note = opts.message ? para(highlight(`“${opts.message}”`, a)) : "";
+    await sendMail({
+        from: { email: FROM_EMAIL, name: FROM_NAME },
+        to: [{ email: opts.email }],
+        subject: `${opts.agencyName} added you to their roster on Klout`,
+        headers: { "List-Unsubscribe": `<mailto:${FROM_EMAIL}?subject=unsubscribe>` },
+        html: emailShell({
+            preheader: `${opts.agencyName} wants to manage your brand deals (${pct}% commission).`,
+            accent: a,
+            badge: "AGENCY INVITE",
+            heading: `${opts.agencyName} invited you to their roster.`,
+            body:
+                para(`<strong style="color:${INK_0};">${opts.agencyName}</strong> added you to their roster on Klout and offers to manage your brand deals for a <strong style="color:${INK_0};">${pct}%</strong> commission.`) +
+                note +
+                para(`Sign up with <strong style="color:${INK_0};">this email address</strong> to review and accept — the invite lands in your dashboard automatically once you verify it, and nothing binds until you say yes. <strong>Not represented by ${opts.agencyName}?</strong> Ignore this email, unsubscribe below, or <a href="${opts.reportUrl}" style="color:${a.hex};">report it here</a>.`),
+            ctaText: "Sign up & review →",
+            ctaUrl: opts.signupUrl,
+            unsubscribeUrl: `mailto:${FROM_EMAIL}?subject=unsubscribe`,
+            footerNote: `An agency listed you as one of their creators. You are always in control — accepting is one tap, and you can decline or report at any time.`,
+        }),
+    });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Generic event mailer (NOTIFICATIONS-PRIVY-PLAN.md §4.2)
 // Used by notificationService.notify(). The 3 functions above stay untouched
@@ -342,7 +378,19 @@ export type NotificationEvent =
     | "MARKET_MILESTONE_HOLD"
     | "MARKET_MILESTONE_RELEASED"
     | "MARKET_QUEST_CLAIMABLE"
-    | "MARKET_DISPUTE";
+    | "MARKET_DISPUTE"
+    // Agency + Cooperation (AGENCY.md §7 / §E0)
+    | "AGENCY_INVITE"
+    | "AGENCY_INVITE_RECEIVED"
+    | "AGENCY_INVITE_REMINDER"
+    | "AGENCY_LINK_ACCEPTED"
+    | "AGENCY_LINK_REVOKED"
+    | "AGENCY_DEAL_OPENED"
+    | "AGENCY_COMMISSION_ACCRUED"
+    | "AGENCY_PAYOUT"
+    | "COOPERATION_REQUEST"
+    | "COOPERATION_ACCEPTED"
+    | "COOPERATION_DECLINED";
 
 // URL helpers — all centralised on FRONTEND_URL so renderers stay env-agnostic.
 const creatorDashboardUrl = () => `${FRONTEND_URL}/creator`;
@@ -423,7 +471,20 @@ function renderEvent(
         case "MARKET_MILESTONE_HOLD":
         case "MARKET_MILESTONE_RELEASED":
         case "MARKET_QUEST_CLAIMABLE":
-        case "MARKET_DISPUTE": {
+        case "MARKET_DISPUTE":
+        // ── Agency + Cooperation (AGENCY.md §7) — same payload-driven layout;
+        // every call site passes subject/badge/heading/body/ctaText/ctaUrl.
+        case "AGENCY_INVITE":
+        case "AGENCY_INVITE_RECEIVED":
+        case "AGENCY_INVITE_REMINDER":
+        case "AGENCY_LINK_ACCEPTED":
+        case "AGENCY_LINK_REVOKED":
+        case "AGENCY_DEAL_OPENED":
+        case "AGENCY_COMMISSION_ACCRUED":
+        case "AGENCY_PAYOUT":
+        case "COOPERATION_REQUEST":
+        case "COOPERATION_ACCEPTED":
+        case "COOPERATION_DECLINED": {
             const a = event === "MARKET_DISPUTE" ? ACCENT_GREEN : ACCENT_LIME;
             const subject = (p.subject as string) ?? "Klout Marketplace — Update";
             const bodyText = (p.body as string) ?? "";

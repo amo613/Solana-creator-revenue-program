@@ -295,6 +295,9 @@ export default function CreatorDashboardPage() {
               <StatusBadge status={creator.status} />
             </div>
             <span className="text-white/35 text-sm font-mono">@{creator.handle}</span>
+            {avatar.state === "error" && avatar.error && (
+              <div className="text-[11px] mt-0.5" style={{ color: "var(--down)" }}>{avatar.error}</div>
+            )}
             <div className="mt-1.5">
               <TrustBadges signals={creator} size="sm" max={4} />
             </div>

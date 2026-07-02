@@ -19,6 +19,7 @@ import { notify } from "../services/notificationService";
 import { buildMerkleTree } from "../services/merkleService";
 import {
   releaseMilestoneOnChain,
+  setDealAgencyOnChain,
   refundOnChain,
   setQuestWinnersOnChain,
   fetchCampaignOnChain,
@@ -40,13 +41,34 @@ const fmtUsdc = (v: bigint) => (Number(v) / 1e6).toLocaleString();
 async function processAutoReleases() {
   const due = await prisma.dealMilestone.findMany({
     where: { status: "APPROVED_PENDING_RELEASE", releaseEligibleAt: { lte: new Date() } },
-    include: { deal: { include: { creator: true, campaign: { include: { brand: true } } } } },
+    include: { deal: { include: { creator: true, agency: { select: { walletAddress: true } }, campaign: { include: { brand: true } } } } },
     take: 10,
   });
   for (const m of due) {
     const { deal } = m;
     const campaign = deal.campaign;
     if (!campaign.escrowCampaignPda) continue;
+
+    // Reconcile the agency sidecar (review fix): if the deal was snapshotted with an agency
+    // but set_deal_agency failed at open (transient RPC), the sidecar PDA is missing and the
+    // release would run the legacy 100%-to-creator path, silently shorting the agency.
+    // setDealAgencyOnChain is idempotent (alreadyDone if the PDA exists), so re-issue it here
+    // BEFORE the release. CRITICAL: if it can't be pinned, WITHHOLD the release (continue) and
+    // retry next tick — never pay out on the legacy path when the deal owes an agency a cut.
+    if (deal.agencyId && deal.agencyCommissionBps != null && deal.agency) {
+      try {
+        const r = await setDealAgencyOnChain({
+          campaignPda: campaign.escrowCampaignPda,
+          creatorWallet: deal.creator.walletAddress,
+          agencyWallet: deal.agency.walletAddress,
+          commissionBps: deal.agencyCommissionBps,
+        });
+        if (r.sig) await indexEscrowTransaction(r.sig).catch(() => 0);
+      } catch (e: any) {
+        logger.error({ err: e?.message, dealId: deal.id }, "[CampaignMonitor] set_deal_agency reconcile failed — WITHHOLDING release until pinned");
+        continue;
+      }
+    }
 
     // x402 C′ gate (§21.3): never release without the on-chain verification anchor.
     // verifyDealMilestone only writes verifyTx when the checked values passed, so a
@@ -198,6 +220,48 @@ async function processNoShowRefunds() {
 // stored proof → the new winner can claim IMMEDIATELY. No waiting for quest
 // end. Called on-qualify (verificationService) + every tick as a safety net.
 
+/**
+ * Phase C double-leaf allocation math (PURE — unit-tested). Splits each winner's
+ * per-win amount into a creator NET leaf + (when represented) the agency's cut, which
+ * is AGGREGATED per distinct agency wallet (one leaf/agency) to respect the on-chain
+ * per-(quest, claimant) replay guard. INVARIANT: Σcreator_net + Σagency_cut == perWinner
+ * × winnerCount — no USDC is created or lost, the cut just moves from creator to agency.
+ * Collisions (agency wallet == a winner wallet) skip the split (creator stays whole).
+ */
+export function computeQuestAllocations(params: {
+  winnerIds: string[];
+  walletById: Map<string, string>;
+  linkByCreator: Map<string, { commissionBps: number; agencyId: string; agency: { walletAddress: string } }>;
+  perWinner: bigint;
+}): {
+  creatorNet: Map<string, bigint>;
+  agencyAgg: Map<string, { agencyId: string; wallet: string; amount: bigint }>;
+  collisions: string[];
+} {
+  const { winnerIds, walletById, linkByCreator, perWinner } = params;
+  const winnerWallets = new Set(winnerIds.map((id) => walletById.get(id)!));
+  const creatorNet = new Map<string, bigint>();
+  const agencyAgg = new Map<string, { agencyId: string; wallet: string; amount: bigint }>();
+  const collisions: string[] = [];
+  for (const id of winnerIds) {
+    const link = linkByCreator.get(id);
+    let net = perWinner;
+    if (link && link.commissionBps > 0) {
+      const cut = (perWinner * BigInt(link.commissionBps)) / 10000n;
+      const aw = link.agency.walletAddress;
+      if (cut > 0n && !winnerWallets.has(aw)) {
+        net = perWinner - cut;
+        const cur = agencyAgg.get(aw);
+        agencyAgg.set(aw, { agencyId: link.agencyId, wallet: aw, amount: (cur?.amount ?? 0n) + cut });
+      } else if (cut > 0n) {
+        collisions.push(id); // agency wallet is also a winner here — keep funds whole, no split
+      }
+    }
+    creatorNet.set(id, net);
+  }
+  return { creatorNet, agencyAgg, collisions };
+}
+
 export async function rollQuestWinners(campaignId: string): Promise<void> {
   const c = await prisma.campaign.findUnique({
     where: { id: campaignId },
@@ -226,32 +290,81 @@ export async function rollQuestWinners(campaignId: string): Promise<void> {
   const walletById = new Map(winnerCreators.map((x) => [x.id, x.walletAddress]));
   const winnerIds = [...existingIds, ...newcomers.map((p) => p.creatorId)];
 
-  const allocations = winnerIds.map((id) => ({
-    wallet: new PublicKey(walletById.get(id)!),
-    amount: new BN(perWinner.toString()),
-  }));
+  // ── Agency double-leaf (Phase C / D-5): the agency cut comes OUT of the creator's
+  // share (no extra USDC), as a SEPARATE merkle leaf the agency claims with its own
+  // signature. Aggregate per-agency (one leaf per distinct agency) because the on-chain
+  // claim_quest replay-guard is per (quest, claimant) — several cuts → one combined leaf.
+  const activeLinks = await prisma.agencyCreator.findMany({
+    where: { creatorId: { in: winnerIds }, status: "ACTIVE" },
+    select: { creatorId: true, commissionBps: true, agencyId: true, agency: { select: { walletAddress: true } } },
+  });
+  const linkByCreator = new Map(activeLinks.map((l) => [l.creatorId, l]));
+  const { creatorNet, agencyAgg, collisions } = computeQuestAllocations({ winnerIds, walletById, linkByCreator, perWinner });
+  for (const id of collisions) {
+    logger.warn(`[CampaignMonitor] quest ${c.id}: agency wallet collides with a winner — skipping split for creator ${id}`);
+  }
+
+  const allocations = [
+    ...winnerIds.map((id) => ({ wallet: new PublicKey(walletById.get(id)!), amount: new BN(creatorNet.get(id)!.toString()) })),
+    ...[...agencyAgg.values()].map((a) => ({ wallet: new PublicKey(a.wallet), amount: new BN(a.amount.toString()) })),
+  ];
   const tree = buildMerkleTree(allocations);
   const windowBase = c.endAt && c.endAt.getTime() > Date.now() ? c.endAt.getTime() : Date.now();
   const windowEnd = Math.floor(windowBase / 1000) + CLAIM_WINDOW_DAYS * 86400;
 
   const res = await setQuestWinnersOnChain({
     campaignPda: c.escrowCampaignPda,
-    merkleRootHex: tree.root.toString("hex"),
+    // maxTotalClaim is unchanged: Σ(creator_net) + Σ(agency_cut) == perWinner × winnerCount.
     maxTotalClaim: perWinner * BigInt(winnerIds.length),
-    maxNumNodes: BigInt(winnerIds.length),
+    maxNumNodes: BigInt(allocations.length), // winners + distinct agencies
+    merkleRootHex: tree.root.toString("hex"),
     claimWindowEnd: windowEnd,
   });
   if (res.sig) await indexEscrowTransaction(res.sig).catch(() => 0);
 
-  // refresh proofs for ALL winners (the tree changed) + create rows for new ones
+  // refresh proofs for ALL winners (the tree changed) + create rows for new ones; store NET.
   for (const id of winnerIds) {
     const wallet = walletById.get(id)!;
     const proof = (tree.proofs.get(wallet) ?? []).map((p) => p.toString("hex"));
     await prisma.questWinner.upsert({
       where: { campaignId_creatorId: { campaignId: c.id, creatorId: id } },
-      create: { campaignId: c.id, creatorId: id, amountUsdc: perWinner, merkleProof: proof },
-      update: { merkleProof: proof },
+      create: { campaignId: c.id, creatorId: id, amountUsdc: creatorNet.get(id)!, merkleProof: proof },
+      update: { amountUsdc: creatorNet.get(id)!, merkleProof: proof },
     });
+  }
+  // agency leaves: one aggregated QuestAgencyClaim per distinct agency (with its proof).
+  // CRITICAL (review fix): the aggregated agency leaf GROWS as more of its roster creators
+  // win across incremental rolls, but the on-chain claim_quest replay-guard is per
+  // (quest, claimant) — once an agency claims an INTERIM leaf it can never claim the grown
+  // one, stranding the later cuts. So: (1) never overwrite an already-claimed leaf, and
+  // (2) only tell the agency to claim once the winner set is FINAL (quest full) — the
+  // claim-init route is likewise gated to a COMPLETING quest so the leaf can't grow after.
+  const isFull = winnerIds.length >= c.winnerCount;
+  for (const a of agencyAgg.values()) {
+    const existing = await prisma.questAgencyClaim.findUnique({
+      where: { campaignId_agencyId: { campaignId: c.id, agencyId: a.agencyId } },
+      select: { claimed: true },
+    });
+    if (existing?.claimed) continue; // frozen once claimed — must not re-aggregate
+    const proof = (tree.proofs.get(a.wallet) ?? []).map((p) => p.toString("hex"));
+    await prisma.questAgencyClaim.upsert({
+      where: { campaignId_agencyId: { campaignId: c.id, agencyId: a.agencyId } },
+      create: { campaignId: c.id, agencyId: a.agencyId, agencyWallet: a.wallet, amountUsdc: a.amount, merkleProof: proof },
+      update: { amountUsdc: a.amount, merkleProof: proof },
+    });
+    if (isFull) {
+      notify(a.wallet, "AGENCY_COMMISSION_ACCRUED", {
+        dedupeKey: `agency-quest-cut:${c.id}:${a.agencyId}`,
+        payload: {
+          subject: `Quest commission ready to claim — ${fmtUsdc(a.amount)} USDC`,
+          badge: "AGENCY CUT",
+          heading: `Your ${fmtUsdc(a.amount)} USDC quest commission is claimable`,
+          body: `Your roster creators won "${c.title}". Your aggregated commission is reserved on-chain — claim it from your agency dashboard.`,
+          ctaText: "Open agency dashboard →",
+          ctaUrl: `${FRONTEND_URL}/marketplace/agency`,
+        },
+      }).catch(() => null);
+    }
   }
   await prisma.questParticipation.updateMany({
     where: { campaignId: c.id, creatorId: { in: newcomers.map((p) => p.creatorId) } },
@@ -269,13 +382,15 @@ export async function rollQuestWinners(campaignId: string): Promise<void> {
   });
 
   for (const p of newcomers) {
+    const net = creatorNet.get(p.creatorId) ?? perWinner;
+    const hasAgency = net !== perWinner;
     notify(p.creator.walletAddress, "MARKET_QUEST_CLAIMABLE", {
       dedupeKey: `mkt-quest-win:${c.id}:${p.creatorId}`,
       payload: {
-        subject: `Quest complete — ${fmtUsdc(perWinner)} USDC claimable NOW`,
+        subject: `Quest complete — ${fmtUsdc(net)} USDC claimable NOW`,
         badge: "WON",
         heading: `You completed "${c.title}"`,
-        body: `All tasks verified. Your ${fmtUsdc(perWinner)} USDC share is reserved on-chain — claim it NOW in My Deals (no waiting for the quest to end).`,
+        body: `All tasks verified. Your ${fmtUsdc(net)} USDC share${hasAgency ? " (after your agency's commission)" : ""} is reserved on-chain — claim it NOW in My Deals (no waiting for the quest to end).`,
         ctaText: "Claim now →",
         ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
       },

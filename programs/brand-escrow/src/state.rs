@@ -137,3 +137,19 @@ pub struct QuestClaimStatus {
 impl QuestClaimStatus {
     pub const LEN: usize = 8 + 32 + 8 + 8 + 1 + 8; // + reserved
 }
+
+/// Agency commission sidecar. PDA ["deal_agency", deal]. OPTIONAL per deal:
+/// created by set_deal_agency ONLY when the creator is represented by an agency.
+/// Immutable after creation (no setter). Kept OFF the Deal account on purpose so
+/// the Deal layout is byte-identical → existing open deals need ZERO migration.
+#[account]
+pub struct DealAgency {
+    pub deal: Pubkey,
+    pub agency: Pubkey,
+    pub commission_bps: u16,
+    pub bump: u8,
+}
+
+impl DealAgency {
+    pub const LEN: usize = 8 + 32 + 32 + 2 + 1 + 16; // disc + deal + agency + bps + bump + reserved
+}

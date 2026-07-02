@@ -11,28 +11,35 @@ import {
 } from "@/lib/marketplace";
 import { MPanel, MStatus, Bar, Addr, Icon, VerdictView, ReleaseHold } from "@/components/marketplace/ui";
 import { useAvatarUpload } from "@/lib/hooks";
+import { getMyAgencyLinks, respondToRosterInvite, revokeRosterLink, MyAgencyLink } from "@/lib/agency";
 
 export default function MyDealsPage() {
   const [me, setMe] = React.useState<MktMe | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
-  const reload = React.useCallback(() => {
-    getMktMe().then(setMe).catch((e) => setErr(e.message));
+  const reload = React.useCallback(async () => {
+    try { const m = await getMktMe(); setMe(m); setErr(null); } // clear stale error on success
+    catch (e: any) { setErr(e.message); }
   }, []);
-  React.useEffect(reload, [reload]);
+  React.useEffect(() => { reload(); }, [reload]);
 
   // §7b: auto-refresh while any milestone is being verified (verifier runs async; job cadence ~5s).
   // Self-clearing — the interval stops as soon as nothing is pending, and on unmount (no leak).
   const hasPendingVerify = !!me?.deals?.some((d) => d.milestones?.some((m) => ["VERIFYING", "TRACKING"].includes(m.status)));
   React.useEffect(() => {
     if (!hasPendingVerify) return;
-    const id = setInterval(reload, 5000);
-    return () => clearInterval(id);
+    let active = true;
+    let t: ReturnType<typeof setTimeout>;
+    const tick = async () => { await reload(); if (active) t = setTimeout(tick, 5000); }; // no overlapping polls
+    t = setTimeout(tick, 5000);
+    return () => { active = false; clearTimeout(t); };
   }, [hasPendingVerify, reload]);
 
   // §6a/§13: change the creator's profile photo from the marketplace home (same uploadAvatar fn as creator/page).
   const avatar = useAvatarUpload(() => { reload(); });
 
-  if (err) {
+  // Only show the full-page error on the INITIAL load (no data yet) — a transient poll
+  // failure after deals are shown must not blank a populated page.
+  if (err && !me) {
     return (
       <div style={{ padding: 80, textAlign: "center" }}>
         <div style={{ fontSize: 15, color: "var(--ink-1)", marginBottom: 8 }}>Connect your creator wallet</div>
@@ -51,22 +58,27 @@ export default function MyDealsPage() {
       <section style={{ borderBottom: "1px solid var(--line-1)" }}>
         <div style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 32px 22px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <div
+            <button
+              type="button"
               className="avatar"
               onClick={avatar.open}
               title={avatar.state === "uploading" ? "Uploading…" : "Change profile photo"}
-              style={{ width: 56, height: 56, fontSize: 26, cursor: avatar.state === "uploading" ? "wait" : "pointer", position: "relative", overflow: "hidden" }}
+              aria-label="Change profile photo"
+              style={{ width: 56, height: 56, fontSize: 26, cursor: avatar.state === "uploading" ? "wait" : "pointer", position: "relative", overflow: "hidden", border: "none", padding: 0 }}
             >
               {(avatar.preview || me.creator.avatarUrl)
                 ? <img src={avatar.preview || me.creator.avatarUrl || ""} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 : me.creator.displayName[0]}
-              <input ref={avatar.inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={avatar.onFileChange} style={{ display: "none" }} />
-            </div>
+            </button>
+            <input ref={avatar.inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={avatar.onFileChange} style={{ display: "none" }} />
             <div>
               <h1 style={{ fontSize: 30, fontWeight: 500, letterSpacing: "-0.03em", margin: 0 }}>{me.creator.displayName}</h1>
               <div style={{ fontSize: 12.5, color: "var(--ink-2)", fontFamily: "var(--font-mono)", marginTop: 5 }}>
                 ${me.creator.handle} · Klout Score {me.creator.score} · {me.creator.dealsCompleted} deals completed
               </div>
+              {avatar.state === "error" && avatar.error && (
+                <div style={{ fontSize: 11, color: "var(--down)", marginTop: 3 }}>{avatar.error}</div>
+              )}
             </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, max-content)", marginTop: 22, background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: 8, width: "fit-content" }}>
@@ -86,6 +98,7 @@ export default function MyDealsPage() {
 
       <section style={{ maxWidth: 1280, margin: "24px auto 60px", padding: "0 32px", display: "flex", flexDirection: "column", gap: 20 }}>
         {me.invites.length > 0 && <InviteInbox me={me} onChanged={reload} />}
+        <AgencyPanel />
         {me.questWins.length > 0 && <QuestWins me={me} onChanged={reload} />}
         {me.deals.map((d) => <DealCard key={d.id} deal={d} onChanged={reload} />)}
         {me.applications.length > 0 && (
@@ -126,6 +139,60 @@ export default function MyDealsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+// The creator's agency relationship — shown + managed here (separate from the /creator exchange side).
+// ACTIVE link (joined via invite-link click, or accepted) → "Managed by … · Leave".
+// PENDING link (agency added you directly) → Accept / Decline. Self-fetches; independent of MktMe.
+function AgencyPanel() {
+  const [links, setLinks] = React.useState<MyAgencyLink[] | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const load = React.useCallback(() => { getMyAgencyLinks().then((d) => setLinks(d.links)).catch(() => setLinks([])); }, []);
+  React.useEffect(() => { load(); }, [load]);
+  if (!links || links.length === 0) return null;
+
+  return (
+    <MPanel title="Agency" accent="var(--lime)">
+      <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+        {links.map((l) => {
+          const pct = (l.commissionBps / 100).toFixed(l.commissionBps % 100 === 0 ? 0 : 2);
+          return (
+            <div key={l.id} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+              <div className="avatar" style={{ width: 40, height: 40, fontSize: 18, overflow: "hidden" }}>
+                {l.agency.logoUrl ? <img src={l.agency.logoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : l.agency.name[0]}
+              </div>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>
+                    {l.status === "ACTIVE" ? `Managed by ${l.agency.name}` : `${l.agency.name} wants to manage you`}
+                  </span>
+                  <MStatus status={l.status === "ACTIVE" ? "ACTIVE" : "PENDING"} size="sm" />
+                </div>
+                <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>{pct}% commission on platform earnings</div>
+              </div>
+              {l.status === "PENDING" ? (
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button disabled={busy === l.id} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
+                    onClick={async () => { setBusy(l.id); try { await respondToRosterInvite(l.id, true); load(); } finally { setBusy(null); } }}>
+                    <Icon.check /> Accept
+                  </button>
+                  <button disabled={busy === l.id} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 12.5 }}
+                    onClick={async () => { setBusy(l.id); try { await respondToRosterInvite(l.id, false); load(); } finally { setBusy(null); } }}>
+                    Decline
+                  </button>
+                </div>
+              ) : (
+                <button disabled={busy === l.id} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 12.5, color: "var(--down)" }}
+                  onClick={async () => { setBusy(l.id); try { await revokeRosterLink(l.id); load(); } finally { setBusy(null); } }}>
+                  Leave agency
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </MPanel>
   );
 }
 

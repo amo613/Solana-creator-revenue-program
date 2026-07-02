@@ -8,6 +8,7 @@ import { fetchInstagramPublicProfile } from "../services/instagramApiService";
 import redis from "../config/redis";
 import prisma from "../config/database";
 import logger from "../config/logger";
+import { notify } from "../services/notificationService";
 
 // Klout Score cache TTL (default 36h). The expensive parts (Apify, X/YT quota,
 // AI verdict) are only paid once per handle per window.
@@ -588,6 +589,9 @@ export async function linkDiscoveryToCreator(creatorId: string, platform: MktPla
   const h = normHandle(handle);
   if (!h) return;
   try {
+    const creator = await prisma.creator.findUnique({ where: { id: creatorId }, select: { id: true, walletAddress: true, pendingAgencyInviteToken: true } });
+    if (!creator) return;
+
     const rows = await prisma.discoveryCreator.findMany({
       where: { platform: platform as any, handle: { equals: h, mode: "insensitive" }, claimedByCreatorId: null },
     });
@@ -602,9 +606,98 @@ export async function linkDiscoveryToCreator(creatorId: string, platform: MktPla
         }
         await prisma.pendingInvite.update({ where: { id: p.id }, data: { status: "CLAIMED" } }).catch(() => null);
       }
+      // (Agency invites are EMAIL-only now — their conversion fires on email-verify via
+      //  convertPendingAgencyInvitesForEmail, not here on handle-connect.)
+    }
+
+    // §F1.5: OAuth-surviving invite-link token (set at creators.ts /init) → PENDING AgencyCreator.
+    if (creator.pendingAgencyInviteToken) {
+      const link = await prisma.agencyInviteLink.findUnique({ where: { token: creator.pendingAgencyInviteToken } });
+      const usable = link && !link.revoked && (!link.expiresAt || link.expiresAt > new Date()) && (link.maxUses == null || link.uses < link.maxUses);
+      // TARGETED links (review fix): a leaked/reshared one-shot token must NOT bind a DIFFERENT
+      // creator. Verify the claimer actually owns the link's targetPlatform/targetHandle (via a
+      // claimed discovery row or a connected handle). OPEN links bind anyone (by design).
+      let targetOk = true;
+      if (usable && link && link.mode === "TARGETED") {
+        const tp = link.targetPlatform;
+        const th = normHandle(link.targetHandle || "");
+        if (!tp || !th) {
+          targetOk = false;
+        } else {
+          const claimedDisc = await prisma.discoveryCreator.findFirst({
+            where: { platform: tp as any, handle: { equals: th, mode: "insensitive" }, claimedByCreatorId: creatorId },
+            select: { id: true },
+          });
+          if (claimedDisc) {
+            targetOk = true;
+          } else {
+            const full = await prisma.creator.findUnique({ where: { id: creatorId }, select: { xHandle: true, instagramHandle: true, tiktokHandle: true, youtubeChannelId: true, handle: true } });
+            const fieldVal = tp === "X" ? full?.xHandle : tp === "INSTAGRAM" ? full?.instagramHandle : tp === "TIKTOK" ? full?.tiktokHandle : tp === "YOUTUBE" ? (full?.youtubeChannelId || full?.handle) : null;
+            targetOk = !!fieldVal && normHandle(fieldVal) === th;
+          }
+        }
+      }
+      if (usable && link && targetOk) {
+        // Reserve a use slot ATOMICALLY before forming the link (review fix): the conditional
+        // updateMany (uses < maxUses) means concurrent conversions can't exceed maxUses. Roll
+        // the slot back if the link couldn't actually form (block / L1 / duplicate).
+        const reserved = await prisma.agencyInviteLink.updateMany({
+          where: { id: link.id, revoked: false, ...(link.maxUses != null ? { uses: { lt: link.maxUses } } : {}) },
+          data: { uses: { increment: 1 } },
+        });
+        if (reserved.count === 1) {
+          const created = await linkAgencyPending(creator, link.agencyId, link.commissionBps, link.id);
+          if (!created) {
+            await prisma.agencyInviteLink.update({ where: { id: link.id }, data: { uses: { decrement: 1 } } }).catch(() => null);
+          }
+        }
+      }
+      // Clear the carrier either way (consumed or stale) so it can't re-fire.
+      await prisma.creator.update({ where: { id: creatorId }, data: { pendingAgencyInviteToken: null } }).catch(() => null);
     }
   } catch (err) {
     logger.warn({ err, creatorId }, "[kloutScore] linkDiscoveryToCreator failed (best-effort)");
+  }
+}
+
+/** §F1.5 helper: create a PENDING AgencyCreator for a just-claimed creator, respecting
+ *  AgencyBlock + L1 (one active link) + no-duplicate-PENDING. Returns true if a link was
+ *  created. Never throws. */
+async function linkAgencyPending(
+  creator: { id: string; walletAddress: string },
+  agencyId: string,
+  commissionBps: number,
+  inviteLinkId: string | null
+): Promise<boolean> {
+  try {
+    // Reject conversions for a SUSPENDED/INCOMPLETE agency (review fix): a pending invite or
+    // invite-link token must not form a new link if the agency can no longer operate.
+    const ag = await prisma.agency.findUnique({ where: { id: agencyId }, select: { status: true } });
+    if (!ag || ag.status === "SUSPENDED" || ag.status === "INCOMPLETE") return false;
+    const blocked = await prisma.agencyBlock.findUnique({ where: { agencyId_creatorWallet: { agencyId, creatorWallet: creator.walletAddress } } });
+    if (blocked) return false;
+    const active = await prisma.agencyCreator.findFirst({ where: { creatorId: creator.id, status: "ACTIVE" } });
+    if (active) return false;
+    const dup = await prisma.agencyCreator.findFirst({ where: { agencyId, creatorId: creator.id, status: { in: ["PENDING", "ACTIVE"] } } });
+    if (dup) return false;
+    const link = await prisma.agencyCreator.create({
+      data: { agencyId, creatorId: creator.id, status: "PENDING", initiatedBy: "AGENCY", commissionBps, ...(inviteLinkId ? { inviteLinkId } : {}) },
+    });
+    const agency = await prisma.agency.findUnique({ where: { id: agencyId }, select: { name: true } });
+    notify(creator.walletAddress, "AGENCY_INVITE", {
+      dedupeKey: `agency-invite:${link.id}`,
+      payload: {
+        subject: `${agency?.name ?? "An agency"} wants to represent you`,
+        badge: "AGENCY INVITE",
+        heading: `${agency?.name ?? "An agency"} invited you to their roster`,
+        body: `They offer to manage your deals for a ${(commissionBps / 100).toFixed(2)}% commission. Accept or decline in your dashboard.`,
+        ctaText: "Review invite →",
+        ctaUrl: `${(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "")}/creator`,
+      },
+    }).catch(() => null);
+    return true;
+  } catch {
+    return false;
   }
 }
 

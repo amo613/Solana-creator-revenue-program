@@ -143,6 +143,9 @@ model Creator {
   submissions                 Submission[]
   questParticipations         QuestParticipation[]
   questWins                   QuestWinner[]
+  agencyLinks                 AgencyCreator[]
+  // §F1.5 token-threading: OAuth-surviving carrier for an agency invite-link token (claimed at connect)
+  pendingAgencyInviteToken    String?
 
   @@index([createdAt])
   @@index([preLaunchEnabled, preLaunchAt])
@@ -496,7 +499,7 @@ enum ReferralEarningStatus {
 model NotificationContact {
   id                String    @id @default(cuid())
   walletAddress     String    @unique
-  email             String?
+  email             String?   @unique
   emailVerified     Boolean   @default(false)
   emailVerifyToken  String?   @unique
   telegramChatId    String?   @unique
@@ -552,6 +555,136 @@ model Brand {
   pendingInvites PendingInvite[]
 
   @@index([createdAt])
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── Agency (Roster-Manager) — AGENCY.md §F1.1 (canonical schema) ─────────────
+// Agency = supply-side roster manager. Earns a % of its rostered creators'
+// marketplace deal/quest earnings (never IPO/dividends). On-chain split lives
+// in brand-escrow (Phase B). Mixed roles allowed (a wallet can be Creator AND
+// Agency). Amounts/bps are integers.
+// ════════════════════════════════════════════════════════════════════════════
+model Agency {
+  id             String       @id @default(cuid())
+  walletAddress  String       @unique
+  name           String
+  logoUrl        String?
+  bio            String?
+  privyDid       String?      @unique
+  status         AgencyStatus @default(INCOMPLETE) // Trust-Gate (§5.5.1)
+  legalName      String? // VERIFIED tier — all optional
+  country        String?
+  website        String?
+  registrationNo String?
+  vatId          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+  roster         AgencyCreator[]
+  deals          Deal[]
+  applications   Application[]
+  pendingInvites PendingAgencyInvite[]
+  inviteLinks    AgencyInviteLink[]
+  reports        AgencyReport[]
+  blocks         AgencyBlock[]
+  questClaims    QuestAgencyClaim[]
+
+  @@index([createdAt])
+}
+
+model AgencyCreator {
+  id            String              @id @default(cuid())
+  agencyId      String
+  creatorId     String
+  status        AgencyLinkStatus    @default(PENDING)
+  initiatedBy   AgencyLinkInitiator
+  commissionBps Int // e.g. 2000 = 20%
+  message       String?
+  inviteLinkId  String? // attribution for OPEN invite-link signups (§F1.1)
+  createdAt     DateTime            @default(now())
+  respondedAt   DateTime?
+  updatedAt     DateTime            @default(now()) @updatedAt
+  agency        Agency              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  creator       Creator             @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  // L1 ("max ONE active link per creator") = partial unique index added via raw SQL after db push (A0.8).
+  @@index([agencyId, status])
+  @@index([creatorId, status])
+}
+
+model CooperationRequest {
+  id          String     @id @default(cuid())
+  fromWallet  String
+  fromType    PartyType
+  toWallet    String
+  toType      PartyType
+  message     String
+  campaignId  String? // loose reference, no FK (§A0.1)
+  status      CoopStatus @default(PENDING)
+  createdAt   DateTime   @default(now())
+  respondedAt DateTime?
+
+  @@index([toWallet, status])
+  @@index([fromWallet, status])
+}
+
+model PendingAgencyInvite {
+  id             String              @id @default(cuid())
+  agencyId       String
+  email          String // EMAIL-ONLY: the match key (replaced handle+platform via discoveryId)
+  inviteLinkId   String? // attribution if created via OPEN invite-link
+  commissionBps  Int
+  message        String?
+  status         PendingAgencyStatus @default(PENDING)
+  emailSentAt    DateTime?
+  reminderSentAt DateTime?
+  expiresAt      DateTime // createdAt + 30 days
+  createdAt      DateTime            @default(now())
+  agency         Agency              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, email]) // idempotent re-invite per (agency, email)
+  @@index([agencyId, status])
+  @@index([email]) // conversion lookup at email-verify
+}
+
+model AgencyReport {
+  id               String   @id @default(cuid())
+  agencyId         String
+  reportedByWallet String
+  reason           String?
+  status           String   @default("OPEN")
+  createdAt        DateTime @default(now())
+  agency           Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, status])
+}
+
+model AgencyBlock {
+  id            String   @id @default(cuid())
+  agencyId      String
+  creatorWallet String
+  createdAt     DateTime @default(now())
+  agency        Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, creatorWallet])
+}
+
+model AgencyInviteLink {
+  id             String          @id @default(cuid())
+  token          String          @unique // rotatable public token in the link (separate from PK)
+  agencyId       String
+  commissionBps  Int // the offer — server-side, not link-manipulable
+  message        String?
+  mode           AgencyLinkMode  @default(OPEN) // TARGETED (1 creator) | OPEN (broadly shareable)
+  targetPlatform MarketPlatform? // TARGETED only
+  targetHandle   String? // TARGETED only
+  maxUses        Int? // null = unlimited (OPEN); 1 (TARGETED)
+  uses           Int             @default(0)
+  expiresAt      DateTime?
+  revoked        Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  agency         Agency          @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, revoked])
 }
 
 model Campaign {
@@ -610,6 +743,7 @@ model Campaign {
   submissions             Submission[]
   participations          QuestParticipation[]
   winners                 QuestWinner[]
+  questAgencyClaims       QuestAgencyClaim[]
   disputes                Dispute[]
   escrowEvents            EscrowEvent[]
   trackedLinks            TrackedLink[]
@@ -689,8 +823,11 @@ model Application {
   status           ApplicationStatus    @default(SUBMITTED)
   respondedAt      DateTime?
   createdAt        DateTime             @default(now())
+  // Agency attribution (§A0.2) — additive; "submitted by this agency on behalf of the creator". initiatedBy stays CREATOR.
+  agencyId         String?
   campaign         Campaign             @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   creator          Creator              @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  agency           Agency?              @relation(fields: [agencyId], references: [id], onDelete: SetNull)
 
   @@unique([campaignId, creatorId])
   @@index([creatorId, status])
@@ -709,12 +846,18 @@ model Deal {
   status        DealStatus      @default(ACTIVE)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @default(now()) @updatedAt
+  // Agency snapshot at open_deal (L2/L3, §A0.3) — null = solo deal = exact current behavior.
+  // SNAPSHOT so a live deal keeps its terms even if the roster link later ends (L3).
+  agencyId            String?
+  agencyCommissionBps Int?
   campaign      Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   creator       Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  agency        Agency?         @relation(fields: [agencyId], references: [id], onDelete: SetNull)
   milestones    DealMilestone[]
   disputes      Dispute[]
 
   @@index([creatorId, status])
+  @@index([agencyId, status])
 }
 
 model DealMilestone {
@@ -737,6 +880,11 @@ model DealMilestone {
   metric            Json?
   releaseTx         String?
   approvedAt        DateTime?
+  // The GROSS creator share actually paid when this milestone was settled via a PARTIAL
+  // dispute (on-chain to_creator = amount*splitBps/10000). null = clean full release.
+  // Used so the agency dashboard's "paid" cut reflects the real on-chain creator share,
+  // never the full milestone amount (no over-reporting). (Review fix.)
+  disputeCreatorShareUsdc BigInt?
   deal              Deal                @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
   @@unique([dealId, index])
@@ -795,6 +943,30 @@ model QuestWinner {
 
   @@unique([campaignId, creatorId])
   @@index([creatorId, claimed])
+}
+
+// Agency's aggregated quest cut (AGENCY.md D-5 / Phase C double-leaf). ONE row per
+// (quest, agency) holding the SUM of that agency's managed-winner cuts, plus the merkle
+// proof for its OWN leaf keccak256(agencyWallet ++ amount). Aggregation is REQUIRED: the
+// on-chain claim_quest replay-guard is per (quest, claimant), so an agency that manages
+// several winners in one quest must claim a single combined leaf — else cuts get stuck.
+// The agency claims it with its OWN signature into its OWN ATA (claimant_usdc.owner check
+// holds for both legs). Creator QuestWinner.amountUsdc is reduced to the creator NET.
+model QuestAgencyClaim {
+  id           String   @id @default(cuid())
+  campaignId   String
+  agencyId     String
+  agencyWallet String
+  amountUsdc   BigInt
+  merkleProof  Json
+  claimed      Boolean  @default(false)
+  claimTx      String?
+  createdAt    DateTime @default(now())
+  campaign     Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  agency       Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, agencyId])
+  @@index([agencyId, claimed])
 }
 
 model Dispute {
@@ -858,7 +1030,7 @@ model DiscoveryCreator {
   emailCheckedAt     DateTime?
   createdAt          DateTime       @default(now())
 
-  pendingInvites PendingInvite[]
+  pendingInvites       PendingInvite[]
 
   @@unique([platform, handle])
   @@index([score])
@@ -994,4 +1166,51 @@ enum DisputeStatus {
   ADMIN_REVIEW
   RESOLVED
   SLA_LAPSED
+}
+
+// ── Agency enums (AGENCY.md §A0.5 / §F1.1) ───────────────────────────────────
+enum AgencyStatus {
+  INCOMPLETE
+  ACTIVE
+  VERIFIED
+  SUSPENDED
+}
+
+enum AgencyLinkStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+  EXPIRED // loser of competing PENDING invites (§12.8) / lapsed invite
+}
+
+enum AgencyLinkInitiator {
+  AGENCY
+  CREATOR
+}
+
+enum PartyType {
+  BRAND
+  CREATOR
+  AGENCY
+}
+
+enum CoopStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum PendingAgencyStatus {
+  PENDING
+  EMAILED
+  REMINDED
+  CLAIMED
+  EXPIRED
+  DECLINED
+}
+
+enum AgencyLinkMode {
+  TARGETED
+  OPEN
 }

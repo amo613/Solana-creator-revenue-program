@@ -6,7 +6,7 @@ import { FastifyInstance } from "fastify";
 import prisma from "../config/database";
 import logger from "../config/logger";
 import { requireWalletAuth, requireAdmin, AuthenticatedRequest } from "../middleware/auth";
-import { notify } from "../services/notificationService";
+import { notify, attachNotificationEmail } from "../services/notificationService";
 import {
   buildCreateCampaignInstructions,
   buildCampaignBundleInstructions,
@@ -14,6 +14,7 @@ import {
   buildReclaimQuestInstructions,
   fetchCampaignOnChain,
   openDealOnChain,
+  setDealAgencyOnChain,
   resolveDisputeOnChain,
   refundOnChain,
   campaignPda as deriveCampaignPda,
@@ -118,6 +119,45 @@ function pubMilestone(m: any) {
 
 async function creatorByWallet(wallet: string) {
   return prisma.creator.findUnique({ where: { walletAddress: wallet } });
+}
+
+// Act-on-behalf gate (AGENCY.md §5.2 / L9): a wallet may act for a creator IFF it
+// IS the creator's wallet OR it is the wallet of the creator's ACTIVE agency.
+// Management/marketplace actions ONLY — NEVER custody/on-chain (agency has no key).
+// Returns the resolved active link (with commission) so callers can snapshot it.
+async function canActOnCreator(
+  wallet: string,
+  creator: { id: string; walletAddress: string }
+): Promise<{ allowed: boolean; activeLink: { agencyId: string; commissionBps: number } | null }> {
+  if (wallet === creator.walletAddress) return { allowed: true, activeLink: null };
+  const link = await prisma.agencyCreator.findFirst({
+    // A SUSPENDED agency must NOT be able to act on behalf even with a live link (review fix).
+    where: { creatorId: creator.id, status: "ACTIVE", agency: { walletAddress: wallet, status: { not: "SUSPENDED" } } },
+    select: { agencyId: true, commissionBps: true },
+  });
+  return { allowed: !!link, activeLink: link };
+}
+
+// AGENCY.md §F1.6 (AGENCY_INVITE_RECEIVED): when a brand invites a creator who has an
+// ACTIVE agency, also ping the agency so it can accept on the creator's behalf. Both
+// may accept (first-accept-wins, guarded by the deal_opened 1:1 check). Best-effort.
+async function notifyAgencyOfBrandInvite(creatorId: string, applicationId: string, campaignTitle: string) {
+  const link = await prisma.agencyCreator.findFirst({
+    where: { creatorId, status: "ACTIVE" },
+    include: { agency: { select: { walletAddress: true, name: true } }, creator: { select: { displayName: true } } },
+  });
+  if (!link) return;
+  notify(link.agency.walletAddress, "AGENCY_INVITE_RECEIVED", {
+    dedupeKey: `agency-invite-received:${applicationId}`,
+    payload: {
+      subject: `${link.creator.displayName} was invited to a deal`,
+      badge: "AGENCY",
+      heading: `${link.creator.displayName} got a brand invite`,
+      body: `"${campaignTitle}" — a brand invited your roster creator ${link.creator.displayName}. You can accept on their behalf from the agency dashboard.`,
+      ctaText: "Open agency dashboard →",
+      ctaUrl: `${FRONTEND_URL}/marketplace/agency`,
+    },
+  }).catch(() => null);
 }
 
 async function latestFollowers(creatorId: string): Promise<bigint> {
@@ -697,15 +737,23 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         : null,
     ].filter(Boolean) as string[];
 
-  app.post<{ Body: { name: string; logoUrl?: string; bio?: string; category?: string; socials?: Record<string, string> } }>(
+  app.post<{ Body: { name: string; notificationEmail?: string; logoUrl?: string; bio?: string; category?: string; socials?: Record<string, string> } }>(
     "/brands",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
-      const { name, logoUrl, bio, category, socials } = request.body;
+      const { name, notificationEmail, logoUrl, bio, category, socials } = request.body;
       if (!name?.trim()) return reply.code(400).send({ error: "name required" });
       const allowed = r2LogoOrigins();
-      if (logoUrl && allowed.length > 0 && !allowed.some((o) => logoUrl.startsWith(o))) {
+      // Compare URL ORIGINS, not string prefixes (review fix): startsWith() would accept
+      // `https://<allowed-origin>.evil.com/...`.
+      const originOk = (() => {
+        if (!logoUrl || allowed.length === 0) return true;
+        let o: string;
+        try { o = new URL(logoUrl).origin; } catch { return false; }
+        return allowed.some((a) => { try { return new URL(a).origin === o; } catch { return false; } });
+      })();
+      if (!originOk) {
         return reply.code(400).send({ error: "Invalid logo URL origin" });
       }
       const brand = await prisma.brand.upsert({
@@ -713,6 +761,13 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         create: { walletAddress: req.wallet!, name: name.trim(), logoUrl, bio, category, socials: socials ?? {} },
         update: { name: name.trim(), logoUrl, bio, category, ...(socials ? { socials } : {}) },
       });
+      // Brand email (L7) — wallet-keyed NotificationContact, NOT a Brand column.
+      // NO auto-verify — same path as creators.ts:474 (normal verify-mail; field is user-editable even if Privy-autofilled).
+      if (notificationEmail) {
+        await attachNotificationEmail(req.wallet!, notificationEmail).catch((err) =>
+          logger.warn({ err, wallet: req.wallet! }, "[Marketplace] brand notification contact upsert failed")
+        );
+      }
       return brand;
     }
   );
@@ -1147,6 +1202,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
             ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
           },
         }).catch(() => null);
+        await notifyAgencyOfBrandInvite(cr.id, a.id, c.title); // §F1.6
       }
       return { ok: true, applicationId: a.id };
     }
@@ -1268,13 +1324,19 @@ export async function marketplaceRoutes(app: FastifyInstance) {
   );
 
   // Apply to a deal campaign
-  app.post<{ Params: { id: string }; Body: { pitch?: string; proposedRateUsdc?: string } }>(
+  app.post<{ Params: { id: string }; Body: { pitch?: string; proposedRateUsdc?: string; creatorId?: string } }>(
     "/campaigns/:id/apply",
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
-      const me = await creatorByWallet(req.wallet!);
+      // Target creator: the body's creatorId (agency-on-behalf) OR the caller themselves.
+      const targetCreatorId = (request.body as any)?.creatorId as string | undefined;
+      const me = targetCreatorId
+        ? await prisma.creator.findUnique({ where: { id: targetCreatorId } })
+        : await creatorByWallet(req.wallet!);
       if (!me) return reply.code(404).send({ error: "No creator profile" });
+      const { allowed, activeLink } = await canActOnCreator(req.wallet!, me);
+      if (!allowed) return reply.code(403).send({ error: "Not authorized to act for this creator" });
       if (!me.canAcceptDeals) return reply.code(403).send({ error: "Complete onboarding to accept deals" });
       const c = await prisma.campaign.findUnique({ where: { id: request.params.id }, include: { deal: true } });
       if (!c || c.status !== "FUNDED") return reply.code(400).send({ error: "Campaign not open for applications" });
@@ -1294,11 +1356,12 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         where: { campaignId_creatorId: { campaignId: c.id, creatorId: me.id } },
         create: {
           campaignId: c.id, creatorId: me.id, initiatedBy: "CREATOR",
+          agencyId: activeLink?.agencyId ?? null,
           pitch: request.body?.pitch ?? null,
           proposedRateUsdc: request.body?.proposedRateUsdc ? BigInt(request.body.proposedRateUsdc) : null,
           status: "SUBMITTED",
         },
-        update: { pitch: request.body?.pitch ?? undefined, status: "SUBMITTED" },
+        update: { pitch: request.body?.pitch ?? undefined, status: "SUBMITTED", agencyId: activeLink?.agencyId ?? null },
       });
 
       const brand = await prisma.brand.findFirst({ where: { campaigns: { some: { id: c.id } } } });
@@ -1325,13 +1388,14 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     { preHandler: [requireWalletAuth] },
     async (request, reply) => {
       const req = request as AuthenticatedRequest;
-      const me = await creatorByWallet(req.wallet!);
-      if (!me) return reply.code(404).send({ error: "No creator profile" });
       const a = await prisma.application.findUnique({
         where: { id: request.params.appId },
         include: { campaign: { include: { brand: true, deal: true, applications: { include: { creator: true } } } }, creator: true },
       });
-      if (!a || a.creatorId !== me.id) return reply.code(404).send({ error: "Invite not found" });
+      if (!a) return reply.code(404).send({ error: "Invite not found" });
+      // Authorize against the APPLICATION's creator (caller may be the creator OR their active agency).
+      const { allowed } = await canActOnCreator(req.wallet!, a.creator);
+      if (!allowed) return reply.code(404).send({ error: "Invite not found" });
       // Idempotent: a double-accept (e.g. two quick clicks / two tabs) must NOT throw a
       // hard error. If it's already accepted and the deal is open, just report success.
       if (a.status !== "INVITED") {
@@ -1348,10 +1412,15 @@ export async function marketplaceRoutes(app: FastifyInstance) {
   );
 
   // Quest participation (join)
-  app.post<{ Params: { id: string } }>("/campaigns/:id/participate", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { creatorId?: string } }>("/campaigns/:id/participate", { preHandler: [requireWalletAuth] }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
-    const me = await creatorByWallet(req.wallet!);
+    const targetCreatorId = (request.body as any)?.creatorId as string | undefined;
+    const me = targetCreatorId
+      ? await prisma.creator.findUnique({ where: { id: targetCreatorId } })
+      : await creatorByWallet(req.wallet!);
     if (!me) return reply.code(404).send({ error: "No creator profile" });
+    const { allowed } = await canActOnCreator(req.wallet!, me);
+    if (!allowed) return reply.code(403).send({ error: "Not authorized to act for this creator" });
     if (!me.canAcceptDeals) return reply.code(403).send({ error: "Complete onboarding first" });
     const c = await prisma.campaign.findUnique({ where: { id: request.params.id } });
     if (!c || c.mode !== "QUEST" || !["FUNDED", "ACTIVE"].includes(c.status)) {
@@ -1645,9 +1714,17 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         if (res.sig) await indexEscrowTransaction(res.sig).catch(() => 0);
         const m = d.deal.milestones.find((x) => x.index === d.milestoneIndex);
         if (m) {
+          // Record the GROSS creator share for a PARTIAL dispute (on-chain to_creator =
+          // amount*splitBps/10000) so the agency dashboard's cut is derived from what was
+          // actually paid, never the full milestone amount. Full release (10000) ⇒ null.
+          const creatorShare = splitBps > 0 && splitBps < 10000 ? (m.amountUsdc * BigInt(splitBps)) / 10000n : null;
           await prisma.dealMilestone.update({
             where: { id: m.id },
-            data: { status: splitBps === 10000 ? "APPROVED" : splitBps === 0 ? "REFUNDED" : "APPROVED", releaseTx: resolveTx, approvedAt: new Date() },
+            data: {
+              status: splitBps === 10000 ? "APPROVED" : splitBps === 0 ? "REFUNDED" : "APPROVED",
+              releaseTx: resolveTx, approvedAt: new Date(),
+              ...(creatorShare != null ? { disputeCreatorShareUsdc: creatorShare } : {}),
+            },
           });
         }
         // reputation (§11A.3): a dispute resolved mostly against the creator counts
@@ -1690,11 +1767,32 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     if (res.sig) await indexEscrowTransaction(res.sig).catch(() => 0);
 
     const total = amounts.reduce((a, b) => a + b, 0n);
+
+    // Agency snapshot (L2/L3): prefer the application's attributed agency; otherwise
+    // resolve the creator's CURRENT active link (brand-invite-accept path). Snapshot
+    // the commission so the deal keeps its terms even if the link later ends.
+    // ATOMIC (review fix): resolve agencyId AND commission together from the creator's
+    // CURRENTLY-active link only. We do NOT seed from application.agencyId — a link revoked
+    // between apply and accept would otherwise leave agencyId set with a null commission
+    // (DB says "agency deal" while on-chain pays 100% to the creator). No active link ⇒ solo.
+    let snapAgencyId: string | null = null;
+    let snapAgencyBps: number | null = null;
+    const activeLink = await prisma.agencyCreator.findFirst({
+      where: { creatorId: creator.id, status: "ACTIVE" },
+      select: { agencyId: true, commissionBps: true },
+    });
+    if (activeLink) {
+      snapAgencyId = activeLink.agencyId;
+      snapAgencyBps = activeLink.commissionBps;
+    }
+
     const deal = await prisma.deal.upsert({
       where: { campaignId: campaign.id },
       create: {
         campaignId: campaign.id, creatorId: creator.id, totalUsdc: total,
         openTx: res.sig, deadline: campaign.endAt,
+        agencyId: snapAgencyId,
+        agencyCommissionBps: snapAgencyBps,
         milestones: {
           create: def.map((m, i) => ({
             index: i, title: m.title, amountUsdc: BigInt(m.amountUsdc),
@@ -1744,6 +1842,32 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         ctaUrl: `${FRONTEND_URL}/marketplace/my-deals`,
       },
     }).catch(() => null);
+    if (snapAgencyId) {
+      const ag = await prisma.agency.findUnique({ where: { id: snapAgencyId }, select: { walletAddress: true, name: true } });
+      if (ag) {
+        // Pin the agency on-chain so release_milestone auto-splits the cut (D-6b). Idempotent.
+        if (snapAgencyBps != null) {
+          await setDealAgencyOnChain({
+            campaignPda: campaign.escrowCampaignPda,
+            creatorWallet: creator.walletAddress,
+            agencyWallet: ag.walletAddress,
+            commissionBps: snapAgencyBps,
+          }).then((r) => { if (r.sig) return indexEscrowTransaction(r.sig).catch(() => 0); })
+            .catch((e) => logger.error({ err: e?.message, dealId: deal.id }, "[deal-open] set_deal_agency failed"));
+        }
+        notify(ag.walletAddress, "AGENCY_DEAL_OPENED", {
+          dedupeKey: `agency-deal:${deal.id}`,
+          payload: {
+            subject: `Deal opened for ${creator.displayName}`,
+            badge: "AGENCY DEAL",
+            heading: `${creator.displayName} — deal opened`,
+            body: `A ${(Number(total) / 1e6).toLocaleString()} USDC deal opened. Your commission accrues per released milestone at ${((snapAgencyBps ?? 0) / 100).toFixed(2)}%.`,
+            ctaText: "Open agency dashboard →",
+            ctaUrl: `${FRONTEND_URL}/marketplace/agency`,
+          },
+        }).catch(() => null);
+      }
+    }
     for (const o of others) {
       notify(o.creator.walletAddress, "MARKET_APPLICATION", {
         dedupeKey: `mkt-expired:${o.id}`,

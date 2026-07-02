@@ -433,14 +433,16 @@ export async function creatorRoutes(app: FastifyInstance) {
           displayName: { type: "string", minLength: 1, maxLength: 100 },
           category: { type: "string", maxLength: 50 },
           notificationEmail: { type: "string", format: "email", maxLength: 255 },
+          // AGENCY.md §F1.5: OAuth-surviving invite-link token from /agency/invite/[token].
+          agencyInviteToken: { type: "string", maxLength: 64 },
         },
       },
     },
   }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
     const wallet = req.wallet!;
-    const { handle, displayName, category, notificationEmail } = request.body as {
-      handle: string; displayName: string; category?: string; notificationEmail?: string;
+    const { handle, displayName, category, notificationEmail, agencyInviteToken } = request.body as {
+      handle: string; displayName: string; category?: string; notificationEmail?: string; agencyInviteToken?: string;
     };
 
     if (!handle || !displayName) {
@@ -457,6 +459,10 @@ export async function creatorRoutes(app: FastifyInstance) {
           logger.warn({ err, wallet }, "[Creators] notification contact upsert failed on resume")
         );
       }
+      // Carry the agency invite token if one arrived and none is pending yet (§F1.5).
+      if (agencyInviteToken && !existing.pendingAgencyInviteToken) {
+        await prisma.creator.update({ where: { id: existing.id }, data: { pendingAgencyInviteToken: agencyInviteToken } }).catch(() => null);
+      }
       return existing;
     }
 
@@ -467,6 +473,7 @@ export async function creatorRoutes(app: FastifyInstance) {
         walletAddress: wallet,
         status: "DRAFT",
         ...(category ? { category } : {}),
+        ...(agencyInviteToken ? { pendingAgencyInviteToken: agencyInviteToken } : {}),
       },
     });
 

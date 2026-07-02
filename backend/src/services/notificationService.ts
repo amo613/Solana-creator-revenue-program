@@ -73,6 +73,18 @@ const DEFAULT_PREFS: Record<NotificationEvent, ResolvedPrefs> = {
   MARKET_MILESTONE_RELEASED: { email: true, telegram: true, inapp: true },
   MARKET_QUEST_CLAIMABLE:    { email: true, telegram: true, inapp: true },
   MARKET_DISPUTE:            { email: true, telegram: true, inapp: true },
+  // ── Agency + Cooperation (AGENCY.md §7) — deal-/relationship-relevant → default-ON ──
+  AGENCY_INVITE:             { email: true, telegram: true, inapp: true },
+  AGENCY_INVITE_RECEIVED:    { email: true, telegram: true, inapp: true },
+  AGENCY_INVITE_REMINDER:    { email: true, telegram: true, inapp: true }, // email-driven (outreach to not-yet-registered creators)
+  AGENCY_LINK_ACCEPTED:      { email: true, telegram: true, inapp: true },
+  AGENCY_LINK_REVOKED:       { email: true, telegram: true, inapp: true },
+  AGENCY_DEAL_OPENED:        { email: true, telegram: true, inapp: true },
+  AGENCY_COMMISSION_ACCRUED: { email: true, telegram: true, inapp: true },
+  AGENCY_PAYOUT:             { email: true, telegram: true, inapp: true },
+  COOPERATION_REQUEST:       { email: true, telegram: true, inapp: true },
+  COOPERATION_ACCEPTED:      { email: true, telegram: true, inapp: true },
+  COOPERATION_DECLINED:      { email: true, telegram: true, inapp: true },
 };
 
 function resolvePrefs(

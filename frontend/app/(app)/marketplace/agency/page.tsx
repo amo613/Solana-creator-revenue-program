@@ -1,0 +1,218 @@
+// frontend/app/(app)/marketplace/agency/page.tsx
+"use client";
+
+// Marketplace — Agency Dashboard: roster + managed-creator deals + the agency's
+// DEAL cut shown as "Paid (on-chain)" (auto-split at each milestone release, Phase B, §6.1).
+// Quest cuts (until the Phase-C double-leaf) are the only "Owed (preview)" figures (§6.2).
+
+import React from "react";
+import Link from "next/link";
+import { useWallet, useConnection } from "@solana/wallet-adapter-react";
+import { getAgencyDashboard, AgencyDashboard, agencyQuestClaimInit } from "@/lib/agency";
+import { fmtUsdc, signAndSendInstructions } from "@/lib/marketplace";
+import { MPanel, MStatus } from "@/components/marketplace/ui";
+import AgencyAddCreators from "@/components/marketplace/AgencyAddCreators";
+
+export default function AgencyDashboardPage() {
+  const wallet = useWallet();
+  const { connection } = useConnection();
+  const [data, setData] = React.useState<AgencyDashboard | null>(null);
+  const [noAgency, setNoAgency] = React.useState(false);
+  const [loadError, setLoadError] = React.useState(false);
+  const [claiming, setClaiming] = React.useState<string | null>(null);
+  const reload = React.useCallback(() => {
+    setLoadError(false);
+    getAgencyDashboard().then((d) => { setData(d); setNoAgency(false); }).catch((e: any) => {
+      if (e?.status === 404) setNoAgency(true);   // authed but not an agency
+      else setLoadError(true);                    // transient error ⇒ don't get stuck on "loading…"
+    });
+  }, []);
+  React.useEffect(reload, [reload]);
+
+  async function claimQuestCut(campaignId: string) {
+    setClaiming(campaignId);
+    try {
+      const { instructions } = await agencyQuestClaimInit(campaignId);
+      await signAndSendInstructions(wallet, connection, instructions);
+      setTimeout(reload, 2500); // let the indexer mark it claimed
+    } catch (e: any) {
+      alert(e?.message || "Claim failed");
+    } finally { setClaiming(null); }
+  }
+
+  // !agencyMe → onboarding CTA (mirrors studio/page.tsx's BrandOnboard fallback).
+  if (noAgency) {
+    return (
+      <div style={{ maxWidth: 520, margin: "60px auto", padding: "0 32px" }}>
+        <MPanel title="Become an Agency">
+          <div style={{ padding: 24, display: "grid", gap: 16, textAlign: "center" }}>
+            <div style={{ fontSize: 13.5, color: "var(--ink-2)", lineHeight: 1.55 }}>
+              Represent multiple creators, accept deals on their behalf, and earn an agreed commission on what they make through the platform.
+            </div>
+            <Link href="/agency-onboarding" className="btn btn-primary" style={{ justifyContent: "center" }}>
+              Register your agency →
+            </Link>
+          </div>
+        </MPanel>
+      </div>
+    );
+  }
+  if (loadError && !data) return (
+    <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)", display: "grid", gap: 14, justifyItems: "center" }}>
+      <div>Couldn’t load your agency dashboard.</div>
+      <button onClick={reload} className="btn btn-primary">Retry</button>
+    </div>
+  );
+  if (!data) return <div style={{ padding: 60, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>loading…</div>;
+
+  const { agency, roster, deals } = data;
+  const pendingInvites = data.pendingInvites ?? [];   // unregistered email invites (not yet on Klout)
+  const activeRoster = roster.filter((r) => r.status === "ACTIVE");
+  // DEAL cut is PAID on-chain at each milestone release (Phase B) — this sums the agency's
+  // on-chain-paid cut across released deal-milestones (REAL, not a preview).
+  // (Quest cut is tracked off-chain as "Owed (preview)" until the Phase-C double-leaf, §6.2.)
+  const dealCutPaidOnChain = deals.reduce((s, d) => {
+    const bps = d.agencyCommissionBps ?? 0;
+    return s + Math.round((Number(d.releasedUsdc || 0) * bps) / 10000);
+  }, 0);
+
+  return (
+    <div style={{ background: "var(--bg-0)", minHeight: "100%" }}>
+      <section style={{ borderBottom: "1px solid var(--line-1)" }}>
+        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "32px 32px 22px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <div className="avatar" style={{ width: 56, height: 56, fontSize: 26 }}>
+              {agency.logoUrl ? <img src={agency.logoUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : agency.name[0]}
+            </div>
+            <div>
+              <h1 style={{ fontSize: 30, fontWeight: 500, letterSpacing: "-0.03em", margin: 0 }}>{agency.name}</h1>
+              <div style={{ fontSize: 12.5, color: "var(--ink-2)", fontFamily: "var(--font-mono)", marginTop: 5 }}>
+                Agency · {activeRoster.length} creators · {deals.length} managed deals
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, max-content)", marginTop: 22, background: "var(--bg-1)", border: "1px solid var(--line-1)", borderRadius: 8, width: "fit-content" }}>
+            {[
+              { k: "Roster", v: String(activeRoster.length), c: "var(--ink-0)" },
+              { k: "Managed Deals", v: String(deals.length), c: "var(--ink-0)" },
+              // DEAL cuts are PAID on-chain (real). Quest cuts (interim) would show as a separate "Owed (preview)" stat.
+              { k: "Paid (on-chain)", v: fmtUsdc(String(dealCutPaidOnChain)), c: "var(--lime)" },
+            ].map((s, i) => (
+              <div key={i} style={{ padding: "13px 22px", borderRight: i < 2 ? "1px solid var(--line-1)" : "none" }}>
+                <div style={{ fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.k}</div>
+                <div className="mono tabular" style={{ fontSize: 20, fontWeight: 500, marginTop: 3, color: s.c }}>{s.v}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 10 }}>
+            “Paid (on-chain)” = your agreed % auto-split to your wallet at each deal-milestone release (Phase B). Quest cuts are tracked separately as “Owed (preview)” until the on-chain quest double-leaf (Phase C, §6.2).
+          </div>
+        </div>
+      </section>
+
+      <section style={{ maxWidth: 1280, margin: "24px auto 60px", padding: "0 32px", display: "flex", flexDirection: "column", gap: 20 }}>
+        {/* Add creators (CSV / single / invite-link) — gated to ACTIVE|VERIFIED */}
+        <AgencyAddCreators status={agency.status} onChanged={reload} />
+
+        {/* Roster */}
+        <MPanel title="Roster" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{roster.length + pendingInvites.length} total</span>}>
+          {roster.length === 0 && pendingInvites.length === 0 ? (
+            <div style={{ padding: 28, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 12.5 }}>No creators yet — invite one by email to get started.</div>
+          ) : (
+            <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+              {/* Registered creators — full profile. */}
+              {roster.map((r) => (
+                <div key={r.id} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14 }}>
+                  <div className="avatar" style={{ width: 34, height: 34, fontSize: 15 }}>
+                    {r.creator.avatarUrl ? <img src={r.creator.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : r.creator.displayName[0]}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-0)" }}>{r.creator.displayName}</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>${r.creator.handle}</div>
+                  </div>
+                  {/* "Agreed %" — the commission, never framed as realized money. */}
+                  <div style={{ fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>{(r.commissionBps / 100).toFixed(2)}% agreed</div>
+                  <MStatus status={r.status} size="sm" />
+                </div>
+              ))}
+              {/* Unregistered email invites — email-only (no handle sent). Auto-move into the
+                  registered rows above once the person signs up + verifies that email. */}
+              {pendingInvites.map((p) => (
+                <div key={p.id} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14 }}>
+                  <div className="avatar" style={{ width: 34, height: 34, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-3)" }}>✉</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.email}</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>invited — not on Klout yet</div>
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>{(p.commissionBps / 100).toFixed(2)}% agreed</div>
+                  <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", padding: "3px 8px", borderRadius: 6, background: "var(--bg-3)", color: "var(--ink-3)", textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap" }}>
+                    {p.status === "REMINDED" ? "reminded" : p.status === "EMAILED" ? "invite sent" : "pending"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </MPanel>
+
+        {/* Managed-creator deals */}
+        <MPanel title="Managed Deals" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{deals.length} total</span>}>
+          {deals.length === 0 ? (
+            <div style={{ padding: 28, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 12.5 }}>No deals for your creators yet.</div>
+          ) : (
+            <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+              {deals.map((d) => {
+                const bps = d.agencyCommissionBps ?? 0;
+                const owed = Math.round((Number(d.releasedUsdc || 0) * bps) / 10000);
+                return (
+                  <Link key={d.id} href={`/marketplace/campaigns/${d.campaignId}`} style={{ textDecoration: "none" }}>
+                    <div style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14, cursor: "pointer" }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-0)" }}>{d.title}</div>
+                        <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>
+                          {d.brand} · ${d.creator.handle} · {fmtUsdc(d.totalUsdc)} total
+                        </div>
+                      </div>
+                      {/* Deal cut is PAID on-chain at each milestone release (Phase B): agreed % + amount paid. */}
+                      <div style={{ textAlign: "right" }}>
+                        <div style={{ fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Agreed % · paid on-chain</div>
+                        <div className="mono tabular" style={{ fontSize: 14, fontWeight: 500, marginTop: 2, color: "var(--lime)" }}>
+                          {(bps / 100).toFixed(2)}% · {fmtUsdc(String(owed))}
+                        </div>
+                      </div>
+                      <MStatus status={d.status} size="sm" />
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </MPanel>
+
+        {/* Quest commissions — ON-CHAIN claimable (Phase C double-leaf). The agency
+            claims its aggregated cut with its own signature into its own wallet. */}
+        {data.questClaims && data.questClaims.length > 0 && (
+          <MPanel title="Quest Commissions" right={<span style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)" }}>{fmtUsdc(data.questCutClaimableUsdc || "0")} claimable</span>}>
+            <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+              {data.questClaims.map((q) => (
+                <div key={q.campaignId} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-0)" }}>{q.title}</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>{q.brand} · {fmtUsdc(q.amountUsdc)} USDC</div>
+                  </div>
+                  {q.claimed ? (
+                    <span style={{ fontSize: 12, color: "var(--up)", fontFamily: "var(--font-mono)" }}>✓ Claimed</span>
+                  ) : (
+                    <button disabled={claiming === q.campaignId || !wallet.connected} onClick={() => claimQuestCut(q.campaignId)}
+                      className="btn btn-primary" style={{ opacity: claiming === q.campaignId || !wallet.connected ? 0.5 : 1 }}>
+                      {claiming === q.campaignId ? "Claiming…" : "Claim"}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </MPanel>
+        )}
+      </section>
+    </div>
+  );
+}

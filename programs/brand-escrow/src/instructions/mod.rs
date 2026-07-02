@@ -8,3 +8,4 @@ pub mod refund;
 pub mod set_quest_winners;
 pub mod claim_quest;
 pub mod reclaim_quest_expired;
+pub mod set_deal_agency;
