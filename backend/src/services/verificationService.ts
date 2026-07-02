@@ -26,6 +26,12 @@ import { metricFetchKey } from "./platformCapabilities";
 const HOLD_HOURS = Number(process.env.MILESTONE_RELEASE_HOLD_HOURS || "48");
 const MODE = (process.env.VERIFICATION_MODE || "content_only") as "content_only" | "author_bound";
 const MAX_FETCH_ATTEMPTS = 5;
+// Metric milestones (a threshold like "shares ≥ 50k") get a bigger fetch-retry budget: the
+// data source (Apify for TikTok) is flaky/rate-limited, and a legit post must not be failed
+// just because a scrape run missed. Non-metric tasks keep the tight budget.
+const MAX_FETCH_ATTEMPTS_METRIC = Number(process.env.MAX_FETCH_ATTEMPTS_METRIC || "12");
+// Short-TTL success cache (see fetchContentCached).
+const CONTENT_TTL_MS = Number(process.env.VERIFY_CONTENT_TTL_MS || "300000"); // 5 min
 
 export type Predicate = { label: string; pass: boolean; detail: string };
 export type Verdict = {
@@ -198,6 +204,27 @@ export async function fetchContent(platform: string, url: string): Promise<Fetch
   }
 }
 
+// A deal submits ONE post URL to EVERY milestone at once (submitDealUrl), so the verifier would
+// otherwise scrape the SAME URL once per milestone → N flaky Apify runs, one of which fails by
+// luck. Cache SUCCESSFUL fetches for a short TTL so all milestones of a deal reuse ONE scrape
+// (robust + far cheaper). Failures are never cached → they always retry fresh.
+const contentCache = new Map<string, { at: number; content: FetchedContent }>();
+export async function fetchContentCached(platform: string, url: string): Promise<FetchedContent | null> {
+  if (!url) return null;
+  const key = `${platform}|${url}`;
+  const hit = contentCache.get(key);
+  if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.content;
+  const content = await fetchContent(platform, url);
+  if (content) {
+    contentCache.set(key, { at: Date.now(), content });
+    if (contentCache.size > 500) { // light prune of expired entries
+      const cutoff = Date.now() - CONTENT_TTL_MS;
+      for (const [k, v] of contentCache) if (v.at < cutoff) contentCache.delete(k);
+    }
+  }
+  return content;
+}
+
 // ── content predicates (post-authenticity rule, §19.1) ───────────────────────
 
 export function checkContentPredicates(
@@ -235,7 +262,7 @@ export async function buildVerdict(opts: {
     return { pass: false, retryable: false, source: "structural", reason: "Evidence URL is invalid or on the wrong platform.", predicates: structural.predicates };
   }
 
-  const content = await fetchContent(platform, url);
+  const content = await fetchContentCached(platform, url);
   if (!content) {
     // transient or wrong link — retried; after MAX attempts the caller fails it
     return {
@@ -306,7 +333,7 @@ export async function verifyTrackedLinkPlacement(opts: {
     const url = opts.postUrl ?? "";
     const structural = structuralCheck(url, opts.platform);
     if (!structural.ok) return { pass: false, retryable: false, source: "structural", reason: "Evidence URL is invalid or on the wrong platform.", predicates: structural.predicates };
-    const content = await fetchContent(opts.platform, url);
+    const content = await fetchContentCached(opts.platform, url);
     if (!content) return { pass: false, retryable: true, source: "fetch", reason: `Could not fetch the ${opts.platform} post — will retry.`, predicates: [{ label: "Post fetched", pass: false, detail: "fetch failed" }] };
     const hay = `${content.text} ${JSON.stringify(content.raw ?? "")}`.toLowerCase();
     const found = hay.includes(needle);
@@ -391,7 +418,8 @@ export async function verifyDealMilestone(milestoneId: string): Promise<void> {
 
   if (verdict.retryable) {
     const attempts = Number(evidence.attempts ?? 0) + 1;
-    if (attempts < MAX_FETCH_ATTEMPTS) {
+    const maxAttempts = m.metric ? MAX_FETCH_ATTEMPTS_METRIC : MAX_FETCH_ATTEMPTS; // metric = bigger budget (flaky source)
+    if (attempts < maxAttempts) {
       await prisma.dealMilestone.update({
         where: { id: m.id },
         data: { evidence: { ...evidence, attempts, lastTriedAt: new Date().toISOString() } as any, verifyVerdict: verdict as any },
@@ -510,7 +538,8 @@ export async function verifyQuestSubmission(submissionId: string): Promise<void>
   if (verdict.retryable) {
     const snap = (sub.metricsSnapshot as any) ?? {};
     const attempts = Number(snap._attempts ?? 0) + 1;
-    if (attempts < MAX_FETCH_ATTEMPTS) {
+    const maxAttempts = (params as any).minMetric ? MAX_FETCH_ATTEMPTS_METRIC : MAX_FETCH_ATTEMPTS; // metric = bigger budget
+    if (attempts < maxAttempts) {
       await prisma.submission.update({
         where: { id: sub.id },
         data: { metricsSnapshot: { ...snap, _attempts: attempts } as any, verdict: verdict as any, lastCheckedAt: new Date() },
@@ -527,7 +556,7 @@ export async function verifyQuestSubmission(submissionId: string): Promise<void>
   const hasThreshold = !!(params as any).minMetric;
   const status: "PASSED" | "TRACKING" | "FAILED" = !verdict.pass ? "FAILED" : hasThreshold ? "TRACKING" : "PASSED";
 
-  const content = verdict.pass ? await fetchContent(sub.platform, sub.postUrl ?? "").catch(() => null) : null;
+  const content = verdict.pass ? await fetchContentCached(sub.platform, sub.postUrl ?? "").catch(() => null) : null;
   await prisma.submission.update({
     where: { id: sub.id },
     data: {

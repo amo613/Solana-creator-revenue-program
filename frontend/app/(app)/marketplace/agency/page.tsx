@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { getAgencyDashboard, AgencyDashboard, agencyQuestClaimInit } from "@/lib/agency";
 import { fmtUsdc, signAndSendInstructions } from "@/lib/marketplace";
-import { MPanel, MStatus } from "@/components/marketplace/ui";
+import { MPanel, MStatus, Addr } from "@/components/marketplace/ui";
 import AgencyAddCreators from "@/components/marketplace/AgencyAddCreators";
 
 export default function AgencyDashboardPage() {
@@ -67,14 +67,12 @@ export default function AgencyDashboardPage() {
 
   const { agency, roster, deals } = data;
   const pendingInvites = data.pendingInvites ?? [];   // unregistered email invites (not yet on Klout)
+  const earningsByCreator = data.earningsByCreator ?? [];
+  const payments = data.payments ?? [];
   const activeRoster = roster.filter((r) => r.status === "ACTIVE");
-  // DEAL cut is PAID on-chain at each milestone release (Phase B) — this sums the agency's
-  // on-chain-paid cut across released deal-milestones (REAL, not a preview).
-  // (Quest cut is tracked off-chain as "Owed (preview)" until the Phase-C double-leaf, §6.2.)
-  const dealCutPaidOnChain = deals.reduce((s, d) => {
-    const bps = d.agencyCommissionBps ?? 0;
-    return s + Math.round((Number(d.releasedUsdc || 0) * bps) / 10000);
-  }, 0);
+  // DEAL cut is PAID on-chain at each milestone release (Phase B). Use the backend's on-chain-derived
+  // total (it correctly handles dispute-reduced milestones + per-milestone floors) — not a client estimate.
+  const dealCutPaidOnChain = Number(data.totalDealCutPaidOnChainUsdc ?? 0);
 
   return (
     <div style={{ background: "var(--bg-0)", minHeight: "100%" }}>
@@ -154,6 +152,28 @@ export default function AgencyDashboardPage() {
           )}
         </MPanel>
 
+        {/* Earnings by creator — on-chain-paid DEAL cut, grouped per creator ("which creator earned what") */}
+        {earningsByCreator.length > 0 && (
+          <MPanel title="Earnings by Creator" right={<span style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)" }}>{fmtUsdc(String(dealCutPaidOnChain))} total</span>}>
+            <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+              {earningsByCreator.map((e) => (
+                <div key={e.creator.handle} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14 }}>
+                  <div className="avatar" style={{ width: 34, height: 34, fontSize: 15, overflow: "hidden" }}>
+                    {e.creator.avatarUrl ? <img src={e.creator.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : e.creator.displayName[0]}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-0)" }}>{e.creator.displayName}</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>
+                      ${e.creator.handle} · {e.dealCount} deal{e.dealCount === 1 ? "" : "s"}{e.commissionBps ? ` · ${(e.commissionBps / 100).toFixed(2)}% agreed` : ""}
+                    </div>
+                  </div>
+                  <div className="mono tabular" style={{ fontSize: 15, fontWeight: 500, color: "var(--lime)" }}>{fmtUsdc(e.earnedUsdc)}</div>
+                </div>
+              ))}
+            </div>
+          </MPanel>
+        )}
+
         {/* Managed-creator deals */}
         <MPanel title="Managed Deals" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{deals.length} total</span>}>
           {deals.length === 0 ? (
@@ -162,7 +182,7 @@ export default function AgencyDashboardPage() {
             <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
               {deals.map((d) => {
                 const bps = d.agencyCommissionBps ?? 0;
-                const owed = Math.round((Number(d.releasedUsdc || 0) * bps) / 10000);
+                const owed = Number(d.dealCutPaidUsdc ?? 0);   // on-chain-paid cut (backend-derived)
                 return (
                   <Link key={d.id} href={`/marketplace/campaigns/${d.campaignId}`} style={{ textDecoration: "none" }}>
                     <div style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14, cursor: "pointer" }}>
@@ -187,6 +207,28 @@ export default function AgencyDashboardPage() {
             </div>
           )}
         </MPanel>
+
+        {/* Payouts — individual on-chain deal-cut releases (Creator · Deal · Milestone · amount · tx). */}
+        {payments.length > 0 && (
+          <MPanel title="Payouts" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{payments.length} on-chain</span>}>
+            <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
+              {payments.map((p, i) => (
+                <div key={p.tx ?? i} style={{ background: "var(--bg-1)", padding: "12px 16px", display: "flex", alignItems: "center", gap: 14 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--ink-0)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {p.dealTitle} <span style={{ color: "var(--ink-3)", fontWeight: 400 }}>· milestone {p.milestoneIndex + 1}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>
+                      {p.brand} · ${p.creator.handle}{p.at ? ` · ${new Date(p.at).toLocaleDateString()}` : ""}
+                    </div>
+                  </div>
+                  {p.tx && <Addr value={p.tx} />}
+                  <span className="mono tabular" style={{ color: "var(--up)", fontWeight: 500 }}>+{fmtUsdc(p.amountUsdc)}</span>
+                </div>
+              ))}
+            </div>
+          </MPanel>
+        )}
 
         {/* Quest commissions — ON-CHAIN claimable (Phase C double-leaf). The agency
             claims its aggregated cut with its own signature into its own wallet. */}

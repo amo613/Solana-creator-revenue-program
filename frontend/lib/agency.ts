@@ -52,11 +52,29 @@ export interface AgencyPendingInvite {
   status: "PENDING" | "EMAILED" | "REMINDED";
   createdAt: string;
 }
+export interface AgencyEarningsByCreator {
+  creator: { handle: string; displayName: string; avatarUrl: string | null };
+  dealCount: number;
+  commissionBps: number;       // the creator's current agreed commission (0 if no active link)
+  earnedUsdc: string;          // Σ on-chain-paid DEAL cut for this creator (raw USDC, 6 decimals)
+}
+export interface AgencyPayment {
+  creator: { handle: string; displayName: string; avatarUrl: string | null };
+  dealTitle: string;
+  brand: string;
+  milestoneIndex: number;
+  amountUsdc: string;          // the cut paid to the agency in this release (raw USDC)
+  tx: string | null;           // on-chain release tx signature
+  at: string | null;           // ISO timestamp
+  campaignId: string | null;
+}
 export interface AgencyDashboard {
   agency: Agency;
   roster: AgencyRosterEntry[];
   pendingInvites?: AgencyPendingInvite[];   // unregistered email invites (shown in the same roster list)
   deals: AgencyManagedDeal[];
+  earningsByCreator?: AgencyEarningsByCreator[];  // per-creator on-chain-paid deal cut
+  payments?: AgencyPayment[];                     // individual payout lines (deal cuts, with tx)
   totalDealCutPaidOnChainUsdc?: string;
   questClaims?: AgencyQuestClaim[];          // ON-CHAIN claimable quest cuts (Phase C)
   questCutClaimableUsdc?: string;

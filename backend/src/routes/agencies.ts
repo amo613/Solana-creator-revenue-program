@@ -491,7 +491,7 @@ export async function agencyRoutes(app: FastifyInstance) {
       include: {
         creator: { select: { handle: true, displayName: true, avatarUrl: true } },
         campaign: { select: { id: true, title: true, brand: { select: { name: true } } } },
-        milestones: { select: { amountUsdc: true, status: true, releaseTx: true, disputeCreatorShareUsdc: true } },
+        milestones: { select: { index: true, amountUsdc: true, status: true, releaseTx: true, disputeCreatorShareUsdc: true, approvedAt: true } },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -541,6 +541,41 @@ export async function agencyRoutes(app: FastifyInstance) {
     const questCutClaimableRaw = questClaims.filter((q) => !q.claimed).reduce((a, q) => a + q.amountUsdc, 0n);
     const questCutClaimedRaw = questClaims.filter((q) => q.claimed).reduce((a, q) => a + q.amountUsdc, 0n);
 
+    // Per-creator earnings rollup (on-chain-paid DEAL cut) — "which creator earned what".
+    const activeBpsByHandle = new Map<string, number>();
+    for (const l of roster) if (l.status === "ACTIVE") activeBpsByHandle.set(l.creator.handle, l.commissionBps);
+    const byCreator = new Map<string, { creator: { handle: string; displayName: string; avatarUrl: string | null }; dealCount: number; earned: bigint }>();
+    for (const d of dealRows) {
+      const cur = byCreator.get(d.creator.handle) ?? { creator: d.creator, dealCount: 0, earned: 0n };
+      cur.dealCount += 1;
+      cur.earned += BigInt(d.dealCutPaidUsdc);
+      byCreator.set(d.creator.handle, cur);
+    }
+    const earningsByCreator = [...byCreator.values()]
+      .map((v) => ({ creator: v.creator, dealCount: v.dealCount, commissionBps: activeBpsByHandle.get(v.creator.handle) ?? 0, earnedUsdc: v.earned.toString() }))
+      .sort((a, b) => (BigInt(b.earnedUsdc) - BigInt(a.earnedUsdc) > 0n ? 1 : -1));
+
+    // Individual payout lines — one per released deal-milestone that carried a cut, with the REAL
+    // on-chain release tx. This is the agency's payout ledger (deal cuts; quest cuts = claim panel).
+    const payments = deals.flatMap((d) => {
+      const bps = BigInt(d.agencyCommissionBps ?? 0);
+      if (bps === 0n) return [] as any[];
+      return d.milestones
+        .filter((m) => m.status === "APPROVED" && m.releaseTx != null)
+        .map((m) => ({ cut: ((m.disputeCreatorShareUsdc ?? m.amountUsdc) * bps) / 10000n, m, d }))
+        .filter((x) => x.cut > 0n)
+        .map((x) => ({
+          creator: x.d.creator,                             // { handle, displayName, avatarUrl }
+          dealTitle: x.d.campaign?.title ?? "",
+          brand: x.d.campaign?.brand?.name ?? "",
+          milestoneIndex: x.m.index,
+          amountUsdc: x.cut.toString(),
+          tx: x.m.releaseTx,
+          at: x.m.approvedAt ? x.m.approvedAt.toISOString() : null,
+          campaignId: x.d.campaign?.id ?? null,
+        }));
+    }).sort((a, b) => (a.at && b.at ? (a.at < b.at ? 1 : -1) : 0)); // newest first
+
     return {
       agency,                                  // incl. status + company fields (A0.1 = single source of truth)
       roster: roster.map((l) => ({
@@ -558,6 +593,8 @@ export async function agencyRoutes(app: FastifyInstance) {
         createdAt: p.createdAt.toISOString(),
       })),
       deals: dealRows,
+      earningsByCreator,                                       // per-creator on-chain-paid deal cut
+      payments,                                                // individual payout lines (deal cuts, with tx)
       totalDealCutPaidOnChainUsdc: dealCutPaidRaw.toString(),  // PAID on-chain (deals)
       questClaims: questClaimRows,                             // ON-CHAIN claimable quest cuts (Phase C)
       questCutClaimableUsdc: questCutClaimableRaw.toString(),
