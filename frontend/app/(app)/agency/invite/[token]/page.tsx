@@ -26,17 +26,27 @@ export default function AgencyInviteLanding() {
   }, [token]);
 
   const [accepting, setAccepting] = React.useState(false);
+  const [errMsg, setErrMsg] = React.useState<string | null>(null);
 
   async function acceptAndJoin() {
     setAccepting(true);
+    setErrMsg(null);
     // If the wallet is ALREADY a registered creator, the click IS the confirmation → the link
     // goes ACTIVE server-side; send them to my-deals where they see/manage the agency link.
     try {
       const r = await acceptInvite(token);
       if (r?.ok) { router.push("/marketplace/my-deals"); return; }
       // { needsOnboarding: true } → fall through to onboarding, carrying the token.
-    } catch {
-      // 401 (not signed in) / not a creator → onboard, carrying the token.
+    } catch (e: any) {
+      // ONLY "not signed in" (401) routes to onboarding. Real 4xx (already have an agency, blocked,
+      // link invalid) show the server's message inline — never silently dump the user into onboarding.
+      const status = e?.status;
+      if (status && status !== 401) {
+        setErrMsg(e?.message || "Could not accept this invite.");
+        setAccepting(false);
+        return;
+      }
+      // 401 / network → fall through to onboarding, carrying the token.
     }
     try {
       const blob = JSON.parse(localStorage.getItem("onboarding") || "{}");
@@ -96,6 +106,13 @@ export default function AgencyInviteLanding() {
                 style={{ width: "100%", padding: "14px", borderRadius: 10, fontWeight: 800, fontSize: 14, border: "none", cursor: accepting ? "not-allowed" : "pointer", background: "var(--lime)", color: "#07080a", opacity: accepting ? 0.6 : 1 }}>
                 {accepting ? "Accepting…" : "Accept & join Klout →"}
               </button>
+              {errMsg && (
+                <div style={{ fontSize: 12.5, color: "var(--down)", lineHeight: 1.5, textAlign: "center" }}>
+                  {errMsg}
+                  {" "}
+                  <a href="/marketplace/my-deals" style={{ color: "var(--lime)", textDecoration: "none" }}>Manage in My Deals →</a>
+                </div>
+              )}
             </div>
           </div>
         )}

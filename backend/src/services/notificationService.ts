@@ -293,11 +293,11 @@ export async function attachNotificationEmail(
   wallet: string,
   rawEmail: string,
   opts?: { alreadyVerified?: boolean }
-): Promise<void> {
+): Promise<"ok" | "email_taken" | "invalid" | "error"> {
   const email = rawEmail.toLowerCase().trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     logger.warn({ wallet }, "[Notify] attachNotificationEmail: invalid email shape — ignored");
-    return;
+    return "invalid";
   }
   const alreadyVerified = !!opts?.alreadyVerified;
   try {
@@ -308,7 +308,7 @@ export async function attachNotificationEmail(
     // (Privy already OTP-verified it). The privyDid clause guards the race where the
     // privy-link write hasn't flipped emailVerified yet when onboarding /init runs —
     // otherwise a Privy user gets a redundant "confirm your email" mail.
-    if (existing?.email === email && (existing.emailVerified || !!existing.privyDid)) return;
+    if (existing?.email === email && (existing.emailVerified || !!existing.privyDid)) return "ok";
 
     // alreadyVerified=true (Privy path): trust the upstream, no token, no mail.
     // alreadyVerified=false (manual path): generate a single-use verify token + send mail.
@@ -328,13 +328,49 @@ export async function attachNotificationEmail(
       },
     });
 
-    if (!alreadyVerified && verifyToken) {
+    if (alreadyVerified) {
+      // Privy already OTP-verified this email → fire the agency-invite conversion (choke-point parity
+      // with the verify-link path). No-op until a Creator row exists — creators.ts /init fires it again.
+      fireAgencyInviteConversion(wallet, email).catch(() => null);
+    } else if (verifyToken) {
       const verifyUrl = `${BACKEND_PUBLIC_URL}/api/notifications/verify-email/${verifyToken}`;
-      sendVerifyMail(email, verifyUrl).catch((err) =>
+      sendVerifyMail(email, verifyUrl, wallet).catch((err) =>
         logger.error({ err, wallet }, "[Notify] verify mail failed")
       );
     }
-  } catch (err) {
+    return "ok";
+  } catch (err: any) {
+    if (err?.code === "P2002") {
+      // The email is already @unique-bound to ANOTHER wallet — do NOT pretend success.
+      logger.warn({ wallet, email }, "[Notify] email already linked to ANOTHER wallet — not attached (P2002)");
+      return "email_taken";
+    }
     logger.error({ err, wallet }, "[Notify] attachNotificationEmail failed (swallowed)");
+    return "error";
   }
+}
+
+// Fire the (idempotent) agency-invite conversion for a wallet whose email is now proven. Dynamic
+// import breaks the service→route cycle (agencies.ts imports this service). No-op without a Creator
+// row yet — creators.ts /init fires it again once the creator exists (covers the Privy signup order).
+export async function fireAgencyInviteConversion(walletAddress: string, rawEmail: string | null): Promise<void> {
+  const email = (rawEmail || "").trim().toLowerCase();
+  if (!email) return;
+  try {
+    const { convertPendingAgencyInvitesForEmail } = await import("../routes/agencies");
+    await convertPendingAgencyInvitesForEmail(walletAddress, email);
+  } catch (err) {
+    logger.warn({ err: (err as Error)?.message, walletAddress }, "[Notify] agency-invite conversion failed");
+  }
+}
+
+// THE single choke point for "an email is now verified": set the flag, clear the token, and fire the
+// agency-invite conversion. EVERY path that proves an email (verify-link click, Privy OTP) routes here
+// so conversion can never silently drift away from a future verification path again.
+export async function markEmailVerified(walletAddress: string, rawEmail: string | null): Promise<void> {
+  await prisma.notificationContact.update({
+    where: { walletAddress },
+    data: { emailVerified: true, emailVerifyToken: null },
+  }).catch((err) => logger.error({ err, walletAddress }, "[Notify] markEmailVerified update failed"));
+  await fireAgencyInviteConversion(walletAddress, rawEmail);
 }

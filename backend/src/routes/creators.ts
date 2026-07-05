@@ -14,7 +14,7 @@ import { randomBytes } from "crypto";
 import { getSolPriceUsd } from "../utils/solPrice";
 import { TOKEN_DECIMALS } from "../constants";
 import { publishActivity, publishFeedItem, makeFeedId } from "../services/activityFeed";
-import { notify, attachNotificationEmail } from "../services/notificationService";
+import { notify, attachNotificationEmail, fireAgencyInviteConversion } from "../services/notificationService";
 import { recomputeCreatorKloutScore } from "./valuation";
 import axios from "axios";
 
@@ -482,6 +482,14 @@ export async function creatorRoutes(app: FastifyInstance) {
         logger.warn({ err, wallet }, "[Creators] notification contact upsert failed at init")
       );
     }
+
+    // If this wallet's email was already verified BEFORE the creator existed (Privy OTP fires
+    // /privy-link before onboarding), the agency-invite conversion couldn't run yet — fire it now
+    // that the Creator row exists. Fire-and-forget; idempotent (skips already-linked invites).
+    (async () => {
+      const c = await prisma.notificationContact.findUnique({ where: { walletAddress: wallet }, select: { email: true, emailVerified: true } });
+      if (c?.emailVerified && c.email) await fireAgencyInviteConversion(wallet, c.email);
+    })().catch(() => null);
 
     return creator;
   });

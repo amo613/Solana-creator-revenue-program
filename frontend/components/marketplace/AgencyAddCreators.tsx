@@ -4,6 +4,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { MPanel } from "@/components/marketplace/ui";
 import {
   bulkInvite, BulkRow, BulkSummary,
@@ -73,9 +74,9 @@ export default function AgencyAddCreators({ status, onChanged }: { status: strin
   if (gated) {
     return (
       <MPanel title="Add Creators">
-        <div title="Complete your agency profile (logo + bio) to unlock inviting"
-          style={{ padding: 24, textAlign: "center", color: "var(--ink-3)", fontSize: 13, fontFamily: "var(--font-mono)", cursor: "not-allowed" }}>
-          Add a logo + bio to your agency profile to start inviting creators.
+        <div style={{ padding: 24, textAlign: "center", color: "var(--ink-3)", fontSize: 13, display: "grid", gap: 14, justifyItems: "center" }}>
+          <div style={{ fontFamily: "var(--font-mono)" }}>Add a logo + bio to your agency profile to start inviting creators.</div>
+          <Link href="/agency-onboarding" className="btn btn-primary" style={{ justifyContent: "center" }}>Complete your profile →</Link>
         </div>
       </MPanel>
     );

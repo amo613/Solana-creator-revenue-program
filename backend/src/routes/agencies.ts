@@ -7,6 +7,7 @@ import { requireWalletAuth, requireAdmin, AuthenticatedRequest } from "../middle
 import { notify, attachNotificationEmail } from "../services/notificationService";
 import { sendAgencyOutreachEmail } from "../services/resendMailerService";
 import { buildClaimQuestInstructions } from "../services/escrowService";
+import { verifyTargetedLinkOwnership, reserveInviteLinkUse, releaseInviteLinkUse } from "../services/agencyInviteHelpers";
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
 
@@ -95,7 +96,9 @@ export async function inviteCreatorByEmail(
   const pending = await prisma.pendingAgencyInvite.upsert({
     where: { agencyId_email: { agencyId: agency.id, email } },
     create: { agencyId: agency.id, email, commissionBps, status: "PENDING", expiresAt },
-    update: { commissionBps },
+    // Re-invite of an existing (possibly EXPIRED) row must revive it, not just tweak the %: reset the
+    // 30-day window, status and reminder flag — else the hourly job re-expires it within the hour.
+    update: { commissionBps, status: "PENDING", expiresAt, reminderSentAt: null },
   });
   if (await canSendOutreach(agency.id, agency.status === "VERIFIED")) {
     try {
@@ -128,9 +131,18 @@ export async function convertPendingAgencyInvitesForEmail(walletAddress: string,
   });
   for (const pi of pendings) {
     const blocked = await prisma.agencyBlock.findUnique({ where: { agencyId_creatorWallet: { agencyId: pi.agencyId, creatorWallet: walletAddress } } });
-    if (blocked) continue;
+    if (blocked) {
+      // Creator blocked this agency → the invite can never convert; terminal it (no ghost reminders / dashboard row).
+      await prisma.pendingAgencyInvite.update({ where: { id: pi.id }, data: { status: "DECLINED" } }).catch(() => null);
+      continue;
+    }
     const active = await prisma.agencyCreator.findFirst({ where: { creatorId: creator.id, status: "ACTIVE" } });
-    if (active) continue;
+    if (active) {
+      // Already ACTIVE: with THIS agency → already on the roster (CLAIMED); with ANOTHER → L1 loser
+      // (EXPIRED). Either way terminal, so it stops reminding + showing as pending (review fix).
+      await prisma.pendingAgencyInvite.update({ where: { id: pi.id }, data: { status: active.agencyId === pi.agencyId ? "CLAIMED" : "EXPIRED" } }).catch(() => null);
+      continue;
+    }
     const existing = await prisma.agencyCreator.findFirst({ where: { agencyId: pi.agencyId, creatorId: creator.id, status: "PENDING" } });
     const link = existing ?? await prisma.agencyCreator.create({
       data: { agencyId: pi.agencyId, creatorId: creator.id, status: "PENDING", initiatedBy: "AGENCY", commissionBps: pi.commissionBps, inviteLinkId: pi.inviteLinkId ?? undefined },
@@ -440,6 +452,19 @@ export async function agencyRoutes(app: FastifyInstance) {
     }
   );
 
+  // ── POST /pending-invites/:id/revoke — the AGENCY retracts an email-only invite it hasn't
+  //    converted yet (typo'd email, wrong %). Ownership-checked; the row is removed so a fresh
+  //    re-invite starts clean (and it stops the 30-day auto-convert + reminder).
+  app.post<{ Params: { id: string } }>("/pending-invites/:id/revoke", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const req = request as AuthenticatedRequest;
+    const agency = await prisma.agency.findUnique({ where: { walletAddress: req.wallet! }, select: { id: true } });
+    if (!agency) return reply.code(404).send({ error: "No agency profile" });
+    const pi = await prisma.pendingAgencyInvite.findUnique({ where: { id: request.params.id }, select: { agencyId: true } });
+    if (!pi || pi.agencyId !== agency.id) return reply.code(404).send({ error: "Invite not found" });
+    await prisma.pendingAgencyInvite.delete({ where: { id: request.params.id } }).catch(() => null);
+    return { ok: true };
+  });
+
   // ── GET /roster/mine — the CREATOR's own agency relationship(s), for marketplace/my-deals.
   //    ACTIVE (managed) first, then any PENDING invite awaiting their Accept/Decline. [] if none.
   app.get("/roster/mine", { preHandler: [requireWalletAuth] }, async (request) => {
@@ -502,7 +527,9 @@ export async function agencyRoutes(app: FastifyInstance) {
     // Dispute/partial-release shrinks this automatically — no ledger table needed.
     let dealCutPaidRaw = 0n;
     const dealRows = deals.map((d) => {
-      const released = d.milestones.filter((m) => m.status === "APPROVED" && m.releaseTx != null);
+      // APPROVED is set ONLY after an on-chain release/dispute succeeds; releaseTx can be null on an
+      // alreadyDone retry (RPC timeout → re-run finds the receipt), so status alone is the truth.
+      const released = d.milestones.filter((m) => m.status === "APPROVED");
       const bps = BigInt(d.agencyCommissionBps ?? 0);
       // Cut base = what the CREATOR actually received on-chain: the reduced share for a partial
       // dispute (disputeCreatorShareUsdc), else the full milestone amount (review fix). Sum the
@@ -561,7 +588,7 @@ export async function agencyRoutes(app: FastifyInstance) {
       const bps = BigInt(d.agencyCommissionBps ?? 0);
       if (bps === 0n) return [] as any[];
       return d.milestones
-        .filter((m) => m.status === "APPROVED" && m.releaseTx != null)
+        .filter((m) => m.status === "APPROVED") // released on-chain; releaseTx may be null on an alreadyDone retry
         .map((m) => ({ cut: ((m.disputeCreatorShareUsdc ?? m.amountUsdc) * bps) / 10000n, m, d }))
         .filter((x) => x.cut > 0n)
         .map((x) => ({
@@ -785,6 +812,12 @@ export async function agencyRoutes(app: FastifyInstance) {
     const creator = await prisma.creator.findUnique({ where: { walletAddress: req.wallet! } });
     if (!creator) return { needsOnboarding: true }; // not a creator yet → onboard (frontend carries the token)
 
+    // TARGETED links bind ONLY the intended creator — a leaked one-shot token can't rope in someone
+    // else (shared helper, identical to the onboarding-carrier path in valuation.ts).
+    if (!(await verifyTargetedLinkOwnership(link, creator.id))) {
+      return reply.code(403).send({ error: "This invite link is for a different creator" });
+    }
+
     const blocked = await prisma.agencyBlock.findUnique({ where: { agencyId_creatorWallet: { agencyId: link.agencyId, creatorWallet: creator.walletAddress } } });
     if (blocked) return reply.code(403).send({ error: "You have blocked this agency" });
     const active = await prisma.agencyCreator.findFirst({ where: { creatorId: creator.id, status: "ACTIVE" } });
@@ -793,23 +826,45 @@ export async function agencyRoutes(app: FastifyInstance) {
     // Clicking the link is the consent → activate directly. Reuse a prior PENDING link for this
     // agency if one exists, else create; then flip ACTIVE.
     const existing = await prisma.agencyCreator.findFirst({ where: { agencyId: link.agencyId, creatorId: creator.id, status: "PENDING" } });
+
+    // Reserve a use slot ATOMICALLY — except when the existing PENDING was created by THIS very
+    // link (onboarding-carrier path: it already reserved a use, re-counting would wrongly exhaust a
+    // one-shot TARGETED link). A PENDING from any OTHER source (email invite, direct roster invite)
+    // never consumed a link use, so activating it via this link MUST count one.
+    const reservedHere = existing?.inviteLinkId !== link.id;
+    if (reservedHere && !(await reserveInviteLinkUse(link.id, link.maxUses))) {
+      return reply.code(409).send({ error: "This invite link has reached its use limit" });
+    }
+
     let ac;
     try {
       ac = existing
         ? await prisma.agencyCreator.update({ where: { id: existing.id }, data: { status: "ACTIVE", respondedAt: new Date(), commissionBps: link.commissionBps, inviteLinkId: link.id } })
         : await prisma.agencyCreator.create({ data: { agencyId: link.agencyId, creatorId: creator.id, status: "ACTIVE", initiatedBy: "AGENCY", commissionBps: link.commissionBps, inviteLinkId: link.id, respondedAt: new Date() } });
     } catch (e: any) {
+      if (reservedHere) await releaseInviteLinkUse(link.id); // roll back only a slot we actually reserved
       // A0.8 partial unique index (one ACTIVE agency per creator) → return 409, never 500.
       if (e?.code === "P2002") return reply.code(409).send({ error: "You already have an active agency" });
       throw e;
     }
-    if (!existing) await prisma.agencyInviteLink.update({ where: { id: link.id }, data: { uses: { increment: 1 } } }).catch(() => null);
 
     // The creator chose this agency → expire any competing PENDING invites.
     await prisma.agencyCreator.updateMany({
       where: { creatorId: creator.id, status: "PENDING", id: { not: ac.id } },
       data: { status: "EXPIRED", respondedAt: new Date() },
     }).catch(() => null);
+
+    // This creator's own email-only invite from THIS agency (if any) is now consummated → CLAIMED,
+    // so it stops reminding + showing under the agency's pending list (review fix, terminal state).
+    (async () => {
+      const contact = await prisma.notificationContact.findUnique({ where: { walletAddress: creator.walletAddress }, select: { email: true, emailVerified: true } });
+      if (contact?.emailVerified && contact.email) {
+        await prisma.pendingAgencyInvite.updateMany({
+          where: { agencyId: link.agencyId, email: contact.email, status: { in: ["PENDING", "EMAILED", "REMINDED"] } },
+          data: { status: "CLAIMED" },
+        });
+      }
+    })().catch(() => null);
 
     // Notify the agency that the creator joined via the link.
     notify(link.agency.walletAddress, "AGENCY_LINK_ACCEPTED", {
@@ -845,8 +900,12 @@ export async function agencyRoutes(app: FastifyInstance) {
       const req = request as AuthenticatedRequest;
       const agency = await prisma.agency.findUnique({ where: { id: request.params.id } });
       if (!agency) return reply.code(404).send({ error: "Agency not found" });
-      await prisma.agencyReport.create({
-        data: { agencyId: agency.id, reportedByWallet: req.wallet!, reason: request.body?.reason || null },
+      // Upsert on (agencyId, reportedByWallet) — one open report per reporter, so a single wallet
+      // can't flood the table with duplicate rows (mirrors AgencyBlock's dedupe).
+      await prisma.agencyReport.upsert({
+        where: { agencyId_reportedByWallet: { agencyId: agency.id, reportedByWallet: req.wallet! } },
+        create: { agencyId: agency.id, reportedByWallet: req.wallet!, reason: request.body?.reason || null },
+        update: { reason: request.body?.reason || null, status: "OPEN" },
       });
       return { ok: true };
     }

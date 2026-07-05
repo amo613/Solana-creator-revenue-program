@@ -116,6 +116,10 @@ export const respondToRosterInvite = (linkId: string, accept: boolean) =>
 export const revokeRosterLink = (linkId: string) =>
   fetchAPI<{ ok: boolean; status: string }>(`/api/agencies/roster/${linkId}/revoke`, { method: "POST", body: JSON.stringify({}) });
 
+// Agency retracts an unconverted email-only invite (typo / wrong %). Removes the pending row.
+export const revokePendingInvite = (id: string) =>
+  fetchAPI<{ ok: boolean }>(`/api/agencies/pending-invites/${id}/revoke`, { method: "POST", body: JSON.stringify({}) });
+
 // ── Creator-side: my own agency relationship (shown + managed in marketplace/my-deals) ───────
 export interface MyAgencyLink {
   id: string;                                        // AgencyCreator.id (pass to respond/revoke)

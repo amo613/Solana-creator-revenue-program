@@ -655,6 +655,7 @@ model AgencyReport {
   createdAt        DateTime @default(now())
   agency           Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
 
+  @@unique([agencyId, reportedByWallet])
   @@index([agencyId, status])
 }
 
@@ -850,6 +851,10 @@ model Deal {
   // SNAPSHOT so a live deal keeps its terms even if the roster link later ends (L3).
   agencyId            String?
   agencyCommissionBps Int?
+  // TRUE once set_deal_agency is proven PERMANENTLY unpinnable (PayoutsAlreadyStarted): a payout
+  // already ran on the legacy path, so the sidecar can never be pinned. Flags the deal for manual
+  // admin review (agency compensation) instead of the release job looping forever.
+  agencyPinFailed     Boolean         @default(false)
   campaign      Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   creator       Creator         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   agency        Agency?         @relation(fields: [agencyId], references: [id], onDelete: SetNull)
@@ -934,6 +939,10 @@ model QuestWinner {
   campaignId  String
   creatorId   String
   amountUsdc  BigInt
+  // Agency snapshot at first qualification (mirrors Deal.agencyCommissionBps): FROZEN so re-rolls
+  // stay consistent with already-claimed leaves. null = solo winner (no agency cut).
+  agencyId            String?
+  agencyCommissionBps Int?
   merkleProof Json
   claimed     Boolean  @default(false)
   claimTx     String?

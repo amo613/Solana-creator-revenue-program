@@ -20,6 +20,7 @@ import { buildMerkleTree } from "../services/merkleService";
 import {
   releaseMilestoneOnChain,
   setDealAgencyOnChain,
+  isPayoutsAlreadyStartedError,
   refundOnChain,
   setQuestWinnersOnChain,
   fetchCampaignOnChain,
@@ -56,6 +57,11 @@ async function processAutoReleases() {
     // BEFORE the release. CRITICAL: if it can't be pinned, WITHHOLD the release (continue) and
     // retry next tick — never pay out on the legacy path when the deal owes an agency a cut.
     if (deal.agencyId && deal.agencyCommissionBps != null && deal.agency) {
+      if (deal.agencyPinFailed) {
+        // Sidecar PERMANENTLY unpinnable (a payout already ran legacy). Do NOT auto-release on the
+        // legacy path — leave it flagged for manual admin review (agency compensation), no loop.
+        continue;
+      }
       try {
         const r = await setDealAgencyOnChain({
           campaignPda: campaign.escrowCampaignPda,
@@ -65,6 +71,13 @@ async function processAutoReleases() {
         });
         if (r.sig) await indexEscrowTransaction(r.sig).catch(() => 0);
       } catch (e: any) {
+        if (isPayoutsAlreadyStartedError(e)) {
+          // PERMANENT: the sidecar can never be pinned. Flag once + stop looping; a human decides
+          // between a legacy release and manual agency compensation (queryable: Deal.agencyPinFailed).
+          await prisma.deal.update({ where: { id: deal.id }, data: { agencyPinFailed: true } }).catch(() => null);
+          logger.error({ dealId: deal.id, agencyId: deal.agencyId }, "[CampaignMonitor] set_deal_agency PERMANENTLY failed (PayoutsAlreadyStarted) — deal FLAGGED for manual review, withholding");
+          continue;
+        }
         logger.error({ err: e?.message, dealId: deal.id }, "[CampaignMonitor] set_deal_agency reconcile failed — WITHHOLDING release until pinned");
         continue;
       }
@@ -294,11 +307,30 @@ export async function rollQuestWinners(campaignId: string): Promise<void> {
   // share (no extra USDC), as a SEPARATE merkle leaf the agency claims with its own
   // signature. Aggregate per-agency (one leaf per distinct agency) because the on-chain
   // claim_quest replay-guard is per (quest, claimant) — several cuts → one combined leaf.
-  const activeLinks = await prisma.agencyCreator.findMany({
-    where: { creatorId: { in: winnerIds }, status: "ACTIVE" },
-    select: { creatorId: true, commissionBps: true, agencyId: true, agency: { select: { walletAddress: true } } },
+  //
+  // SNAPSHOT per winner at first qualification (review fix): re-resolving live agency links on
+  // EVERY roll corrupts already-claimed leaves when a winner joins/leaves an agency mid-quest.
+  // Existing winners keep their FROZEN stored snapshot; newcomers capture their current ACTIVE link.
+  const snapById = new Map<string, { agencyId: string; commissionBps: number }>();
+  for (const w of c.winners) {
+    if (w.agencyId && w.agencyCommissionBps != null) snapById.set(w.creatorId, { agencyId: w.agencyId, commissionBps: w.agencyCommissionBps });
+  }
+  const newcomerActive = await prisma.agencyCreator.findMany({
+    where: { creatorId: { in: newcomers.map((p) => p.creatorId) }, status: "ACTIVE" },
+    select: { creatorId: true, commissionBps: true, agencyId: true },
   });
-  const linkByCreator = new Map(activeLinks.map((l) => [l.creatorId, l]));
+  for (const l of newcomerActive) snapById.set(l.creatorId, { agencyId: l.agencyId, commissionBps: l.commissionBps });
+
+  const agencyIds = [...new Set([...snapById.values()].map((s) => s.agencyId))];
+  const agencyWallets = agencyIds.length
+    ? await prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, walletAddress: true } })
+    : [];
+  const walletByAgencyId = new Map(agencyWallets.map((a) => [a.id, a.walletAddress]));
+  const linkByCreator = new Map<string, { commissionBps: number; agencyId: string; agency: { walletAddress: string } }>();
+  for (const [creatorId, s] of snapById) {
+    const wal = walletByAgencyId.get(s.agencyId);
+    if (wal) linkByCreator.set(creatorId, { commissionBps: s.commissionBps, agencyId: s.agencyId, agency: { walletAddress: wal } });
+  }
   const { creatorNet, agencyAgg, collisions } = computeQuestAllocations({ winnerIds, walletById, linkByCreator, perWinner });
   for (const id of collisions) {
     logger.warn(`[CampaignMonitor] quest ${c.id}: agency wallet collides with a winner — skipping split for creator ${id}`);
@@ -326,9 +358,11 @@ export async function rollQuestWinners(campaignId: string): Promise<void> {
   for (const id of winnerIds) {
     const wallet = walletById.get(id)!;
     const proof = (tree.proofs.get(wallet) ?? []).map((p) => p.toString("hex"));
+    const snap = snapById.get(id);
     await prisma.questWinner.upsert({
       where: { campaignId_creatorId: { campaignId: c.id, creatorId: id } },
-      create: { campaignId: c.id, creatorId: id, amountUsdc: creatorNet.get(id)!, merkleProof: proof },
+      // create stores the FROZEN agency snapshot; update NEVER touches it (kept consistent with claimed leaves).
+      create: { campaignId: c.id, creatorId: id, amountUsdc: creatorNet.get(id)!, merkleProof: proof, agencyId: snap?.agencyId ?? null, agencyCommissionBps: snap?.commissionBps ?? null },
       update: { amountUsdc: creatorNet.get(id)!, merkleProof: proof },
     });
   }

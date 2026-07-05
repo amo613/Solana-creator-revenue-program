@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import axios from "axios";
 import { calculateValuation } from "../services/valuationService";
+import { verifyTargetedLinkOwnership, reserveInviteLinkUse, releaseInviteLinkUse } from "../services/agencyInviteHelpers";
 import { computeKloutScore, type ScorePlatform } from "../services/scoreService";
 import { generateKloutVerdict, classifyCreatorCategory } from "../services/openrouterService";
 import { getCategory } from "../services/categoryConfig";
@@ -614,42 +615,14 @@ export async function linkDiscoveryToCreator(creatorId: string, platform: MktPla
     if (creator.pendingAgencyInviteToken) {
       const link = await prisma.agencyInviteLink.findUnique({ where: { token: creator.pendingAgencyInviteToken } });
       const usable = link && !link.revoked && (!link.expiresAt || link.expiresAt > new Date()) && (link.maxUses == null || link.uses < link.maxUses);
-      // TARGETED links (review fix): a leaked/reshared one-shot token must NOT bind a DIFFERENT
-      // creator. Verify the claimer actually owns the link's targetPlatform/targetHandle (via a
-      // claimed discovery row or a connected handle). OPEN links bind anyone (by design).
-      let targetOk = true;
-      if (usable && link && link.mode === "TARGETED") {
-        const tp = link.targetPlatform;
-        const th = normHandle(link.targetHandle || "");
-        if (!tp || !th) {
-          targetOk = false;
-        } else {
-          const claimedDisc = await prisma.discoveryCreator.findFirst({
-            where: { platform: tp as any, handle: { equals: th, mode: "insensitive" }, claimedByCreatorId: creatorId },
-            select: { id: true },
-          });
-          if (claimedDisc) {
-            targetOk = true;
-          } else {
-            const full = await prisma.creator.findUnique({ where: { id: creatorId }, select: { xHandle: true, instagramHandle: true, tiktokHandle: true, youtubeChannelId: true, handle: true } });
-            const fieldVal = tp === "X" ? full?.xHandle : tp === "INSTAGRAM" ? full?.instagramHandle : tp === "TIKTOK" ? full?.tiktokHandle : tp === "YOUTUBE" ? (full?.youtubeChannelId || full?.handle) : null;
-            targetOk = !!fieldVal && normHandle(fieldVal) === th;
-          }
-        }
-      }
+      // TARGETED links (shared helper): a leaked/reshared one-shot token must NOT bind a DIFFERENT
+      // creator. OPEN links bind anyone (by design). Same gate as POST /invite/:token/accept.
+      const targetOk = usable && link ? await verifyTargetedLinkOwnership(link, creatorId) : false;
       if (usable && link && targetOk) {
-        // Reserve a use slot ATOMICALLY before forming the link (review fix): the conditional
-        // updateMany (uses < maxUses) means concurrent conversions can't exceed maxUses. Roll
-        // the slot back if the link couldn't actually form (block / L1 / duplicate).
-        const reserved = await prisma.agencyInviteLink.updateMany({
-          where: { id: link.id, revoked: false, ...(link.maxUses != null ? { uses: { lt: link.maxUses } } : {}) },
-          data: { uses: { increment: 1 } },
-        });
-        if (reserved.count === 1) {
+        // Reserve a use slot ATOMICALLY before forming the link (shared helper); roll back on failure.
+        if (await reserveInviteLinkUse(link.id, link.maxUses)) {
           const created = await linkAgencyPending(creator, link.agencyId, link.commissionBps, link.id);
-          if (!created) {
-            await prisma.agencyInviteLink.update({ where: { id: link.id }, data: { uses: { decrement: 1 } } }).catch(() => null);
-          }
+          if (!created) await releaseInviteLinkUse(link.id);
         }
       }
       // Clear the carrier either way (consumed or stale) so it can't re-fire.
@@ -692,7 +665,7 @@ async function linkAgencyPending(
         heading: `${agency?.name ?? "An agency"} invited you to their roster`,
         body: `They offer to manage your deals for a ${(commissionBps / 100).toFixed(2)}% commission. Accept or decline in your dashboard.`,
         ctaText: "Review invite →",
-        ctaUrl: `${(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "")}/creator`,
+        ctaUrl: `${(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "")}/marketplace/my-deals`,
       },
     }).catch(() => null);
     return true;

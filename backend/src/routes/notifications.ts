@@ -11,9 +11,8 @@ import prisma from "../config/database";
 import logger from "../config/logger";
 import { requireWalletAuth, AuthenticatedRequest } from "../middleware/auth";
 import { sendVerifyMail, NotificationEvent } from "../services/resendMailerService";
-import { attachNotificationEmail } from "../services/notificationService";
+import { attachNotificationEmail, markEmailVerified } from "../services/notificationService";
 import { extractContactFromIdentityToken } from "../services/privyService";
-import { convertPendingAgencyInvitesForEmail } from "./agencies";
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
 const BACKEND_PUBLIC_URL =
@@ -126,26 +125,40 @@ export async function notificationRoutes(app: FastifyInstance) {
       const emailChanged = rawEmail !== undefined && rawEmail !== existing?.email;
       const verifyToken = emailChanged ? randomUUID() : undefined;
 
-      const contact = await prisma.notificationContact.upsert({
-        where: { walletAddress: wallet },
-        create: {
-          walletAddress: wallet,
-          email: rawEmail,
-          emailVerified: false,
-          emailVerifyToken: verifyToken,
-          privyDid,
-        },
-        update: {
-          ...(rawEmail !== undefined ? { email: rawEmail } : {}),
-          ...(emailChanged ? { emailVerified: false, emailVerifyToken: verifyToken } : {}),
-          ...(privyDid !== undefined ? { privyDid } : {}),
-        },
-      });
+      let contact;
+      try {
+        contact = await prisma.notificationContact.upsert({
+          where: { walletAddress: wallet },
+          create: {
+            walletAddress: wallet,
+            email: rawEmail,
+            emailVerified: false,
+            emailVerifyToken: verifyToken,
+            privyDid,
+          },
+          update: {
+            ...(rawEmail !== undefined ? { email: rawEmail } : {}),
+            ...(emailChanged ? { emailVerified: false, emailVerifyToken: verifyToken } : {}),
+            ...(privyDid !== undefined ? { privyDid } : {}),
+          },
+        });
+      } catch (err: any) {
+        // email + privyDid are both @unique — a collision means another wallet already owns it.
+        if (err?.code === "P2002") {
+          const t = String(err?.meta?.target ?? "");
+          return reply.code(409).send({
+            error: t.includes("email")
+              ? "This email is already linked to another wallet — sign in with that wallet or use a different email."
+              : "This identity is already linked to another wallet.",
+          });
+        }
+        throw err;
+      }
 
       // Send verify mail (best-effort, never block the response).
       if (emailChanged && rawEmail && verifyToken) {
         const verifyUrl = `${BACKEND_PUBLIC_URL}/api/notifications/verify-email/${verifyToken}`;
-        sendVerifyMail(rawEmail, verifyUrl).catch((err) =>
+        sendVerifyMail(rawEmail, verifyUrl, wallet).catch((err) =>
           logger.error({ err, wallet }, "[Notifications] verify mail failed")
         );
       }
@@ -213,17 +226,9 @@ export async function notificationRoutes(app: FastifyInstance) {
       if (!contact) {
         return reply.redirect(`${FRONTEND_URL}/?email_verified=0`);
       }
-      await prisma.notificationContact.update({
-        where: { id: contact.id },
-        data: { emailVerified: true, emailVerifyToken: null },
-      });
-      // Email now proven to belong to this wallet → convert any email-only agency invites for
-      // this address into PENDING roster links (fire-and-forget; never blocks the redirect).
-      if (contact.email) {
-        convertPendingAgencyInvitesForEmail(contact.walletAddress, contact.email).catch((err) =>
-          logger.warn({ err, wallet: contact.walletAddress }, "[Notifications] agency-invite conversion failed")
-        );
-      }
+      // Single choke point: sets emailVerified + clears token + converts any email-only agency
+      // invites for this now-proven email (conversion is fire-and-forget inside — never blocks).
+      await markEmailVerified(contact.walletAddress, contact.email);
       return reply.redirect(`${FRONTEND_URL}/?email_verified=1`);
     }
   );

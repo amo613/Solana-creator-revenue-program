@@ -148,9 +148,39 @@ export default function MyDealsPage() {
 function AgencyPanel() {
   const [links, setLinks] = React.useState<MyAgencyLink[] | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
-  const load = React.useCallback(() => { getMyAgencyLinks().then((d) => setLinks(d.links)).catch(() => setLinks([])); }, []);
+  const [err, setErr] = React.useState<string | null>(null);
+  const load = React.useCallback(() => {
+    getMyAgencyLinks().then((d) => { setLinks(d.links); setErr(null); }).catch((e: any) => setErr(e?.message || "load failed"));
+  }, []);
   React.useEffect(() => { load(); }, [load]);
+
+  // A transient fetch failure must NOT silently hide a PENDING invite — my-deals is the only
+  // creator-side surface for it. Show a retry instead of pretending there are no invites.
+  if (err && !links) {
+    return (
+      <MPanel title="Agency" accent="var(--lime)">
+        <div style={{ padding: 16, display: "flex", alignItems: "center", gap: 12, fontSize: 12.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>
+          Couldn’t load your agency invites.
+          <button onClick={load} className="btn btn-ghost" style={{ padding: "4px 10px", fontSize: 12 }}>Retry</button>
+        </div>
+      </MPanel>
+    );
+  }
   if (!links || links.length === 0) return null;
+
+  // Every mutation surfaces the server's error (e.g. 409 "already have an active agency") instead of
+  // failing silently as an unhandled rejection.
+  const act = async (id: string, fn: () => Promise<unknown>) => {
+    setBusy(id);
+    try {
+      await fn();
+      load();
+      // Tell the (persistent) nav badge to re-read its pending count — it won't remount on its own.
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("klout:agency-invites-changed"));
+    }
+    catch (e: any) { alert(e?.message || "Something went wrong"); }
+    finally { setBusy(null); }
+  };
 
   return (
     <MPanel title="Agency" accent="var(--lime)">
@@ -174,17 +204,17 @@ function AgencyPanel() {
               {l.status === "PENDING" ? (
                 <div style={{ display: "flex", gap: 8 }}>
                   <button disabled={busy === l.id} className="btn btn-primary" style={{ padding: "8px 14px", fontSize: 12.5 }}
-                    onClick={async () => { setBusy(l.id); try { await respondToRosterInvite(l.id, true); load(); } finally { setBusy(null); } }}>
+                    onClick={() => act(l.id, () => respondToRosterInvite(l.id, true))}>
                     <Icon.check /> Accept
                   </button>
                   <button disabled={busy === l.id} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 12.5 }}
-                    onClick={async () => { setBusy(l.id); try { await respondToRosterInvite(l.id, false); load(); } finally { setBusy(null); } }}>
+                    onClick={() => act(l.id, () => respondToRosterInvite(l.id, false))}>
                     Decline
                   </button>
                 </div>
               ) : (
                 <button disabled={busy === l.id} className="btn btn-ghost" style={{ padding: "8px 14px", fontSize: 12.5, color: "var(--down)" }}
-                  onClick={async () => { setBusy(l.id); try { await revokeRosterLink(l.id); load(); } finally { setBusy(null); } }}>
+                  onClick={() => act(l.id, () => revokeRosterLink(l.id))}>
                   Leave agency
                 </button>
               )}

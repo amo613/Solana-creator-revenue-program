@@ -256,6 +256,17 @@ export async function openDealOnChain(params: {
   return { sig, alreadyDone: false };
 }
 
+/** Anchor `PayoutsAlreadyStarted` (code 6027 / 0x178b): the deal already ran a payout on the
+ *  legacy path, so its sidecar can NEVER be pinned. Matches ONLY context-bound shapes of the
+ *  error (Anchor log line, preflight custom-code, polling InstructionError JSON) — never a bare
+ *  "6027" substring, which could appear inside a tx signature/slot in a TRANSIENT message and
+ *  wrongly flag the deal permanently (agencyPinFailed has no auto-recovery). */
+const PAYOUTS_STARTED_RE = /payoutsalreadystarted|custom program error:\s*(0x178b|6027)\b|error (?:code|number):\s*6027\b|"custom":\s*6027\b/;
+export function isPayoutsAlreadyStartedError(e: unknown): boolean {
+  const s = String((e as any)?.message ?? e ?? "").toLowerCase();
+  return PAYOUTS_STARTED_RE.test(s);
+}
+
 /**
  * set_deal_agency — pins the agency + commission for an already-opened deal (AGENCY.md
  * D-6b). Admin-signed, one-shot. Idempotent: existing sidecar PDA → alreadyDone. Call

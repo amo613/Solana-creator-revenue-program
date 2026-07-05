@@ -183,6 +183,17 @@ function highlight(text: string, accent: Accent): string {
     return `<span style="color:${accent.hex};font-weight:600;">${text}</span>`;
 }
 
+// Escape USER-CONTROLLED text before interpolating it into email HTML (agency names/bios etc.) —
+// without this, an agency named `<a href=…>` injects live markup into a Klout-branded mail.
+function escapeHtml(s: string): string {
+    return s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 export async function send24hNotification(
     email: string,
     handle: string,
@@ -316,21 +327,24 @@ export async function sendAgencyOutreachEmail(opts: {
 }): Promise<void> {
     const a = ACCENT_LIME;
     const pct = (opts.commissionBps / 100).toFixed(opts.commissionBps % 100 === 0 ? 0 : 2);
-    const note = opts.message ? para(highlight(`“${opts.message}”`, a)) : "";
+    // agencyName + message are AGENCY-controlled free text → escape before any HTML context
+    // (subject stays raw: it is a plain-text header, entities would render literally there).
+    const name = escapeHtml(opts.agencyName);
+    const note = opts.message ? para(highlight(`“${escapeHtml(opts.message)}”`, a)) : "";
     await sendMail({
         from: { email: FROM_EMAIL, name: FROM_NAME },
         to: [{ email: opts.email }],
         subject: `${opts.agencyName} added you to their roster on Klout`,
         headers: { "List-Unsubscribe": `<mailto:${FROM_EMAIL}?subject=unsubscribe>` },
         html: emailShell({
-            preheader: `${opts.agencyName} wants to manage your brand deals (${pct}% commission).`,
+            preheader: `${name} wants to manage your brand deals (${pct}% commission).`,
             accent: a,
             badge: "AGENCY INVITE",
-            heading: `${opts.agencyName} invited you to their roster.`,
+            heading: `${name} invited you to their roster.`,
             body:
-                para(`<strong style="color:${INK_0};">${opts.agencyName}</strong> added you to their roster on Klout and offers to manage your brand deals for a <strong style="color:${INK_0};">${pct}%</strong> commission.`) +
+                para(`<strong style="color:${INK_0};">${name}</strong> added you to their roster on Klout and offers to manage your brand deals for a <strong style="color:${INK_0};">${pct}%</strong> commission.`) +
                 note +
-                para(`Sign up with <strong style="color:${INK_0};">this email address</strong> to review and accept — the invite lands in your dashboard automatically once you verify it, and nothing binds until you say yes. <strong>Not represented by ${opts.agencyName}?</strong> Ignore this email, unsubscribe below, or <a href="${opts.reportUrl}" style="color:${a.hex};">report it here</a>.`),
+                para(`Sign up with <strong style="color:${INK_0};">this email address</strong> to review and accept — the invite lands in your dashboard automatically once you verify it, and nothing binds until you say yes. <strong>Not represented by ${name}?</strong> Ignore this email, unsubscribe below, or <a href="${opts.reportUrl}" style="color:${a.hex};">report it here</a>.`),
             ctaText: "Sign up & review →",
             ctaUrl: opts.signupUrl,
             unsubscribeUrl: `mailto:${FROM_EMAIL}?subject=unsubscribe`,
@@ -825,7 +839,7 @@ export async function sendEventMail(
  * Separate from sendEventMail (different lifecycle, no unsubscribe link —
  * the user explicitly asked for this).
  */
-export async function sendVerifyMail(to: string, verifyUrl: string): Promise<void> {
+export async function sendVerifyMail(to: string, verifyUrl: string, walletAddress?: string): Promise<void> {
     const a = ACCENT_LIME;
     await sendMail({
         from: { email: FROM_EMAIL, name: FROM_NAME },
@@ -838,6 +852,9 @@ export async function sendVerifyMail(to: string, verifyUrl: string): Promise<voi
             heading: "Bist du das?",
             body:
                 para(`Du hast diese E-Mail-Adresse als Benachrichtigungs-Kontakt für ${highlight("Klout", a)} hinterlegt.`) +
+                // Name the wallet this verification binds to, so a recipient can spot a binding they never
+                // initiated (anti-squat: someone else can't quietly capture your invites via your inbox).
+                (walletAddress ? para(`Sie wird mit der Wallet ${highlight(`${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}`, a)} verknüpft. Kennst du diese Wallet nicht? Dann ignoriere diese E-Mail — es wird nichts verknüpft.`) : "") +
                 para("Klicke unten, um sie zu bestätigen. Der Link ist nur einmal gültig.") +
                 `<p style="margin:18px 0 0;font-family:${FONT};font-size:12px;line-height:1.55;color:${INK_2};">Ohne Bestätigung bekommst du keine Klout-Updates — keine Verifizierung, kein IPO-Launch, keine Dividenden-Erinnerungen.</p>`,
             ctaText: "E-Mail bestätigen →",

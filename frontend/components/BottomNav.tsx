@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useCreatorMe } from "@/lib/hooks";
-import { useAgencyMe } from "@/lib/useAgencyMe";
+import { useAgencyMe, usePendingAgencyInviteCount } from "@/lib/useAgencyMe";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
 
@@ -31,6 +31,7 @@ export default function BottomNav() {
     const { publicKey } = useWallet();
     const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
     const { data: agencyMe, loading: agencyLoading } = useAgencyMe();
+    const pendingAgencyInvites = usePendingAgencyInviteCount();
     const [moreOpen, setMoreOpen] = useState(false);
 
     // Marketplace pages get the marketplace tabs; everything else the exchange tabs.
@@ -59,6 +60,7 @@ export default function BottomNav() {
         if (inMarketplace) {
             // Marketplace overflow: the desktop MARKET_LINKS not in the primary 4 + switch back.
             base.push({ href: "/marketplace/brands", label: "Brands", icon: "storefront" });
+            base.push({ href: "/marketplace/inbox", label: "Inbox", icon: "inbox" });
             base.push({ href: "/marketplace/leaderboard", label: "Leaderboard", icon: "emoji_events" });
             // L5: Agency tab visible ONLY when logged in as an agency.
             if (!agencyLoading && agencyMe) {
@@ -214,6 +216,11 @@ export default function BottomNav() {
                                     }}
                                 />
 
+                                {link.href === "/marketplace/my-deals" && pendingAgencyInvites > 0 && (
+                                    <span className="absolute" style={{ top: 5, right: "calc(50% - 24px)", minWidth: 15, height: 15, lineHeight: "15px", textAlign: "center", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "#d2ff3a", color: "#07080a", padding: "0 3px", zIndex: 1 }}>
+                                        {pendingAgencyInvites}
+                                    </span>
+                                )}
                                 <span
                                     className="material-symbols-outlined text-[22px] transition-all duration-200"
                                     style={

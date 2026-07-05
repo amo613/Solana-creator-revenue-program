@@ -15,6 +15,7 @@ import {
   fetchCampaignOnChain,
   openDealOnChain,
   setDealAgencyOnChain,
+  isPayoutsAlreadyStartedError,
   resolveDisputeOnChain,
   refundOnChain,
   campaignPda as deriveCampaignPda,
@@ -1534,7 +1535,9 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       const sub = await prisma.submission.upsert({
         where: { taskId_creatorId: { taskId: task.id, creatorId: me.id } },
         create: { campaignId: task.campaignId, creatorId: me.id, taskId: task.id, platform: task.platform, postUrl: url ?? null, status: "VERIFYING" },
-        update: { postUrl: url ?? null, status: "VERIFYING", verdict: undefined },
+        // Resetting metricsSnapshot clears the sticky _attempts counter so a resubmitted URL gets a
+        // FRESH fetch-retry budget (else a once-exhausted submission hard-fails after one attempt).
+        update: { postUrl: url ?? null, status: "VERIFYING", verdict: undefined, metricsSnapshot: {} },
       });
       setImmediate(async () => {
         try {
@@ -1692,7 +1695,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const d = await prisma.dispute.findUnique({
         where: { id: request.params.id },
-        include: { deal: { include: { creator: true, campaign: { include: { brand: true } }, milestones: true } } },
+        include: { deal: { include: { creator: true, agency: { select: { walletAddress: true } }, campaign: { include: { brand: true } }, milestones: true } } },
       });
       if (!d) return reply.code(404).send({ error: "Dispute not found" });
       if (d.status === "RESOLVED") return reply.code(400).send({ error: "Already resolved" });
@@ -1703,6 +1706,32 @@ export async function marketplaceRoutes(app: FastifyInstance) {
       if (d.deal && d.milestoneIndex != null) {
         const campaign = d.deal.campaign;
         if (!campaign.escrowCampaignPda) return reply.code(400).send({ error: "Campaign has no escrow PDA" });
+
+        // Reconcile the agency sidecar BEFORE resolving on-chain (mirrors processAutoReleases): a
+        // dispute can be the FIRST settlement of a milestone, and resolving on the legacy path when
+        // the deal owes an agency would short the agency AND (via released_count) permanently brick
+        // set_deal_agency for the rest of the deal. Transient pin failure ⇒ abort the resolve.
+        if (d.deal.agencyId && d.deal.agencyCommissionBps != null && d.deal.agency && !d.deal.agencyPinFailed) {
+          try {
+            const r = await setDealAgencyOnChain({
+              campaignPda: campaign.escrowCampaignPda,
+              creatorWallet: d.deal.creator.walletAddress,
+              agencyWallet: d.deal.agency.walletAddress,
+              commissionBps: d.deal.agencyCommissionBps,
+            });
+            if (r.sig) await indexEscrowTransaction(r.sig).catch(() => 0);
+          } catch (e: any) {
+            if (isPayoutsAlreadyStartedError(e)) {
+              // Deal already ran a payout on the legacy path — flag it and resolve legacy (consistent).
+              await prisma.deal.update({ where: { id: d.deal.id }, data: { agencyPinFailed: true } }).catch(() => null);
+              logger.error({ dealId: d.deal.id }, "[Dispute] sidecar permanently unpinnable (PayoutsAlreadyStarted) — flagged, resolving on legacy path");
+            } else {
+              logger.error({ err: e?.message, dealId: d.deal.id }, "[Dispute] set_deal_agency reconcile failed — refusing to resolve on the legacy path");
+              return reply.code(503).send({ error: "Agency commission could not be pinned on-chain right now — the dispute was NOT resolved. Please retry shortly." });
+            }
+          }
+        }
+
         const res = await resolveDisputeOnChain({
           campaignPda: campaign.escrowCampaignPda,
           creatorWallet: d.deal.creator.walletAddress,

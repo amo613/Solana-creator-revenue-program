@@ -20,7 +20,9 @@ async function processReminders() {
   const cutoff = new Date(Date.now() - REMINDER_AFTER_MS);
   const due = await prisma.pendingAgencyInvite.findMany({
     where: {
-      status: { in: ["PENDING", "EMAILED"] },
+      // ONLY genuinely-EMAILED rows get a reminder. A PENDING row was NEVER sent (throttled/failed),
+      // so reminding it would be a FIRST contact that bypasses the 150/30d outreach cap (review fix).
+      status: "EMAILED",
       reminderSentAt: null,
       createdAt: { lte: cutoff },
       expiresAt: { gt: new Date() },

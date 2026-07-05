@@ -205,24 +205,27 @@ export async function fetchContent(platform: string, url: string): Promise<Fetch
 }
 
 // A deal submits ONE post URL to EVERY milestone at once (submitDealUrl), so the verifier would
-// otherwise scrape the SAME URL once per milestone → N flaky Apify runs, one of which fails by
-// luck. Cache SUCCESSFUL fetches for a short TTL so all milestones of a deal reuse ONE scrape
-// (robust + far cheaper). Failures are never cached → they always retry fresh.
-const contentCache = new Map<string, { at: number; content: FetchedContent }>();
+// otherwise scrape the SAME URL once per milestone → N flaky Apify runs, one of which fails by luck.
+// Cache the IN-FLIGHT fetch PROMISE (not just the resolved value) for a short TTL so that N
+// CONCURRENT verifies of the same URL all await ONE scrape (the N setImmediate verifies fire while
+// the first Apify run is still going). Only successes stay cached — a fetch that resolves null (or
+// rejects) is evicted so it retries fresh.
+const contentCache = new Map<string, { at: number; p: Promise<FetchedContent | null> }>();
 export async function fetchContentCached(platform: string, url: string): Promise<FetchedContent | null> {
   if (!url) return null;
   const key = `${platform}|${url}`;
   const hit = contentCache.get(key);
-  if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.content;
-  const content = await fetchContent(platform, url);
-  if (content) {
-    contentCache.set(key, { at: Date.now(), content });
-    if (contentCache.size > 500) { // light prune of expired entries
-      const cutoff = Date.now() - CONTENT_TTL_MS;
-      for (const [k, v] of contentCache) if (v.at < cutoff) contentCache.delete(k);
-    }
+  if (hit && Date.now() - hit.at < CONTENT_TTL_MS) return hit.p; // in-flight OR resolved success → reuse
+  const p = fetchContent(platform, url);
+  contentCache.set(key, { at: Date.now(), p });
+  // Evict on failure (only if this entry is still ours — never clobber a newer one) so it retries fresh.
+  const evict = () => { const cur = contentCache.get(key); if (cur && cur.p === p) contentCache.delete(key); };
+  p.then((c) => { if (!c) evict(); }, () => evict());
+  if (contentCache.size > 500) { // light prune of expired entries
+    const cutoff = Date.now() - CONTENT_TTL_MS;
+    for (const [k, v] of contentCache) if (v.at < cutoff) contentCache.delete(k);
   }
-  return content;
+  return p;
 }
 
 // ── content predicates (post-authenticity rule, §19.1) ───────────────────────

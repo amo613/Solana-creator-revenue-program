@@ -20,7 +20,7 @@ import { notifyMilestoneHold } from "../services/notificationService";
 import { anchorVerificationOnChain } from "../services/escrowService";
 import { metricFetchKey, isClickMetric, isClickTask } from "../services/platformCapabilities";
 import {
-  fetchContent,
+  fetchContentCached,
   promoteIfQualified,
   verifyDealMilestone,
   verifyQuestSubmission,
@@ -99,7 +99,7 @@ async function trackSubmissions() {
     } else {
       if (!sub.postUrl) continue;
       label = metricFetchKey(sub.platform, String(params.metricKey ?? "")) || String(params.metricKey ?? "views");
-      const content = await fetchContent(sub.platform, sub.postUrl).catch(() => null);
+      const content = await fetchContentCached(sub.platform, sub.postUrl).catch(() => null);
       if (!content) {
         await prisma.submission.update({ where: { id: sub.id }, data: { lastCheckedAt: new Date() } });
         continue;
@@ -155,7 +155,7 @@ async function trackMilestones() {
       const url = (m.evidence as any)?.url as string | undefined;
       if (!url) continue;
       key = metricFetchKey(platform, String(metric.key ?? "")) || String(metric.key ?? "views");
-      const content = await fetchContent(platform, url).catch(() => null);
+      const content = await fetchContentCached(platform, url).catch(() => null);
       current = content ? metricValue(content.metrics, key) : Number(metric.current ?? 0);
     }
     const reached = current >= target;

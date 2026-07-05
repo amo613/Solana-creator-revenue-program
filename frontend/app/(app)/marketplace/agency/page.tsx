@@ -8,7 +8,7 @@
 import React from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
-import { getAgencyDashboard, AgencyDashboard, agencyQuestClaimInit } from "@/lib/agency";
+import { getAgencyDashboard, AgencyDashboard, agencyQuestClaimInit, revokeRosterLink, revokePendingInvite } from "@/lib/agency";
 import { fmtUsdc, signAndSendInstructions } from "@/lib/marketplace";
 import { MPanel, MStatus, Addr } from "@/components/marketplace/ui";
 import AgencyAddCreators from "@/components/marketplace/AgencyAddCreators";
@@ -20,6 +20,7 @@ export default function AgencyDashboardPage() {
   const [noAgency, setNoAgency] = React.useState(false);
   const [loadError, setLoadError] = React.useState(false);
   const [claiming, setClaiming] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);   // revoke-in-flight (roster or pending id)
   const reload = React.useCallback(() => {
     setLoadError(false);
     getAgencyDashboard().then((d) => { setData(d); setNoAgency(false); }).catch((e: any) => {
@@ -38,6 +39,16 @@ export default function AgencyDashboardPage() {
     } catch (e: any) {
       alert(e?.message || "Claim failed");
     } finally { setClaiming(null); }
+  }
+
+  async function doRevoke(kind: "roster" | "pending", id: string, label: string) {
+    if (!window.confirm(`Remove ${label}?`)) return;
+    setBusy(id);
+    try {
+      if (kind === "roster") await revokeRosterLink(id); else await revokePendingInvite(id);
+      reload();
+    } catch (e: any) { alert(e?.message || "Failed to remove"); }
+    finally { setBusy(null); }
   }
 
   // !agencyMe → onboarding CTA (mirrors studio/page.tsx's BrandOnboard fallback).
@@ -73,6 +84,7 @@ export default function AgencyDashboardPage() {
   // DEAL cut is PAID on-chain at each milestone release (Phase B). Use the backend's on-chain-derived
   // total (it correctly handles dispute-reduced milestones + per-milestone floors) — not a client estimate.
   const dealCutPaidOnChain = Number(data.totalDealCutPaidOnChainUsdc ?? 0);
+  const earnedByHandle = new Map(earningsByCreator.map((e) => [e.creator.handle, e.earnedUsdc])); // shown per-row in the Roster panel
 
   return (
     <div style={{ background: "var(--bg-0)", minHeight: "100%" }}>
@@ -93,8 +105,8 @@ export default function AgencyDashboardPage() {
             {[
               { k: "Roster", v: String(activeRoster.length), c: "var(--ink-0)" },
               { k: "Managed Deals", v: String(deals.length), c: "var(--ink-0)" },
-              // DEAL cuts are PAID on-chain (real). Quest cuts (interim) would show as a separate "Owed (preview)" stat.
-              { k: "Paid (on-chain)", v: fmtUsdc(String(dealCutPaidOnChain)), c: "var(--lime)" },
+              // DEAL cuts are auto-paid on-chain at each release; per-payment proof lives in Payouts.
+              { k: "Commission earned", v: fmtUsdc(String(dealCutPaidOnChain)), c: "var(--lime)" },
             ].map((s, i) => (
               <div key={i} style={{ padding: "13px 22px", borderRight: i < 2 ? "1px solid var(--line-1)" : "none" }}>
                 <div style={{ fontSize: 10, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{s.k}</div>
@@ -103,7 +115,7 @@ export default function AgencyDashboardPage() {
             ))}
           </div>
           <div style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 10 }}>
-            “Paid (on-chain)” = your agreed % auto-split to your wallet at each deal-milestone release (Phase B). Quest cuts are tracked separately as “Owed (preview)” until the on-chain quest double-leaf (Phase C, §6.2).
+            Your agreed % is paid automatically to your wallet the moment each deal-milestone releases — per-payment proof (with transaction) is in Payouts below.
           </div>
         </div>
       </section>
@@ -118,21 +130,31 @@ export default function AgencyDashboardPage() {
             <div style={{ padding: 28, textAlign: "center", color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: 12.5 }}>No creators yet — invite one by email to get started.</div>
           ) : (
             <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
-              {/* Registered creators — full profile. */}
-              {roster.map((r) => (
+              {/* Registered creators — full profile, agreed %, on-chain-paid earnings, and remove. */}
+              {roster.map((r) => {
+                const earned = earnedByHandle.get(r.creator.handle);
+                return (
                 <div key={r.id} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14 }}>
                   <div className="avatar" style={{ width: 34, height: 34, fontSize: 15 }}>
                     {r.creator.avatarUrl ? <img src={r.creator.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : r.creator.displayName[0]}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-0)" }}>{r.creator.displayName}</div>
-                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>${r.creator.handle}</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>${r.creator.handle} · {(r.commissionBps / 100).toFixed(2)}% agreed</div>
                   </div>
-                  {/* "Agreed %" — the commission, never framed as realized money. */}
-                  <div style={{ fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>{(r.commissionBps / 100).toFixed(2)}% agreed</div>
+                  {/* Earnings merged in (on-chain-paid deal cut) → the Roster is the single per-creator money view. */}
+                  {earned && Number(earned) > 0 && (
+                    <div style={{ textAlign: "right" }}>
+                      <div style={{ fontSize: 9.5, color: "var(--ink-3)", fontFamily: "var(--font-mono)", textTransform: "uppercase", letterSpacing: "0.06em" }}>earned</div>
+                      <div className="mono tabular" style={{ fontSize: 13.5, fontWeight: 500, color: "var(--lime)" }}>{fmtUsdc(earned)}</div>
+                    </div>
+                  )}
                   <MStatus status={r.status} size="sm" />
+                  <button disabled={busy === r.id} onClick={() => doRevoke("roster", r.id, `${r.creator.displayName} from your roster`)}
+                    title="Remove from roster" className="btn btn-ghost" style={{ padding: "4px 9px", fontSize: 12, color: "var(--down)", opacity: busy === r.id ? 0.5 : 1 }}>✕</button>
                 </div>
-              ))}
+                );
+              })}
               {/* Unregistered email invites — email-only (no handle sent). Auto-move into the
                   registered rows above once the person signs up + verifies that email. */}
               {pendingInvites.map((p) => (
@@ -140,39 +162,20 @@ export default function AgencyDashboardPage() {
                   <div className="avatar" style={{ width: 34, height: 34, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-3)" }}>✉</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-1)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.email}</div>
-                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>invited — not on Klout yet</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>invited — not on Klout yet · {(p.commissionBps / 100).toFixed(2)}% agreed</div>
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--ink-2)", fontFamily: "var(--font-mono)" }}>{(p.commissionBps / 100).toFixed(2)}% agreed</div>
                   <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", padding: "3px 8px", borderRadius: 6, background: "var(--bg-3)", color: "var(--ink-3)", textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap" }}>
                     {p.status === "REMINDED" ? "reminded" : p.status === "EMAILED" ? "invite sent" : "pending"}
                   </span>
+                  <button disabled={busy === p.id} onClick={() => doRevoke("pending", p.id, `the invite to ${p.email}`)}
+                    title="Retract invite" className="btn btn-ghost" style={{ padding: "4px 9px", fontSize: 12, color: "var(--down)", opacity: busy === p.id ? 0.5 : 1 }}>✕</button>
                 </div>
               ))}
             </div>
           )}
         </MPanel>
 
-        {/* Earnings by creator — on-chain-paid DEAL cut, grouped per creator ("which creator earned what") */}
-        {earningsByCreator.length > 0 && (
-          <MPanel title="Earnings by Creator" right={<span style={{ fontSize: 11, color: "var(--lime)", fontFamily: "var(--font-mono)" }}>{fmtUsdc(String(dealCutPaidOnChain))} total</span>}>
-            <div style={{ display: "grid", gap: 1, background: "var(--line-1)" }}>
-              {earningsByCreator.map((e) => (
-                <div key={e.creator.handle} style={{ background: "var(--bg-1)", padding: 16, display: "flex", alignItems: "center", gap: 14 }}>
-                  <div className="avatar" style={{ width: 34, height: 34, fontSize: 15, overflow: "hidden" }}>
-                    {e.creator.avatarUrl ? <img src={e.creator.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : e.creator.displayName[0]}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-0)" }}>{e.creator.displayName}</div>
-                    <div style={{ fontSize: 12, color: "var(--ink-3)", fontFamily: "var(--font-mono)", marginTop: 3 }}>
-                      ${e.creator.handle} · {e.dealCount} deal{e.dealCount === 1 ? "" : "s"}{e.commissionBps ? ` · ${(e.commissionBps / 100).toFixed(2)}% agreed` : ""}
-                    </div>
-                  </div>
-                  <div className="mono tabular" style={{ fontSize: 15, fontWeight: 500, color: "var(--lime)" }}>{fmtUsdc(e.earnedUsdc)}</div>
-                </div>
-              ))}
-            </div>
-          </MPanel>
-        )}
+        {/* (Per-creator earnings are merged into the Roster panel above — one per-creator money view.) */}
 
         {/* Managed-creator deals */}
         <MPanel title="Managed Deals" right={<span style={{ fontSize: 11, color: "var(--ink-3)", fontFamily: "var(--font-mono)" }}>{deals.length} total</span>}>

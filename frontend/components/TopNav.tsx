@@ -8,7 +8,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { usePrivy } from "@privy-io/react-auth";
 import { useAuth, useCreatorMe, usePortfolioValue } from "@/lib/hooks";
-import { useAgencyMe } from "@/lib/useAgencyMe";
+import { useAgencyMe, usePendingAgencyInviteCount } from "@/lib/useAgencyMe";
 import SearchField from "@/components/SearchField";
 
 const ADMIN_WALLET = process.env.NEXT_PUBLIC_ADMIN_WALLET || "";
@@ -33,6 +33,7 @@ export default function TopNav() {
   const { logout: backendLogout } = useAuth();
   const { data: creatorMe, loading: creatorLoading } = useCreatorMe();
   const { data: agencyMe, loading: agencyLoading } = useAgencyMe();
+  const pendingAgencyInvites = usePendingAgencyInviteCount();
   const { totalSol } = usePortfolioValue();
   const [balance, setBalance] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -93,6 +94,7 @@ export default function TopNav() {
     { href: "/marketplace", label: "Discover" },
     { href: "/marketplace/studio", label: "Studio" },
     { href: "/marketplace/my-deals", label: "My Deals" },
+    { href: "/marketplace/inbox", label: "Inbox" },
     { href: "/marketplace/brands", label: "Brands" },
     { href: "/marketplace/hire", label: "Creators" },
     { href: "/marketplace/leaderboard", label: "Leaderboard" },
@@ -170,6 +172,12 @@ export default function TopNav() {
           ) : (
             <Link key={link.href} href={link.href!} className={cls} style={style}>
               {link.label}
+              {link.href === "/marketplace/my-deals" && pendingAgencyInvites > 0 && (
+                <span title={`${pendingAgencyInvites} agency invite${pendingAgencyInvites === 1 ? "" : "s"} awaiting your response`}
+                  style={{ marginLeft: 6, display: "inline-block", minWidth: 15, height: 15, lineHeight: "15px", textAlign: "center", fontSize: 9.5, fontWeight: 700, borderRadius: 999, background: "var(--lime)", color: "#07080a", padding: "0 4px", verticalAlign: "middle" }}>
+                  {pendingAgencyInvites}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -362,6 +370,11 @@ export default function TopNav() {
               ) : (
                 <Link key={link.href} href={link.href!} className={cls} style={style} onClick={() => setMobileOpen(false)}>
                   {link.label}
+                  {link.href === "/marketplace/my-deals" && pendingAgencyInvites > 0 && (
+                    <span style={{ marginLeft: 8, display: "inline-block", minWidth: 16, height: 16, lineHeight: "16px", textAlign: "center", fontSize: 10, fontWeight: 700, borderRadius: 999, background: "var(--lime)", color: "#07080a", padding: "0 4px" }}>
+                      {pendingAgencyInvites}
+                    </span>
+                  )}
                 </Link>
               );
             })}
