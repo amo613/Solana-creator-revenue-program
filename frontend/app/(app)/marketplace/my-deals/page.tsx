@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import {
   getMktMe, respondToInvite, submitMilestone, claimInit, signAndSendInstructions,
-  fmtUsdc, MktMe,
+  reportEscrowTx, fmtUsdc, MktMe,
 } from "@/lib/marketplace";
 import { MPanel, MStatus, Bar, Addr, Icon, VerdictView, ReleaseHold } from "@/components/marketplace/ui";
 import { useAvatarUpload } from "@/lib/hooks";
@@ -295,6 +295,9 @@ function QuestWins({ me, onChanged }: { me: MktMe; onChanged: () => void }) {
                   try {
                     const { instructions } = await claimInit(w.campaignId);
                     const sig = await signAndSendInstructions(wallet, connection, instructions);
+                    // index the claim NOW (idempotent) — otherwise the reload races the webhook and
+                    // the button stays visible until a manual refresh ("Already claimed" on re-click)
+                    await reportEscrowTx(sig).catch(() => null);
                     setMsg((m) => ({ ...m, [w.campaignId]: `Claimed — ${sig.slice(0, 12)}…` }));
                     onChanged();
                   } catch (e: any) { setMsg((m) => ({ ...m, [w.campaignId]: e.message })); }

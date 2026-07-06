@@ -6,7 +6,7 @@
 // checker — never "Post with cashtag" on YouTube, never a metric the fetcher
 // doesn't return. Reference model: Brand-Escrow MilestoneMetric + content predicates.
 
-export type MarketPlatform = "X" | "YOUTUBE" | "TIKTOK" | "TELEGRAM";
+export type MarketPlatform = "X" | "YOUTUBE" | "TIKTOK" | "INSTAGRAM" | "TELEGRAM";
 
 // Deal milestone gate (Brand-Escrow MilestoneMetric parity).
 // CLICKS is special: NOT platform-reported — counted by OUR branded redirector
@@ -28,6 +28,7 @@ export const PLATFORM_CLICK_LOCATIONS: Record<MarketPlatform, ("POST" | "BIO")[]
   X: ["POST", "BIO"],
   YOUTUBE: ["POST", "BIO"],
   TIKTOK: ["BIO", "POST"],
+  INSTAGRAM: ["BIO", "POST"], // captions aren't clickable on IG either → BIO first (same as TikTok)
   TELEGRAM: [],
 };
 
@@ -60,8 +61,19 @@ export const PLATFORM_METRICS: Record<MarketPlatform, Partial<Record<MilestoneMe
   X:        { POSTED: "", LIKES: "likes", VIEWS: "views", COMMENTS: "replies", SHARES: "retweets", CLICKS: CLICK_METRIC_KEY },
   YOUTUBE:  { POSTED: "", VIEWS: "views", LIKES: "likes", COMMENTS: "comments", CLICKS: CLICK_METRIC_KEY },
   TIKTOK:   { POSTED: "", VIEWS: "views", LIKES: "likes", COMMENTS: "comments", SHARES: "shares", CLICKS: CLICK_METRIC_KEY },
+  // IG: VIEWS exists ONLY on Video/Reel posts (probed 2026-07: Image/Sidecar have no view fields) —
+  // enforced by requiresVideoForViews below. NO SHARES: the scraper exposes no share/reshare field.
+  INSTAGRAM: { POSTED: "", VIEWS: "views", LIKES: "likes", COMMENTS: "comments", CLICKS: CLICK_METRIC_KEY },
   TELEGRAM: { POSTED: "" },
 };
+
+// ── VIEWS↔video coupling: platforms where VIEWS exists only on VIDEO posts. A VIEWS
+//    milestone there MUST pin required media to "video", else a brand could set a Views
+//    threshold on an image post that can never move (escrow stuck until deadline-refund). ──
+export const VIEWS_REQUIRES_VIDEO: MarketPlatform[] = ["INSTAGRAM"];
+export function requiresVideoForViews(platform: string, metric: string): boolean {
+  return metric === "VIEWS" && (VIEWS_REQUIRES_VIDEO as string[]).includes(platform);
+}
 
 // ── QUEST: which content-predicate task types are real per platform. ──────────
 // RETWEET/QUOTE/REPLY are NOT offered — no on-chain-grade verifier exists for them
@@ -72,6 +84,9 @@ export const PLATFORM_TASKS: Record<MarketPlatform, QuestTaskType[]> = {
   X: ["FOLLOW", "POST_HASHTAG", "POST_CASHTAG", "POST_MENTION", "POST_LINK", "POST_IMAGE", "POST_VIDEO", "LINK_CLICKS"],
   YOUTUBE: ["POST_HASHTAG", "POST_MENTION", "POST_LINK", "POST_VIDEO", "LINK_CLICKS"],
   TIKTOK: ["POST_HASHTAG", "POST_MENTION", "POST_VIDEO", "LINK_CLICKS"],
+  // IG has BOTH media task types (type: Image/Video/Sidecar — the only platform besides X).
+  // No FOLLOW (followings not verifiable), no POST_LINK (captions aren't clickable, like TikTok).
+  INSTAGRAM: ["POST_HASHTAG", "POST_MENTION", "POST_IMAGE", "POST_VIDEO", "LINK_CLICKS"],
   TELEGRAM: ["TELEGRAM_JOIN"],
 };
 
@@ -82,16 +97,18 @@ export const PLATFORM_ELEMENTS: Record<MarketPlatform, (keyof RequiredElements)[
   X: ["hashtag", "cashtag", "mention", "link", "media"],
   YOUTUBE: ["hashtag", "mention", "link"],
   TIKTOK: ["hashtag", "mention"],
+  INSTAGRAM: ["hashtag", "mention", "media"], // media: every IG post HAS media → no "plain post" option
   TELEGRAM: [],
 };
 
-// media options offerable per platform (only X; the X select shows these).
+// media options offerable per platform (X + INSTAGRAM; IG has no "plain post" — every post has media).
 export const PLATFORM_MEDIA_OPTIONS: Record<string, { v: string; label: string }[]> = {
   X: [{ v: "", label: "Media type — any" }, { v: "video", label: "Must be a video" }, { v: "image", label: "Must contain an image" }, { v: "post", label: "Plain post" }],
+  INSTAGRAM: [{ v: "", label: "Media type — any" }, { v: "video", label: "Must be a video / Reel" }, { v: "image", label: "Must contain an image" }],
 };
 
-export const ALL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK", "TELEGRAM"];
-export const DEAL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK"]; // TELEGRAM has no postable deliverable
+export const ALL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK", "INSTAGRAM", "TELEGRAM"];
+export const DEAL_PLATFORMS: MarketPlatform[] = ["X", "YOUTUBE", "TIKTOK", "INSTAGRAM"]; // TELEGRAM has no postable deliverable
 
 export function isPlatform(p: string): p is MarketPlatform {
   return (ALL_PLATFORMS as string[]).includes(p);
@@ -155,6 +172,7 @@ const CLICK_LOCATION_LABEL: Record<MarketPlatform, Partial<Record<"POST" | "BIO"
   X: { POST: "In the post", BIO: "In the bio" },
   YOUTUBE: { POST: "In the description", BIO: "In channel links" },
   TIKTOK: { BIO: "In the bio (recommended)", POST: "In the caption" },
+  INSTAGRAM: { BIO: "In the bio (recommended)", POST: "In the caption" },
   TELEGRAM: {},
 };
 
@@ -165,6 +183,8 @@ export type WizardCapabilities = {
   taskOptions: Record<string, string[]>;
   elementFields: Record<string, string[]>;
   mediaOptions: Record<string, { v: string; label: string }[]>;
+  // platforms where a VIEWS milestone forces required media = "video" (views only on video posts)
+  viewsRequiresVideo: string[];
 };
 
 export function buildWizardCapabilities(): WizardCapabilities {
@@ -180,5 +200,5 @@ export function buildWizardCapabilities(): WizardCapabilities {
     taskOptions[p] = PLATFORM_TASKS[p];
     elementFields[p] = PLATFORM_ELEMENTS[p] as string[];
   }
-  return { dealPlatforms: DEAL_PLATFORMS, metricOptions, clickLocations, taskOptions, elementFields, mediaOptions: PLATFORM_MEDIA_OPTIONS };
+  return { dealPlatforms: DEAL_PLATFORMS, metricOptions, clickLocations, taskOptions, elementFields, mediaOptions: PLATFORM_MEDIA_OPTIONS, viewsRequiresVideo: VIEWS_REQUIRES_VIDEO };
 }

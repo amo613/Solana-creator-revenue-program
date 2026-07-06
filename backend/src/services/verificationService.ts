@@ -173,6 +173,38 @@ export async function fetchTikTokContent(url: string): Promise<FetchedContent | 
   };
 }
 
+export async function fetchInstagramContent(url: string): Promise<FetchedContent | null> {
+  const token = process.env.APIFY_API_TOKEN;
+  if (!token) return null;
+  const res = await axios.post(
+    `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${token}&timeout=90`,
+    { directUrls: [url], resultsType: "posts", resultsLimit: 1, addParentData: false },
+    { timeout: 120_000 }
+  );
+  const item = Array.isArray(res.data) ? res.data[0] : null;
+  // unscrapeable posts (private/deleted) come back as error items or an empty dataset
+  if (!item || item.error || item.errorCode || !item.ownerUsername) return null;
+  // media type (probed 2026-07): "Image" | "Video" (productType "clips" = Reel) | "Sidecar"
+  // (carousel — childPosts[] carry their own types). displayUrl = cover on ALL types.
+  const children: any[] = Array.isArray(item.childPosts) ? item.childPosts : [];
+  const hasVideo = item.type === "Video" || children.some((c) => c?.type === "Video");
+  const hasImage = item.type === "Image" || item.type === "Sidecar" || children.some((c) => c?.type === "Image");
+  // caption + STRUCTURED hashtag/mention arrays (more robust than a caption-only scan)
+  const tags = (Array.isArray(item.hashtags) ? item.hashtags : []).map((h: string) => `#${h}`).join(" ");
+  const mentions = (Array.isArray(item.mentions) ? item.mentions : []).map((m: string) => `@${m}`).join(" ");
+  return {
+    text: `${item.caption ?? ""}\n${tags}\n${mentions}`,
+    authorHandle: item.ownerUsername ?? null,
+    metrics: {
+      // views exist ONLY on Video/Reel posts (Image/Sidecar have no view fields)
+      views: Number(item.videoViewCount ?? item.videoPlayCount ?? 0),
+      likes: Math.max(0, Number(item.likesCount ?? 0)), // hidden like counts come back as -1
+      comments: Number(item.commentsCount ?? 0),
+    },
+    media: { hasImage, hasVideo, imageUrl: item.displayUrl ?? null },
+  };
+}
+
 /** X follow-check: page-1 of the CREATOR's followings is newest-first (L14). */
 export async function checkXFollows(creatorHandle: string, targetHandle: string): Promise<boolean | null> {
   const key = process.env.TWITTER_API_IO_KEY;
@@ -197,7 +229,8 @@ export async function fetchContent(platform: string, url: string): Promise<Fetch
     if (platform === "YOUTUBE") return await fetchYouTubeContent(url);
     if (platform === "X") return await fetchXContent(url);
     if (platform === "TIKTOK") return await fetchTikTokContent(url);
-    return null; // INSTAGRAM/TELEGRAM_POST are not offered until checkers exist
+    if (platform === "INSTAGRAM") return await fetchInstagramContent(url);
+    return null; // TELEGRAM_POST is not offered until a checker exists
   } catch (err) {
     logger.warn({ err: (err as Error).message, platform, url }, "[Verify] content fetch failed");
     return null;
@@ -360,10 +393,11 @@ export async function verifyTrackedLinkPlacement(opts: {
 
 // ── entry points ─────────────────────────────────────────────────────────────
 
-function boundHandleFor(creator: { xHandle: string | null; tiktokHandle: string | null; youtubeChannelId: string | null }, platform: string): string | null {
+function boundHandleFor(creator: { xHandle: string | null; tiktokHandle: string | null; youtubeChannelId: string | null; instagramHandle?: string | null }, platform: string): string | null {
   if (platform === "X") return creator.xHandle;
   if (platform === "TIKTOK") return creator.tiktokHandle;
   if (platform === "YOUTUBE") return creator.youtubeChannelId;
+  if (platform === "INSTAGRAM") return creator.instagramHandle ?? null;
   return null;
 }
 

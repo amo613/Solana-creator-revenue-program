@@ -36,6 +36,8 @@ export type MktCapabilities = {
   taskOptions: Record<string, string[]>;
   elementFields: Record<string, (keyof RequiredElements)[]>;
   mediaOptions: Record<string, { v: string; label: string }[]>;
+  // platforms where picking a VIEWS milestone pins required media to "video" (IG: views only on Reels)
+  viewsRequiresVideo?: string[];
 };
 
 export interface MktBrand {
@@ -228,6 +230,11 @@ export const getTelegramLink = () =>
 
 export const claimInit = (campaignId: string) =>
   post<{ instructions: SerializedIx[] }>(`/api/marketplace/campaigns/${campaignId}/claim-init`);
+
+// Report a client-signed escrow tx (quest claim) for IMMEDIATE indexing — beats the webhook race
+// so the UI's reload right after a claim already sees claimed=true. Idempotent server-side.
+export const reportEscrowTx = (signature: string) =>
+  post<{ ok: boolean; indexed: number }>(`/api/marketplace/escrow/index-tx`, { signature });
 
 export const reclaimInit = (campaignId: string) =>
   post<{ instructions: SerializedIx[] }>(`/api/marketplace/campaigns/${campaignId}/reclaim-init`);

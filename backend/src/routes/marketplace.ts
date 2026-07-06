@@ -26,7 +26,7 @@ import { resolveDiscoveryEmail } from "../services/emailFinder/resolver";
 import { sendBrandOutreachEmail } from "../services/resendMailerService";
 import { getPresignedUploadUrl } from "../config/r2";
 import {
-  isMetricValid, isTaskValid, buildElementsCheck, isClickMetric,
+  isMetricValid, isTaskValid, buildElementsCheck, isClickMetric, requiresVideoForViews,
   PLATFORM_CLICK_LOCATIONS, DEAL_PLATFORMS, buildWizardCapabilities, type RequiredElements,
 } from "../services/platformCapabilities";
 import { PublicKey } from "@solana/web3.js";
@@ -189,7 +189,7 @@ const buildRequiredElements = buildElementsCheck;
 // an error string (caller 400s with it) or null when valid. `withClicks` enables the
 // CLICKS destination+location check (single deals only); `prefix` tags per-leg errors.
 type MilestoneInput = { title?: string; amountUsdc?: string; metric?: string; threshold?: string; clickDestUrl?: string; clickLocation?: string };
-function validateMilestones(platform: string, milestones: MilestoneInput[], opts: { withClicks?: boolean; prefix?: string } = {}): string | null {
+function validateMilestones(platform: string, milestones: MilestoneInput[], opts: { withClicks?: boolean; prefix?: string; elements?: RequiredElements | null } = {}): string | null {
   const px = opts.prefix ?? "";
   if (milestones.length < 1 || milestones.length > 10) return `${px}1-10 milestones required`;
   const prevByMetric: Record<string, number> = {}; // ascending only WITHIN the same metric (CodeRabbit)
@@ -198,6 +198,11 @@ function validateMilestones(platform: string, milestones: MilestoneInput[], opts
     if (BigInt(m.amountUsdc as string) <= 0n) return `${px}milestone amounts must be > 0`;
     const metric = m.metric || "POSTED";
     if (!isMetricValid(platform, metric)) return `${px}metric "${metric}" is not verifiable on ${platform}`;
+    // VIEWS↔video coupling (IG): views exist only on Video/Reel posts — a Views threshold on an
+    // image post could NEVER move and would strand the escrow until deadline-refund.
+    if (requiresVideoForViews(platform, metric) && opts.elements?.media !== "video") {
+      return `${px}a VIEWS milestone on ${platform} requires the brief's media type to be "video" (views only exist on video/Reel posts)`;
+    }
     if (metric !== "POSTED") {
       const t = positiveSafeInt(m.threshold);
       if (t == null) return `${px}milestone "${m.title || metric}" needs a positive integer threshold`;
@@ -832,14 +837,14 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     if (mode === "DEAL") {
       // Deal = exactly ONE platform — verification only ever reads platforms[0] (P19)
       const platform = String((Array.isArray(b.platforms) ? b.platforms[0] : b.platforms) ?? "");
-      if (!DEAL_PLATFORMS.includes(platform as any)) return reply.code(400).send({ error: "Deal needs exactly one platform: X, YOUTUBE or TIKTOK" });
+      if (!DEAL_PLATFORMS.includes(platform as any)) return reply.code(400).send({ error: `Deal needs exactly one platform: ${DEAL_PLATFORMS.join(", ")}` });
       b.platforms = [platform];
 
       milestones = Array.isArray(b.milestones) ? b.milestones : [];
-      const msErr = validateMilestones(platform, milestones, { withClicks: true });
+      requiredElements = buildRequiredElements(platform, b.requiredElements); // before validate: the VIEWS↔video rule reads elements.media
+      const msErr = validateMilestones(platform, milestones, { withClicks: true, elements: requiredElements });
       if (msErr) return reply.code(400).send({ error: msErr });
       budget = milestones.reduce((acc, m) => acc + BigInt(m.amountUsdc), 0n);
-      requiredElements = buildRequiredElements(platform, b.requiredElements);
     } else {
       if (!isRawAmt(b.poolUsdc)) return reply.code(400).send({ error: "poolUsdc must be a non-negative integer (raw USDC)" });
       budget = BigInt(b.poolUsdc);
@@ -866,6 +871,11 @@ export async function marketplaceRoutes(app: FastifyInstance) {
         }
         if (params.minMetric && params.metricKey && !isMetricValid(t.platform, String(params.metricKey))) {
           return reply.code(400).send({ error: `metric "${params.metricKey}" is not verifiable on ${t.platform}` });
+        }
+        // VIEWS↔video coupling (IG): a views threshold only moves on video/Reel posts, so it is
+        // only offerable on the POST_VIDEO task — image submissions could never qualify.
+        if (params.minMetric && requiresVideoForViews(t.platform, String(params.metricKey ?? "").toUpperCase()) && t.type !== "POST_VIDEO") {
+          return reply.code(400).send({ error: `a views threshold on ${t.platform} requires the POST_VIDEO task type (views only exist on video/Reel posts)` });
         }
       }
     }
@@ -1048,7 +1058,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
 
     // brief-level platform (one) + required elements — shared by every leg (P1/P9/P19)
     const platform = String((Array.isArray(b.platforms) ? b.platforms[0] : b.platforms) ?? "");
-    if (!DEAL_PLATFORMS.includes(platform as any)) return reply.code(400).send({ error: "Bundle needs exactly one platform: X, YOUTUBE or TIKTOK" });
+    if (!DEAL_PLATFORMS.includes(platform as any)) return reply.code(400).send({ error: `Bundle needs exactly one platform: ${DEAL_PLATFORMS.join(", ")}` });
     b.platforms = [platform];
     const requiredElements = buildRequiredElements(platform, b.requiredElements);
 
@@ -1056,7 +1066,7 @@ export async function marketplaceRoutes(app: FastifyInstance) {
     const prepared: { creatorId: string; handle: string; budget: bigint; milestones: any[]; message?: string }[] = [];
     for (const leg of legs) {
       const ms: { title: string; amountUsdc: string; deadline?: string; metric?: string; threshold?: string }[] = Array.isArray(leg.milestones) ? leg.milestones : [];
-      const legErr = validateMilestones(platform, ms, { prefix: `leg @${leg.handle}: ` });
+      const legErr = validateMilestones(platform, ms, { prefix: `leg @${leg.handle}: `, elements: requiredElements });
       if (legErr) return reply.code(400).send({ error: legErr });
       const budget = ms.reduce((acc, m) => acc + BigInt(m.amountUsdc || "0"), 0n);
       if (budget < MIN_DEAL_USDC) return reply.code(400).send({ error: `leg @${leg.handle}: minimum ${MIN_DEAL_USDC} raw USDC` });
@@ -1606,6 +1616,17 @@ export async function marketplaceRoutes(app: FastifyInstance) {
   );
 
   // Quest claim instructions (winner-signed)
+  // ── POST /escrow/index-tx — a CLIENT-signed escrow tx (quest claim) reports its signature for
+  //    immediate indexing. Without this the UI races the Helius webhook: the page reloads before
+  //    the claim is marked in the DB, the button stays visible, and a re-click hits "Already
+  //    claimed". indexEscrowTransaction is idempotent (unique sig) — safe if the webhook already ran.
+  app.post<{ Body: { signature?: string } }>("/escrow/index-tx", { preHandler: [requireWalletAuth] }, async (request, reply) => {
+    const sig = String(request.body?.signature ?? "").trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{64,120}$/.test(sig)) return reply.code(400).send({ error: "invalid signature" });
+    const written = await indexEscrowTransaction(sig).catch(() => 0);
+    return { ok: true, indexed: written };
+  });
+
   app.post<{ Params: { id: string } }>("/campaigns/:id/claim-init", { preHandler: [requireWalletAuth] }, async (request, reply) => {
     const req = request as AuthenticatedRequest;
     const me = await creatorByWallet(req.wallet!);

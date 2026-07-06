@@ -9,7 +9,7 @@ import React from "react";
 import Link from "next/link";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { getAgencyDashboard, AgencyDashboard, agencyQuestClaimInit, revokeRosterLink, revokePendingInvite } from "@/lib/agency";
-import { fmtUsdc, signAndSendInstructions } from "@/lib/marketplace";
+import { fmtUsdc, signAndSendInstructions, reportEscrowTx } from "@/lib/marketplace";
 import { MPanel, MStatus, Addr } from "@/components/marketplace/ui";
 import AgencyAddCreators from "@/components/marketplace/AgencyAddCreators";
 
@@ -34,8 +34,10 @@ export default function AgencyDashboardPage() {
     setClaiming(campaignId);
     try {
       const { instructions } = await agencyQuestClaimInit(campaignId);
-      await signAndSendInstructions(wallet, connection, instructions);
-      setTimeout(reload, 2500); // let the indexer mark it claimed
+      const sig = await signAndSendInstructions(wallet, connection, instructions);
+      // index the claim NOW (idempotent) so the reload already sees claimed=true — no webhook race
+      await reportEscrowTx(sig).catch(() => null);
+      reload();
     } catch (e: any) {
       alert(e?.message || "Claim failed");
     } finally { setClaiming(null); }

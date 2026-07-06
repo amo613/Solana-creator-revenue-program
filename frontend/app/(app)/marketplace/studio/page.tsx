@@ -568,6 +568,8 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                 {form.milestones.map((m, i) => {
                   const opts = caps.metricOptions[form.platform] ?? caps.metricOptions.X;
                   const upd = (patch: any) => set("milestones", form.milestones.map((x, j) => j === i ? { ...x, ...patch } : x));
+                  // IG: views only exist on video/Reel posts → picking VIEWS pins the brief's media to "video"
+                  const viewsPinsVideo = (caps.viewsRequiresVideo ?? []).includes(form.platform);
                   // per-row validation (highlight the exact bad field, red — not one generic line)
                   const badAmount = !(Number(m.amount) > 0);
                   const prevSame = form.milestones.slice(0, i).filter((x) => x.metric === m.metric).map((x) => Number(x.threshold));
@@ -577,7 +579,13 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                     <div key={i}>
                     <div style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) minmax(0,1fr) 130px 32px", gap: 8, alignItems: "center" }}>
                       <span className="mono" style={{ textAlign: "center", color: "var(--ink-2)", fontSize: 12 }}>{i + 1}</span>
-                      <select value={m.metric} onChange={(e) => upd({ metric: e.target.value })} style={{ ...inp, minWidth: 0 }}>
+                      <select value={m.metric} onChange={(e) => {
+                        upd({ metric: e.target.value });
+                        // pin required media to video when this platform's VIEWS only exist on videos
+                        if (e.target.value === "VIEWS" && viewsPinsVideo && form.req.media !== "video") {
+                          set("req", { ...form.req, media: "video" });
+                        }
+                      }} style={{ ...inp, minWidth: 0 }}>
                         {opts.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
                       </select>
                       <input value={m.metric === "POSTED" ? "" : m.threshold} disabled={m.metric === "POSTED"}
@@ -594,6 +602,11 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                     {(badAmount || badThreshold) && (
                       <div style={{ fontSize: 11, color: "var(--down)", fontFamily: "var(--font-mono)", marginTop: 4, paddingLeft: 32 }}>
                         {badAmount ? "Amount must be > 0." : `${m.metric} threshold must be higher than the previous ${m.metric} tier (the same metric ascends; different metrics are independent).`}
+                      </div>
+                    )}
+                    {m.metric === "VIEWS" && viewsPinsVideo && (
+                      <div style={{ fontSize: 11, color: "var(--info)", fontFamily: "var(--font-mono)", marginTop: 4, paddingLeft: 32 }}>
+                        Views only exist on video/Reel posts here — the brief’s media type is set to “video”.
                       </div>
                     )}
                     {m.metric === "CLICKS" && (
@@ -659,7 +672,7 @@ function StudioWizard({ brand, onExit }: { brand: NonNullable<MyBrand>; onExit: 
                     <div key={i} style={{ display: "grid", gap: 6, padding: 10, background: "var(--bg-2)", border: "1px solid var(--line-1)", borderRadius: 8 }}>
                       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                         <select value={t.platform} onChange={(e) => { const p = e.target.value; upd({ platform: p, type: (caps.taskOptions[p] ?? ["FOLLOW"])[0], param: "", minMetric: "", metricKey: "", clickDestUrl: "", clickLocation: "" }); }} style={{ ...inp, width: 116 }}>
-                          {["X", "YOUTUBE", "TIKTOK", "TELEGRAM"].map((p) => <option key={p}>{p}</option>)}
+                          {Object.keys(caps.taskOptions).filter((p) => (caps.taskOptions[p] ?? []).length > 0).map((p) => <option key={p}>{p}</option>)}
                         </select>
                         <select value={t.type} onChange={(e) => upd({ type: e.target.value, param: "" })} style={{ ...inp, flex: 1 }}>
                           {typeOpts.map((tt) => <option key={tt} value={tt}>{TASK_LABELS[tt] ?? tt}</option>)}
