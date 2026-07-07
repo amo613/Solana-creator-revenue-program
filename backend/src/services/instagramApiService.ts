@@ -9,6 +9,7 @@
 import axios from "axios";
 import logger from "../config/logger";
 import { mirrorImageToR2 } from "../config/r2";
+import { apifyAuthHeaders } from "../config/apify";
 
 export interface InstagramPublicProfile {
   handle: string;
@@ -43,21 +44,22 @@ export async function fetchInstagramPublicProfile(rawHandle: string): Promise<In
   try {
     // resultsType "details" → the profile object incl. latestPosts[]. No media downloads.
     const runRes = await axios.post(
-      `https://api.apify.com/v2/acts/apify~instagram-scraper/runs?token=${apifyToken}&waitForFinish=60`,
+      `https://api.apify.com/v2/acts/apify~instagram-scraper/runs?waitForFinish=60`,
       {
         directUrls: [`https://www.instagram.com/${handle}/`],
         resultsType: "details",
         resultsLimit: 1,
         addParentData: false,
       },
-      { timeout: 70_000 }
+      { timeout: 70_000, headers: apifyAuthHeaders(apifyToken) }
     );
 
     const datasetId = runRes.data?.data?.defaultDatasetId;
     if (!datasetId) return null;
 
     const itemsRes = await axios.get(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=1`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?limit=1`,
+      { headers: apifyAuthHeaders(apifyToken) }
     );
     const items: any[] = itemsRes.data ?? [];
     const p = items[0];

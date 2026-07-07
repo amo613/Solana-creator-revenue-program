@@ -2,6 +2,7 @@
 // any dedicated public business e-mail). Reuses the platform access the
 // verification engine already uses (YouTube Data API / twitterapi.io / Apify).
 import axios from "axios";
+import { apifyAuthHeaders } from "../../config/apify";
 
 export type ProfileData = {
   platform: string;
@@ -82,9 +83,9 @@ async function apifyRun(actor: string, input: unknown): Promise<any[] | null> {
   const token = process.env.APIFY_API_TOKEN;
   if (!token) return null;
   const res = await axios.post(
-    `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${token}&timeout=120`,
+    `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?timeout=120`,
     input,
-    { timeout: 150_000, validateStatus: (s) => s < 500 }
+    { timeout: 150_000, validateStatus: (s) => s < 500, headers: apifyAuthHeaders(token) }
   ).catch(() => null);
   return Array.isArray(res?.data) ? res!.data : null;
 }

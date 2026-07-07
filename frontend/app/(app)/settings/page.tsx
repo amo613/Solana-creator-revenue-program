@@ -7,6 +7,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { usePrivy } from "@privy-io/react-auth";
+import { useExportWallet, useStandardWallets } from "@privy-io/react-auth/solana";
 import { useAuth, useNotificationSettings, useCreatorMe } from "@/lib/hooks";
 import type { NotificationEvent, NotifChannel } from "@/lib/api";
 import * as api from "@/lib/api";
@@ -100,10 +102,10 @@ export default function SettingsPage() {
             / Settings
           </div>
           <h1 style={{ fontSize: 36, fontWeight: 800, letterSpacing: "-0.025em", color: "var(--ink-0)", margin: 0, lineHeight: 1.1 }}>
-            Notifications
+            Settings
           </h1>
           <p style={{ color: "var(--ink-2)", fontSize: 14, marginTop: 10, marginBottom: 0 }}>
-            Choose how you want Klout to reach you for creator and investor events.
+            Your wallet, connected accounts, and how Klout reaches you.
           </p>
         </div>
 
@@ -139,6 +141,7 @@ export default function SettingsPage() {
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <WalletExportSection />
             <EmailSection contact={contact} updateEmail={updateEmail} refetch={refetch} />
             <TelegramSection contact={contact} refetch={refetch} />
             {creatorMe?.id && <ConnectedAccountsSection creator={creatorMe} refetch={refetchCreator} />}
@@ -252,6 +255,72 @@ function SectionShell({ title, subtitle, children }: { title: string; subtitle?:
       </div>
       <div style={{ padding: "24px 20px" }}>{children}</div>
     </div>
+  );
+}
+
+// ── Wallet & Security — Privy EMBEDDED wallets only ──────────────────────────
+// Self-custody export. SECURITY MODEL: the private key is assembled and shown
+// exclusively inside Privy's modal, which runs in a cross-origin iframe on a
+// SEPARATE domain — this app's JS cannot read it (same-origin policy), and we
+// never store, log or transmit anything here (no backend call, no analytics,
+// no state). This component does exactly one thing: open that modal.
+// External-wallet users (Phantom/Solflare) don't see this — they hold their own key.
+function WalletExportSection() {
+  const { authenticated: privyAuthed } = usePrivy();
+  const { wallet, publicKey } = useWallet();
+  const { wallets: stdWallets } = useStandardWallets();
+  const { exportWallet } = useExportWallet();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  // Embedded-wallet detection — the same proven pattern as PrivyWalletStandardBridge:
+  // the standard wallet named "Privy" carrying the "privy:" feature namespace.
+  const embedded = (stdWallets as unknown as { name?: string; accounts?: { address?: string }[]; features?: Record<string, unknown> }[])
+    .find((w) => w?.name === "Privy" && !!w.features && "privy:" in w.features);
+  const address = embedded?.accounts?.[0]?.address ?? null;
+  const activeAddress = publicKey?.toBase58() ?? null;
+  const isActiveEmbeddedWallet = wallet?.adapter.name === "Privy" && !!address && activeAddress === address;
+  const exportAddress = isActiveEmbeddedWallet ? address : null;
+
+  if (!privyAuthed || !exportAddress) return null;
+  const safeExportAddress = exportAddress;
+
+  async function doExport() {
+    setBusy(true); setErr(null);
+    try {
+      await exportWallet({ address: safeExportAddress }); // resolves when the user closes Privy's modal
+    } catch (e: any) {
+      setErr(e?.message || "Export could not be opened — please try again.");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <SectionShell title="Wallet & Security" subtitle="Your Klout wallet is self-custodial — you, and only you, hold the key.">
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div>
+          <span style={labelStyle}>Your wallet address</span>
+          <div className="mono" style={{ fontSize: 13, color: "var(--ink-1)", wordBreak: "break-all", background: "var(--bg-2)", border: "1px solid var(--line-2)", borderRadius: 10, padding: "10px 14px" }}>
+            {safeExportAddress}
+          </div>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, color: "var(--ink-2)", lineHeight: 1.6 }}>
+          You can export your private key and load this wallet into another app (e.g. Phantom) to see and move
+          everything it holds — SOL, USDC and your shares. The key is revealed <strong style={{ color: "var(--ink-0)" }}>only to you</strong>,
+          through Privy's secure export flow on a separate domain. Klout never receives, stores, logs or transmits it.
+        </p>
+        <div>
+          <button onClick={doExport} disabled={busy}
+            style={{ background: "var(--bg-2)", color: "var(--ink-0)", border: "1px solid var(--line-2)", borderRadius: 10, padding: "11px 20px", fontWeight: 700, fontSize: 13.5, cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1 }}>
+            {busy ? "Opening secure window…" : "Export private key"}
+          </button>
+        </div>
+        {err && <div style={{ fontSize: 12.5, color: "var(--down)" }}>{err}</div>}
+        <div style={{ fontSize: 11.5, color: "var(--warn)", lineHeight: 1.55, background: "rgba(255,181,71,0.06)", border: "1px solid rgba(255,181,71,0.2)", borderRadius: 10, padding: "10px 14px" }}>
+          Never share your private key or enter it on any website. Anyone with the key controls your funds —
+          and Klout support will <strong>never</strong> ask for it.
+        </div>
+      </div>
+    </SectionShell>
   );
 }
 

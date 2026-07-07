@@ -22,6 +22,7 @@ import { keccak256 } from "js-sha3";
 import prisma from "../config/database";
 import logger from "../config/logger";
 import { metricFetchKey } from "./platformCapabilities";
+import { apifyAuthHeaders } from "../config/apify";
 
 const HOLD_HOURS = Number(process.env.MILESTONE_RELEASE_HOLD_HOURS || "48");
 const MODE = (process.env.VERIFICATION_MODE || "content_only") as "content_only" | "author_bound";
@@ -152,9 +153,9 @@ export async function fetchTikTokContent(url: string): Promise<FetchedContent | 
   const token = process.env.APIFY_API_TOKEN;
   if (!token) return null;
   const res = await axios.post(
-    `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items?token=${token}&timeout=90`,
+    `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items?timeout=90`,
     { postURLs: [url], resultsPerPage: 1, shouldDownloadVideos: false, shouldDownloadCovers: false },
-    { timeout: 120_000 }
+    { timeout: 120_000, headers: apifyAuthHeaders(token) }
   );
   const item = Array.isArray(res.data) ? res.data[0] : null;
   // the actor returns {error, errorCode, url} items for unscrapeable posts
@@ -177,9 +178,9 @@ export async function fetchInstagramContent(url: string): Promise<FetchedContent
   const token = process.env.APIFY_API_TOKEN;
   if (!token) return null;
   const res = await axios.post(
-    `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${token}&timeout=90`,
+    `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?timeout=90`,
     { directUrls: [url], resultsType: "posts", resultsLimit: 1, addParentData: false },
-    { timeout: 120_000 }
+    { timeout: 120_000, headers: apifyAuthHeaders(token) }
   );
   const item = Array.isArray(res.data) ? res.data[0] : null;
   // unscrapeable posts (private/deleted) come back as error items or an empty dataset
@@ -199,7 +200,7 @@ export async function fetchInstagramContent(url: string): Promise<FetchedContent
       // views exist ONLY on Video/Reel posts (Image/Sidecar have no view fields)
       views: Number(item.videoViewCount ?? item.videoPlayCount ?? 0),
       likes: Math.max(0, Number(item.likesCount ?? 0)), // hidden like counts come back as -1
-      comments: Number(item.commentsCount ?? 0),
+      comments: Math.max(0, Number(item.commentsCount ?? 0)), // same defensive clamp (never negative)
     },
     media: { hasImage, hasVideo, imageUrl: item.displayUrl ?? null },
   };

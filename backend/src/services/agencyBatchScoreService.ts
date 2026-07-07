@@ -13,6 +13,7 @@
 import axios from "axios";
 import logger from "../config/logger";
 import prisma from "../config/database";
+import { apifyAuthHeaders } from "../config/apify";
 import type { MarketPlatform } from "@prisma/client";
 
 const BATCH_CAP = 50;
@@ -35,7 +36,7 @@ const norm = (h: string) => (h || "").trim().replace(/^@/, "").replace(/\/.*/, "
 
 /** Poll an Apify run to terminal state, then return its dataset items (best-effort, [] on failure). */
 async function runAndReadDataset(runUrl: string, body: unknown, token: string): Promise<any[]> {
-  const runRes = await axios.post(runUrl, body, { timeout: 70_000 });
+  const runRes = await axios.post(runUrl, body, { timeout: 70_000, headers: apifyAuthHeaders(token) });
   const runId: string | undefined = runRes.data?.data?.id;
   let datasetId: string | undefined = runRes.data?.data?.defaultDatasetId;
   if (!runId) return [];
@@ -48,7 +49,7 @@ async function runAndReadDataset(runUrl: string, body: unknown, token: string): 
     await new Promise((r) => setTimeout(r, 5000));
     waited += 5;
     try {
-      const st = await axios.get(`https://api.apify.com/v2/actor-runs/${runId}?token=${token}`, { timeout: 20_000 });
+      const st = await axios.get(`https://api.apify.com/v2/actor-runs/${runId}`, { timeout: 20_000, headers: apifyAuthHeaders(token) });
       status = st.data?.data?.status;
       datasetId = st.data?.data?.defaultDatasetId ?? datasetId;
     } catch {
@@ -58,8 +59,8 @@ async function runAndReadDataset(runUrl: string, body: unknown, token: string): 
   if (!datasetId) return [];
   try {
     const itemsRes = await axios.get(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${token}&limit=${BATCH_CAP * 4}`,
-      { timeout: 30_000 }
+      `https://api.apify.com/v2/datasets/${datasetId}/items?limit=${BATCH_CAP * 4}`,
+      { timeout: 30_000, headers: apifyAuthHeaders(token) }
     );
     return Array.isArray(itemsRes.data) ? itemsRes.data : [];
   } catch {
@@ -76,7 +77,7 @@ export async function fetchInstagramProfilesBatch(rawHandles: string[]): Promise
 
   try {
     const items = await runAndReadDataset(
-      `https://api.apify.com/v2/acts/apify~instagram-scraper/runs?token=${token}`,
+      `https://api.apify.com/v2/acts/apify~instagram-scraper/runs`,
       {
         directUrls: handles.map((h) => `https://www.instagram.com/${h}/`),
         resultsType: "details",
@@ -113,7 +114,7 @@ export async function fetchTikTokProfilesBatch(rawHandles: string[]): Promise<Ba
 
   try {
     const items = await runAndReadDataset(
-      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${token}`,
+      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs`,
       {
         profiles: handles.map((h) => `https://www.tiktok.com/@${h}`),
         resultsType: "posts",

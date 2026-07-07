@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import axios from "axios";
 import { calculateValuation } from "../services/valuationService";
 import { verifyTargetedLinkOwnership, reserveInviteLinkUse, releaseInviteLinkUse } from "../services/agencyInviteHelpers";
+import { apifyAuthHeaders } from "../config/apify";
 import { computeKloutScore, type ScorePlatform } from "../services/scoreService";
 import { generateKloutVerdict, classifyCreatorCategory } from "../services/openrouterService";
 import { getCategory } from "../services/categoryConfig";
@@ -307,7 +308,7 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
     // Media downloads are disabled — we only need metadata, and downloads are the
     // slowest, costliest part of the run (so 20 still finishes in a few seconds).
     const runRes = await axios.post(
-      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
+      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?waitForFinish=60`,
       {
         profiles: [`https://www.tiktok.com/@${handle}`],
         resultsType: "posts",
@@ -317,14 +318,16 @@ async function resolveTikTok(input: string): Promise<PublicMetrics | null> {
         shouldDownloadSubtitles: false,
         shouldDownloadSlideshowImages: false,
         shouldDownloadAvatars: false,
-      }
+      },
+      { headers: apifyAuthHeaders(apifyToken) }
     );
 
     const datasetId = runRes.data.data?.defaultDatasetId;
     if (!datasetId) return null;
 
     const itemsRes = await axios.get(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=20`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?limit=20`,
+      { headers: apifyAuthHeaders(apifyToken) }
     );
     const posts: any[] = itemsRes.data ?? [];
     if (posts.length === 0) return null;

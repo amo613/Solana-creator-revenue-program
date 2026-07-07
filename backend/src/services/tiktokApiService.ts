@@ -5,6 +5,7 @@ import redis from "../config/redis";
 import { encryptSafe, decryptSafe } from "../utils/crypto";
 import logger from "../config/logger";
 import { mirrorImageToR2 } from "../config/r2";
+import { apifyAuthHeaders } from "../config/apify";
 import type { SocialMetrics } from "./socialApiService";
 
 const TIKTOK_API_BASE = "https://open.tiktokapis.com";
@@ -50,20 +51,21 @@ async function fetchApifyVideoStats(handle: string): Promise<ApifyVideoStats | n
   try {
     const cleanHandle = handle.replace(/^@/, "").trim();
     const runRes = await axios.post(
-      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
+      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?waitForFinish=60`,
       {
         profiles: [`https://www.tiktok.com/@${cleanHandle}`],
         resultsType: "posts",
         maxPostsPerProfile: 15,
       },
-      { timeout: 70_000 }
+      { timeout: 70_000, headers: apifyAuthHeaders(apifyToken) }
     );
 
     const datasetId = runRes.data?.data?.defaultDatasetId;
     if (!datasetId) return null;
 
     const itemsRes = await axios.get(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=15`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?limit=15`,
+      { headers: apifyAuthHeaders(apifyToken) }
     );
     const posts: any[] = itemsRes.data ?? [];
     if (posts.length === 0) return null;
@@ -118,7 +120,7 @@ export async function fetchTikTokPublicProfile(rawHandle: string): Promise<TikTo
 
   try {
     const runRes = await axios.post(
-      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${apifyToken}&waitForFinish=60`,
+      `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?waitForFinish=60`,
       {
         profiles: [`https://www.tiktok.com/@${handle}`],
         resultsType: "posts",
@@ -129,12 +131,13 @@ export async function fetchTikTokPublicProfile(rawHandle: string): Promise<TikTo
         shouldDownloadSlideshowImages: false,
         shouldDownloadAvatars: false,
       },
-      { timeout: 70_000 }
+      { timeout: 70_000, headers: apifyAuthHeaders(apifyToken) }
     );
     const datasetId = runRes.data?.data?.defaultDatasetId;
     if (!datasetId) return null;
     const itemsRes = await axios.get(
-      `https://api.apify.com/v2/datasets/${datasetId}/items?token=${apifyToken}&limit=15`
+      `https://api.apify.com/v2/datasets/${datasetId}/items?limit=15`,
+      { headers: apifyAuthHeaders(apifyToken) }
     );
     const posts: any[] = itemsRes.data ?? [];
     if (posts.length === 0) return null;
